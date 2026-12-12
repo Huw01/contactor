@@ -66,8 +66,8 @@ fn comments(src: &str) -> Vec<(usize, &str)> {
             let end = (j + 1).min(rest.len());
             line += rest[..end].matches('\n').count();
             i += end;
-        } else if rest.starts_with("'\\") {
-            i += rest[2..].find('\'').map_or(1, |p| p + 3);
+        } else if let Some(esc) = rest.strip_prefix("'\\") {
+            i += esc.find('\'').map_or(1, |p| p + 3);
         } else if rest.len() > 2 && rest.starts_with('\'') && rest[1..].chars().nth(1) == Some('\'') {
             i += 1 + rest[1..].chars().next().unwrap().len_utf8() + 1;
         } else {
@@ -86,17 +86,31 @@ fn is_external_constraint(comment: &str) -> bool {
     })
 }
 
-fn sources() -> Vec<(PathBuf, String)> {
+fn sources_in(dirs: &[&str]) -> Vec<(PathBuf, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    rust_files(&root.join("src"), &mut files);
-    rust_files(&root.join("tests"), &mut files);
+    for d in dirs {
+        rust_files(&root.join(d), &mut files);
+    }
     files.into_iter().map(|p| (p.clone(), fs::read_to_string(p).unwrap())).collect()
 }
 
+fn sources() -> Vec<(PathBuf, String)> {
+    sources_in(&["src", "tests"])
+}
+
 #[test]
-fn only_external_constraints_carry_comments() {
-    let offenders: Vec<String> = sources()
+fn src_has_zero_comments_with_no_exceptions() {
+    let offenders: Vec<String> = sources_in(&["src"])
+        .iter()
+        .flat_map(|(path, src)| comments(src).into_iter().map(move |(line, c)| format!("{}:{line}: {c}", path.display())))
+        .collect();
+    assert!(offenders.is_empty(), "engine/src carries zero comments; encode the rule as a type, test or lint:\n{}", offenders.join("\n"));
+}
+
+#[test]
+fn tests_carry_only_external_constraint_comments() {
+    let offenders: Vec<String> = sources_in(&["tests"])
         .iter()
         .flat_map(|(path, src)| {
             comments(src)

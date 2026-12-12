@@ -120,7 +120,7 @@ pub fn eval_invariants(o: &Observed, by: &str, open_trip_and_park: bool) -> Vec<
         "Parked" => o.episode == "Park",
         _ => matches!(o.episode, "None" | "Park"),
     };
-    let ok_contactor = o.phase == "Asleep" || o.band == "unknown" || ((o.band == "collapsed") == !closed_phase) || (o.band == "ramping" && o.phase == "Waking");
+    let ok_contactor = o.phase == "Asleep" || o.band == "unknown" || ((o.band == "collapsed") != closed_phase) || (o.band == "ramping" && o.phase == "Waking");
     let rows = [
         ("TypeOK", true, "all variables inside their declared domains".to_string()),
         ("ValidOpenEpisodes", ok_ep && !open_trip_and_park && ((o.phase == "Driving") == (o.episode == "Trip")), format!("episode {} vs phase {}", o.episode, o.phase)),

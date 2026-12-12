@@ -267,8 +267,8 @@ pub struct Episode {
 }
 
 impl Episode {
-    pub fn open(kind: EpisodeKind, vin: &str, ts: i64) -> Self {
-        Self { id: format!("{}-{vin}-{}", kind.id_prefix(), iso(ts)), start: ts, ctx: ContextBinding::default(), during: false }
+    pub fn open(kind: EpisodeKind, vehicle_key: &str, ts: i64) -> Self {
+        Self { id: format!("{}-{vehicle_key}-{}", kind.id_prefix(), iso(ts)), start: ts, ctx: ContextBinding::default(), during: false }
     }
 }
 
@@ -340,7 +340,7 @@ pub enum Event {
 }
 
 pub struct At<'a> {
-    pub vin: &'a str,
+    pub vehicle_key: &'a str,
     pub ts: i64,
     pub gear_known: bool,
 }
@@ -379,7 +379,7 @@ impl ActiveEpisode {
 
     pub fn step(self, ev: Event, at: &At) -> (Self, Vec<Effect>) {
         use EpisodeKind::{Charge, Park, Trip};
-        let open = |k| Episode::open(k, at.vin, at.ts);
+        let open = |k| Episode::open(k, at.vehicle_key, at.ts);
         let partial = !at.gear_known;
         match (self, ev) {
             (s @ Self::Driving { .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => (s, vec![]),
@@ -507,7 +507,7 @@ mod tests {
     }
 
     fn at(ts: i64, gear_known: bool) -> At<'static> {
-        At { vin: "V1", ts, gear_known }
+        At { vehicle_key: "vkTEST", ts, gear_known }
     }
 
     fn parked_charging() -> ActiveEpisode {
@@ -529,8 +529,8 @@ mod tests {
     fn cold_start_charge_opens_park_with_charge() {
         let (s, fx) = ActiveEpisode::None.step(Event::Charge(ChargeEvent::Charging), &at(100, false));
         let ActiveEpisode::Parked { park, charge: Some(c) } = &s else { panic!("{s:?}") };
-        assert_eq!(park.id, "park-V1-1970-01-01T00:01:40+00:00");
-        assert_eq!(c.id, "charge-V1-1970-01-01T00:01:40+00:00");
+        assert_eq!(park.id, "park-vkTEST-1970-01-01T00:01:40+00:00");
+        assert_eq!(c.id, "charge-vkTEST-1970-01-01T00:01:40+00:00");
         assert!(c.during);
         assert!(matches!(&fx[0], Effect::OpenPark { partial: true, .. }));
         assert!(fx.iter().any(|f| matches!(f, Effect::LinkDuring { .. })));

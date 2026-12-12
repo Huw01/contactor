@@ -4,6 +4,9 @@ Thanks for helping. Contactor is a small, read-only telemetry framework; contrib
 
 ## Ground rules
 
+The permanent rules (no comments in `engine/src/`, every gate on every commit, TLC proofs for state machines, privacy as the only path) are in [AGENTS.md](AGENTS.md).
+
+
 - **Framework code only.** Never commit real data: no real VINs, GPS, tokens, `.env`, databases, certs, screenshots of live data. Use synthetic data (see the `engine/src/vin.rs` tests and `dashboard/api/replay-fixture.json`).
 - **Read-only.** No feature that sends a vehicle command or wakes the car. If you think one is needed, open an issue first.
 - **Cost-aware.** Prefer streaming and cached data over polling. Say what a change costs per month.
@@ -13,7 +16,7 @@ Thanks for helping. Contactor is a small, read-only telemetry framework; contrib
 
 ```bash
 git clone https://github.com/Huw01/contactor.git && cd contactor
-make install-hooks        # git config core.hooksPath .githooks: privacy guard runs before every commit
+make install-hooks        # git config core.hooksPath .githooks: privacy guard and every gate run before every commit
 make demo                 # sanity check: dashboard on http://127.0.0.1:8767
 ```
 
@@ -23,13 +26,11 @@ Needed: Rust 1.85+ (the runtime), Python 3.9+ (lints, schema check, insights ver
 
 1. Branch from `main`.
 2. Make the change. Keep the layout: engine code in `engine/`, views in `dashboard/`, TLA+ in `formal/`, physics in `physics/`, queries in `insights/`, specs in `vehicles/`, templates in `config/`, deploy files in `deploy/`.
-3. Run the checks:
+3. Run every gate (all mandatory, see [AGENTS.md](AGENTS.md)):
    ```bash
-   make test            # Rust tests, VIN decoder, API schema, query packs
-   make privacy-check   # scripts/privacy-guard.sh --all, must be clean
-   make verify-tla      # only if you touched formal/ or physics/ (needs tools, ~1 min)
+   make gates           # clippy -D warnings, cargo test, lint-invariants, API schema, insights, TLC --full, privacy guard --all --history
    ```
-4. Commit. The pre-commit hook re-runs the privacy guard on staged files; if it blocks you, fix the content. Do not bypass it with `--no-verify`, and do not weaken the guard to get a commit through.
+4. Commit. The pre-commit hook runs the privacy guard on staged files and then every gate; if it blocks you, fix the content. Do not bypass it with `--no-verify`, and do not weaken the guard to get a commit through.
 5. Open a pull request titled `type(scope): subject` (for example `fix(engine): clamp negative soak minutes`). Describe why, what changed, and how you verified it. Keep PRs focused.
 
 ## Changing a model or the schema

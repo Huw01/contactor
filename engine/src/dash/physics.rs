@@ -201,7 +201,7 @@ pub fn model_stack_wh_km(temp_c: f64) -> Value {
     let va = v + headwind_kmh / 3.6;
     let roll = crr * MASS * GRAV / 3.6;
     let aero = 0.5 * rho * CDA_PRIOR * va * va.abs() / 3.6;
-    let heat = (BASE_AUX_W + ((18.0 - temp_c) / 38.0).min(1.0).max(0.0) * 3200.0) / v_kmh + ((5.0 - temp_c) / 25.0).min(1.0).max(0.0) * 700.0 / v_kmh;
+    let heat = (BASE_AUX_W + ((18.0 - temp_c) / 38.0).clamp(0.0, 1.0) * 3200.0) / v_kmh + ((5.0 - temp_c) / 25.0).clamp(0.0, 1.0) * 700.0 / v_kmh;
     let cold = ((10.0 - temp_c) / 30.0).max(0.0) * 6.0;
     let drive = (roll + aero) * (1.0 / ETA - 1.0) + cold;
     json!({
@@ -250,6 +250,7 @@ pub struct TripMeta {
     pub planned_distance_km: Option<f64>,
     pub planned_duration_min: Option<f64>,
     pub energy: crate::energy::EnergyVerdict,
+    pub wake_frames_quarantined: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -292,7 +293,7 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
     let mut trip = json!({
         "trip_id": trip_id, "started_ts": t0, "ended_ts": ended as i64, "distance_km": rnd(dist, 2), "duration_min": rnd(dur, 1),
         "start_soc": rnd_opt(soc_first, 1), "end_soc": rnd_opt(soc_last, 1),
-        "energy_used_kwh": rnd_opt(e_kwh, 3), "wh_per_km": if dist >= 1.0 { rnd_opt(e_kwh.map(|e| e * 1000.0 / dist), 1) } else { None },
+        "energy_used_kwh": rnd_opt(e_kwh, 3), "wh_per_km": rnd_opt(super::ingest::per_km(e_kwh, dist), 1),
         "avg_speed_kmh": if dur > 0.0 { Some(rnd(dist / (dur / 60.0), 1)) } else { None }, "avg_temp_c": meta.avg_temp_c,
         "avg_headwind_kmh": if n > 0 { Some(rnd(fsum(tr.vw.iter().copied()) / nf * 3.6, 2)) } else { None },
         "avg_air_density_kg_m3": if n > 0 { Some(rnd(fsum(tr.rho.iter().copied()) / nf, 4)) } else { None },
@@ -314,6 +315,7 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
     });
     if let Some(m) = trip.as_object_mut() {
         meta.energy.insert_into(m);
+        m.insert("wake_frames_quarantined".into(), json!(meta.wake_frames_quarantined));
     }
     let mut cum = vec![0.0];
     for i in 1..n {
@@ -340,8 +342,10 @@ struct Pass {
     lon: f64,
 }
 
+type CellGroups = Vec<((String, &'static str), BTreeMap<i64, Vec<Pass>>)>;
+
 pub fn repeat_cells(raws: &[Raw]) -> Vec<Value> {
-    let mut groups: Vec<((String, &'static str), BTreeMap<i64, Vec<Pass>>)> = Vec::new();
+    let mut groups: CellGroups = Vec::new();
     for rw in raws {
         if rw.distance_km < 3.0 || rw.trace.lat.is_empty() {
             continue;

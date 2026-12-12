@@ -158,7 +158,7 @@ pub fn run() -> Vec<Check> {
         "metadata": {"txtype": "V", "vin": vin}, "msg": "record_payload", "vin": vin});
     let _ = e.feed(&low.to_string());
     let raw: Option<f64> = e.db.query_row("SELECT num FROM samples WHERE vin=? AND name='PackVoltage' AND ts=?", rusqlite::params![vin, t_low], |r| r.get(0)).ok();
-    let sid = format!("snap-{vin}-{}", iso(t_low));
+    let sid = format!("snap-{}-{}", e.vehicle_key(vin).unwrap_or_default(), iso(t_low));
     let snap = e.g.calls.iter().rev().find(|(c, p)| c.contains("MERGE (e:BatterySnapshot ") && p["id"] == json!(sid)).map(|(_, p)| p["props"].clone());
     check(
         "PackVoltage < 200 V kept raw in SQLite, null + contactors_open=true in BatterySnapshot",

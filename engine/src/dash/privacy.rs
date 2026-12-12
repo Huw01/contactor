@@ -1,6 +1,12 @@
-use super::util::{DR, DashError, haversine_m, rnd};
+use super::ingest::HOME_TRIM_M;
+use super::util::{DR, DashError, haversine_m, rnd, sha1_hex};
+use crate::vehicle_key::mask_vin;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::io::Read;
+
+const LEAK_RADIUS_M: f64 = HOME_TRIM_M;
+const ROUNDING_MARGIN_M: f64 = 150.0;
 
 pub struct Privacy {
     pub vin: String,
@@ -8,8 +14,8 @@ pub struct Privacy {
     dlat: f64,
     dlon: f64,
     fuzz_km: f64,
+    route_salt: String,
     pub vin_masked: String,
-    home_f: Option<(f64, f64)>,
 }
 
 fn seed() -> u64 {
@@ -68,6 +74,26 @@ fn coord_pair_at(s: &str, i: usize) -> Option<(usize, f64, f64, usize)> {
     Some((e1, s[i..e1].parse().ok()?, s[e1 + 1..e2].parse().ok()?, e2))
 }
 
+fn num_pair(o: &Value) -> Option<(f64, f64)> {
+    Some((o.get("lat")?.as_f64()?, o.get("lon")?.as_f64()?))
+}
+
+fn collect_pairs(v: &Value, out: &mut Vec<(f64, f64)>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(p) = num_pair(v) {
+                out.push(p);
+            }
+            if let (Some(Value::Array(a)), Some(Value::Array(b))) = (m.get("lat"), m.get("lon")) {
+                out.extend(a.iter().zip(b).filter_map(|(x, y)| Some((x.as_f64()?, y.as_f64()?))));
+            }
+            m.values().for_each(|x| collect_pairs(x, out));
+        }
+        Value::Array(a) => a.iter().for_each(|x| collect_pairs(x, out)),
+        _ => {}
+    }
+}
+
 impl Privacy {
     pub fn new(vin: &str, home: Option<(f64, f64)>) -> Self {
         let mut rng = SplitMix(seed());
@@ -76,18 +102,22 @@ impl Privacy {
         let lat0 = home.map_or(45.0, |h| h.0);
         let dlat = d * th.cos() / 111.32;
         let dlon = d * th.sin() / (111.32 * lat0.to_radians().cos().max(0.2));
-        let vin_masked = if vin.is_empty() { "***".to_string() } else { format!("{}{}", vin.chars().take(3).collect::<String>(), "*".repeat(14)) };
-        let home_f = home.map(|h| (rnd(h.0 + dlat, 2), rnd(h.1 + dlon, 2)));
-        Privacy { vin: vin.to_string(), home, dlat, dlon, fuzz_km: rnd(d, 2), vin_masked, home_f }
+        let route_salt = format!("{:016x}", rng.0);
+        Privacy { vin: vin.to_string(), home, dlat, dlon, fuzz_km: rnd(d, 2), route_salt, vin_masked: mask_vin(vin) }
     }
 
-    pub fn coord(&self, lat: f64, lon: f64, nd: usize) -> (f64, f64) {
-        if let (Some(h), Some(hf)) = (self.home, self.home_f) {
-            if haversine_m((lat, lon), h) < 500.0 {
-                return hf;
-            }
-        }
-        (rnd(lat + self.dlat, nd), rnd(lon + self.dlon, nd))
+    fn near_home(&self, lat: f64, lon: f64) -> bool {
+        let shifted = (lat + self.dlat, lon + self.dlon);
+        self.home.is_some_and(|h| haversine_m((lat, lon), h) < HOME_TRIM_M || haversine_m(shifted, h) < HOME_TRIM_M + ROUNDING_MARGIN_M)
+    }
+
+    fn anchored_near_home(&self, v: &Value) -> bool {
+        let near = |x: &Value| num_pair(x).is_some_and(|(a, b)| self.near_home(a, b));
+        near(v) || v.as_object().is_some_and(|m| m.values().any(near))
+    }
+
+    pub fn coord(&self, lat: f64, lon: f64, nd: usize) -> Option<(f64, f64)> {
+        (!self.near_home(lat, lon)).then(|| (rnd(lat + self.dlat, nd), rnd(lon + self.dlon, nd)))
     }
 
     fn sub_coords(&self, s: &str) -> String {
@@ -98,8 +128,10 @@ impl Privacy {
             let prefix = ["loc-", "place-"].into_iter().find(|p| rest.starts_with(p));
             if let Some(p) = prefix {
                 if let Some((_, la, lo, end)) = coord_pair_at(s, i + p.len()) {
-                    let (a, b) = self.coord(la, lo, 2);
-                    out.push_str(&format!("{}{a:.2}_{b:.2}", p));
+                    match self.coord(la, lo, 2) {
+                        Some((a, b)) => out.push_str(&format!("{p}{a:.2}_{b:.2}")),
+                        None => out.push_str(&format!("{p}home")),
+                    }
                     i = end;
                     continue;
                 }
@@ -107,8 +139,10 @@ impl Privacy {
             if rest.starts_with("wx-") {
                 if let Some((_, la, lo, end)) = coord_pair_at(s, i + 3) {
                     if s.as_bytes().get(end) == Some(&b'-') {
-                        let (a, b) = self.coord(la, lo, 2);
-                        out.push_str(&format!("wx-{a:.2}_{b:.2}-"));
+                        match self.coord(la, lo, 2) {
+                            Some((a, b)) => out.push_str(&format!("wx-{a:.2}_{b:.2}-")),
+                            None => out.push_str("wx-home-"),
+                        }
                         i = end + 1;
                         continue;
                     }
@@ -122,7 +156,7 @@ impl Privacy {
     }
 
     fn scrub(&self, s: &str) -> String {
-        let s = if self.vin.is_empty() { s.to_string() } else { s.replace(&self.vin, &self.vin_masked) };
+        let s = if self.vin.is_empty() || self.vin == self.vin_masked { s.to_string() } else { s.replace(&self.vin, &self.vin_masked) };
         self.sub_coords(&s)
     }
 
@@ -130,38 +164,75 @@ impl Privacy {
         let (la, lo) = (o.get("lat").cloned().unwrap_or(Value::Null), o.get("lon").cloned().unwrap_or(Value::Null));
         match (&la, &lo) {
             (Value::Array(a), Value::Array(b)) => {
-                let pairs: Vec<(Value, Value)> = a.iter().zip(b).map(|(x, y)| self.coord_value(x, y)).collect();
-                o.insert("lat".into(), Value::Array(pairs.iter().map(|p| p.0.clone()).collect()));
-                o.insert("lon".into(), Value::Array(pairs.into_iter().map(|p| p.1).collect()));
+                let pairs: Vec<(f64, f64)> = a.iter().zip(b).filter_map(|(x, y)| self.coord(x.as_f64()?, y.as_f64()?, 3)).collect();
+                o.insert("lat".into(), Value::Array(pairs.iter().map(|p| json!(p.0)).collect()));
+                o.insert("lon".into(), Value::Array(pairs.iter().map(|p| json!(p.1)).collect()));
             }
             _ => {
-                let (x, y) = self.coord_value(&la, &lo);
+                let (x, y) = match (la.as_f64(), lo.as_f64()) {
+                    (Some(a), Some(b)) => self.coord(a, b, 3).map_or((Value::Null, Value::Null), |(x, y)| (json!(x), json!(y))),
+                    _ => (la.clone(), lo.clone()),
+                };
                 o.insert("lat".into(), x);
                 o.insert("lon".into(), y);
             }
         }
     }
 
-    fn coord_value(&self, la: &Value, lo: &Value) -> (Value, Value) {
-        match (la.as_f64(), lo.as_f64()) {
-            (Some(a), Some(b)) => {
-                let (x, y) = self.coord(a, b, 3);
-                (json!(x), json!(y))
-            }
-            _ => (la.clone(), lo.clone()),
+    fn trim_series(&self, series: &mut Map<String, Value>) {
+        let (Some(Value::Array(la)), Some(Value::Array(lo))) = (series.get("lat"), series.get("lon")) else { return };
+        let keep: Vec<bool> = la.iter().zip(lo).map(|(a, b)| a.as_f64().zip(b.as_f64()).is_none_or(|(a, b)| !self.near_home(a, b))).collect();
+        if keep.iter().all(|k| *k) {
+            return;
         }
+        for v in series.values_mut() {
+            if let Value::Array(a) = v {
+                if a.len() == keep.len() {
+                    *a = a.iter().zip(&keep).filter(|(_, k)| **k).map(|(x, _)| x.clone()).collect();
+                }
+            }
+        }
+    }
+
+    fn trim_metagraph(&self, mg: &mut Value) {
+        let Some(nodes) = mg.get("nodes").and_then(Value::as_array) else { return };
+        let gone: HashSet<String> = nodes
+            .iter()
+            .filter(|n| n["type"] == "Location" && num_pair(&n["props"]).is_some_and(|(a, b)| self.near_home(a, b)))
+            .filter_map(|n| n["id"].as_str().map(str::to_string))
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        let keep_node = |n: &Value| n["id"].as_str().is_none_or(|i| !gone.contains(i));
+        let keep_edge = |e: &Value| [&e["from"], &e["to"]].iter().all(|x| x.as_str().is_none_or(|i| !gone.contains(i)));
+        let nodes: Vec<Value> = nodes.iter().filter(|n| keep_node(n)).cloned().collect();
+        let edges: Vec<Value> = mg["edges"].as_array().map_or(Vec::new(), |a| a.iter().filter(|e| keep_edge(e)).cloned().collect());
+        let locations = nodes.iter().filter(|n| n["type"] == "Location").count();
+        mg["counts"]["nodes"] = json!(nodes.len());
+        mg["counts"]["edges"] = json!(edges.len());
+        if mg["counts"]["by_type"].get("Location").is_some() {
+            mg["counts"]["by_type"]["Location"] = json!(locations);
+        }
+        mg["nodes"] = Value::Array(nodes);
+        mg["edges"] = Value::Array(edges);
     }
 
     pub fn walk(&self, o: &Value, key: Option<&str>) -> Value {
         match o {
             Value::Object(m) => {
                 let mut m = m.clone();
+                if let Some(Value::Object(series)) = m.get_mut("series") {
+                    self.trim_series(series);
+                }
                 if m.contains_key("lat") && m.contains_key("lon") {
                     self.fuzz_latlon(&mut m);
                 }
                 Value::Object(m.iter().map(|(k, v)| (k.clone(), self.walk(v, Some(k)))).collect())
             }
-            Value::Array(a) => Value::Array(a.iter().map(|v| self.walk(v, key)).collect()),
+            Value::Array(a) => Value::Array(
+                a.iter().filter(|v| !self.anchored_near_home(v)).map(|v| self.walk(v, key)).collect(),
+            ),
             Value::String(s) => Value::String(self.walk_str(s, key)),
             other => other.clone(),
         }
@@ -170,12 +241,13 @@ impl Privacy {
     fn walk_str(&self, s: &str, key: Option<&str>) -> String {
         match key {
             Some("route_line") => return "[redacted]".into(),
+            Some("route_key") => return format!("rk-{}", &sha1_hex(format!("{}{s}", self.route_salt).as_bytes())[..8]),
             Some("destination_name") => {
                 let b = s.as_bytes();
                 let digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
                 let address = digits > 0 && s[digits..].chars().next().is_some_and(char::is_whitespace);
                 if address || matches!(s.trim().to_lowercase().as_str(), "home" | "maison" | "domicile") {
-                    return if b.first().is_some_and(u8::is_ascii_digit) { "Address redacted".into() } else { "Home (approx.)".into() };
+                    return if b.first().is_some_and(u8::is_ascii_digit) { "Address redacted".into() } else { "Home (hidden)".into() };
                 }
             }
             Some("vin") | Some("vin_display") => return self.vin_masked.clone(),
@@ -184,26 +256,41 @@ impl Privacy {
         self.scrub(s)
     }
 
+    fn leaks(&self, out: &Value) -> Option<&'static str> {
+        let text = out.to_string();
+        if self.vin.len() >= 11 && self.vin != self.vin_masked && text.contains(&self.vin) {
+            return Some("VIN present after redaction");
+        }
+        let h = self.home?;
+        if text.contains(&format!("{:.4}", h.0)) && text.contains(&format!("{:.4}", h.1)) {
+            return Some("exact home coordinates present after redaction");
+        }
+        let mut pairs = Vec::new();
+        collect_pairs(out, &mut pairs);
+        pairs
+            .iter()
+            .any(|&(la, lo)| haversine_m((la, lo), h) < LEAK_RADIUS_M || haversine_m((la - self.dlat, lo - self.dlon), h) < HOME_TRIM_M - ROUNDING_MARGIN_M)
+            .then_some("a coordinate within the home geofence survived redaction")
+    }
+
     pub fn apply(&self, snap: &Value) -> DR<Value> {
-        let mut out = self.walk(snap, None);
+        let mut pre = snap.clone();
+        if let Some(mg) = pre.get_mut("metagraph") {
+            self.trim_metagraph(mg);
+        }
+        let mut out = self.walk(&pre, None);
         out["source"]["privacy"] = json!(true);
         out["source"]["vehicle"]["vin"] = json!(self.vin_masked);
-        out["source"]["vehicle"]["home_label"] = json!("Home (approx.)");
-        out["source"]["vehicle"]["home"] = self.home_f.map_or(Value::Null, |h| json!({"lat": h.0, "lon": h.1}));
+        out["source"]["vehicle"]["home_label"] = json!("Home (hidden)");
+        out["source"]["vehicle"]["home"] = Value::Null;
         out["morning_brief"]["share_card"]["privacy"] = json!({
-            "redacted": true, "vin_display": self.vin_masked, "location_label": format!("Home area (fuzzed ~{:.0} km)", self.fuzz_km),
+            "redacted": true, "vin_display": self.vin_masked, "location_label": format!("Home hidden ({HOME_TRIM_M:.0} m geofence), other points fuzzed ~{:.0} km", self.fuzz_km),
             "gps_precision_decimals": 3, "fuzz_radius_km": self.fuzz_km,
         });
-        let text = out.to_string();
-        if !self.vin.is_empty() && text.contains(&self.vin) {
-            return Err(DashError::new("PrivacyLeak", "VIN present after redaction"));
+        match self.leaks(&out) {
+            Some(why) => Err(DashError::new("PrivacyLeak", why)),
+            None => Ok(out),
         }
-        if let Some(h) = self.home {
-            if text.contains(&format!("{:.4}", h.0)) {
-                return Err(DashError::new("PrivacyLeak", "exact home latitude present after redaction"));
-            }
-        }
-        Ok(out)
     }
 }
 
@@ -212,29 +299,66 @@ mod tests {
     use super::*;
 
     const VIN: &str = "SYNTHETIC00TEST001";
+    const HOME: (f64, f64) = (12.5, 34.6);
 
     #[test]
     fn ids_vins_and_routes_are_scrubbed() {
-        let p = Privacy::new(VIN, Some((12.5, 34.6)));
-        let v = json!({"vin": VIN, "id": "loc-12.501_34.601", "obs": "wx-12.50_34.60-2025", "route_line": "abc", "note": format!("car {VIN}"),
-                       "destination_name": "123 Main St", "lat": 13.0, "lon": 35.0});
+        let p = Privacy::new(VIN, Some(HOME));
+        let v = json!({"vin": VIN, "id": "loc-12.501_34.601", "far": "loc-13.50_34.60", "obs": "wx-12.50_34.60-2025", "route_line": "abc", "note": format!("car {VIN}"),
+                       "destination_name": "123 Main St", "lat": 13.0, "lon": 35.0, "route_key": "rk-12345678"});
         let w = p.walk(&v, None);
         let text = w.to_string();
         assert!(!text.contains(VIN));
         assert!(!text.contains("12.501"));
+        assert_eq!(w["id"], "loc-home");
+        assert_eq!(w["obs"], "wx-home-2025");
         assert_eq!(w["route_line"], "[redacted]");
+        assert_ne!(w["route_key"], "rk-12345678");
         assert_eq!(w["destination_name"], "Address redacted");
-        assert_eq!(w["id"].as_str().map(|s| s.starts_with("loc-")), Some(true));
+        assert_ne!(w["far"], "loc-13.50_34.60");
         assert_ne!(w["lat"], json!(13.0));
     }
 
     #[test]
-    fn home_snaps_to_the_fuzzed_home_point() {
-        let p = Privacy::new(VIN, Some((12.5, 34.6)));
-        assert_eq!(Some(p.coord(12.5001, 34.6001, 3)), p.home_f);
-        let far = p.coord(13.5, 34.6, 3);
+    fn home_geofence_points_are_dropped_not_rounded() {
+        let p = Privacy::new(VIN, Some(HOME));
+        assert_eq!(p.coord(12.5001, 34.6001, 3), None);
+        let far = p.coord(13.5, 34.6, 3).expect("far point survives");
         let km = haversine_m((13.5, 34.6), far) / 1000.0;
         assert!((0.9..2.2).contains(&km), "{km}");
+        let track = json!([{"lat": 12.5, "lon": 34.6}, {"lat": 12.502, "lon": 34.601}, {"lat": 12.6, "lon": 34.7}]);
+        assert_eq!(p.walk(&track, Some("track")).as_array().map(Vec::len), Some(1));
+        let cells = json!([{"center": {"lat": 12.5, "lon": 34.6}, "n": 3}, {"center": {"lat": 12.6, "lon": 34.7}, "n": 2}]);
+        assert_eq!(p.walk(&cells, None).as_array().map(Vec::len), Some(1));
+        let landing = (12.5 - p.dlat, 34.6 - p.dlon);
+        assert_eq!(p.coord(landing.0, landing.1, 3), None, "a far point whose fuzzed position lands on home is dropped too");
+    }
+
+    #[test]
+    fn series_are_trimmed_in_lockstep() {
+        let p = Privacy::new(VIN, Some(HOME));
+        let trip = json!({"series": {"t_s": [0, 10, 20], "speed_kmh": [0.0, 30.0, 50.0], "lat": [12.5, 12.55, 12.6], "lon": [34.6, 34.65, 34.7]}});
+        let w = p.walk(&trip, None);
+        assert_eq!(w["series"]["t_s"], json!([10, 20]));
+        assert_eq!(w["series"]["speed_kmh"], json!([30.0, 50.0]));
+        assert_eq!(w["series"]["lat"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn apply_strips_home_and_metagraph_home_nodes() {
+        let p = Privacy::new("*************T001", Some(HOME));
+        let snap = json!({
+            "source": {"vehicle": {"vin": "*************T001", "home": {"lat": 12.5, "lon": 34.6}}},
+            "morning_brief": {"share_card": {"privacy": {}}},
+            "metagraph": {"nodes": [{"id": "loc-12.500_34.600", "type": "Location", "props": {"lat": 12.5, "lon": 34.6}}, {"id": "trip-x", "type": "Trip", "props": {}}],
+                          "edges": [{"from": "trip-x", "to": "loc-12.500_34.600", "type": "STARTED_AT"}], "counts": {"nodes": 2, "edges": 1, "by_type": {"Location": 1}}},
+        });
+        let out = p.apply(&snap).expect("no leak");
+        assert_eq!(out["source"]["vehicle"]["home"], Value::Null);
+        assert_eq!(out["metagraph"]["nodes"].as_array().map(Vec::len), Some(1));
+        assert_eq!(out["metagraph"]["counts"]["edges"], json!(0));
+        assert_eq!(out["morning_brief"]["share_card"]["privacy"]["vin_display"], "*************T001");
+        assert!(!out.to_string().contains("12.5"));
     }
 
     #[test]

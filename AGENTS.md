@@ -1,0 +1,70 @@
+# AGENTS.md
+
+Rules for every agent (and human) working in this repo. `CLAUDE.md` points here. The four permanent rules below are enforced by code, not by trust: each one names the gate that fails when it is broken.
+
+## The four permanent rules
+
+### 1. No comments in `engine/src/`
+
+`engine/src/**` carries zero comments: no `//`, `/* */`, `///` or `//!`, and no exceptions (the old `// EXTERNAL(...)` escape hatch no longer applies to `src`). Put the rule in a type, a name, a test or a lint instead. Background and citations go in `docs/`.
+
+- Enforced by `engine/tests/no_comments.rs` (`src_has_zero_comments_with_no_exceptions`), `scripts/lints/rust.sh` (fails on any output of `scripts/lints/count_comments.py engine/src`) and `scripts/lints/invariants.py` (`engine/src carries zero comments`).
+- Tests (`engine/tests/`) may only carry `// EXTERNAL(<url>): <why>` comments.
+- `#[allow(...)]` is banned everywhere except inside `no_comments.rs` itself. Keep `unsafe_code = "forbid"`.
+
+### 2. Every commit passes every gate
+
+Run `scripts/gates.sh` (or `make gates`). It runs all of these, and all of them must pass:
+
+| # | Gate | What it proves |
+|---|------|----------------|
+| 1 | `cd engine && cargo clippy --all-targets --locked -- -D warnings` | no lint warnings, tests included |
+| 2 | `cd engine && cargo test --locked` | unit, replay, energy, comment and integration tests |
+| 3 | `scripts/lint-invariants.sh` | structural invariants: bind and Host guards, energy tagging, pinned ingest guards, privacy as the only path (live server check), zero comments, clippy |
+| 4 | `python3 scripts/check-api-schema.py` | replay fixture matches `dashboard/api/schema.json` (gate 3 also checks a live snapshot) |
+| 5 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights query pack against the real schema |
+| 6 | `scripts/verify-tla.sh --full` | TLC: every spec holds, every mutant is caught, every witness is reachable |
+| 7 | `scripts/privacy-guard.sh --all --history` | no VIN, GPS, secret or personal string in the tree or in any commit ever |
+
+- `make install-hooks` sets `core.hooksPath=.githooks`. `.githooks/pre-commit` runs `privacy-guard.sh --staged` and then `scripts/gates.sh`. `.githooks/pre-push` re-runs `privacy-guard.sh --all --history`.
+- Never bypass a hook with `--no-verify`, and never weaken a gate to get a commit through. Fix the code.
+- Gate 6 needs Java and `tla2tools.jar` (`make tools WITH_JDK=1`, or set `JAVA` and `TLA2TOOLS_JAR`). A missing toolchain is a failure, not a skip.
+- `privacy-guard.sh` fails closed without the git-ignored `.privacy-denylist.local`. Never commit that file.
+
+### 3. State machines and protocols ship with a TLC proof
+
+Any new or changed state machine or concurrency protocol (episode lifecycle, contactor and precharge phases, stream and outbox handshakes, anything with states and transitions) gets a TLA+ spec under `formal/` before merge:
+
+- TLC reports zero counterexamples (deadlock checking stays on).
+- Every new invariant has a mutant under `mutant/` that TLC catches, and a witness that proves the guarded state is reachable.
+- The cockpit's JavaScript mirror and the cfg INVARIANT list stay in sync (`scripts/lints/formal_js` checks this).
+- Pure filters and data guards (for example `engine/src/dash/ingest.rs`) are not state machines. They are covered by unit tests and the pinned constants in `invariants.py`.
+
+### 4. Privacy is the only path
+
+There is no unredacted mode. VIN, home location and personal data never appear in IDs, logs, API responses or telemetry outputs.
+
+- IDs use the salted vehicle key `vk<12 hex>` from `engine/src/vehicle_key.rs`, never the VIN. The salt lives in the DB `meta` table or `$CONTACTOR_DATA_DIR/vehicle-key.salt`, never in the repo.
+- Every VIN shown anywhere is masked to its last 4 characters (`*************XXXX`). `schema.json` pins that pattern.
+- Coordinates are always jittered 1 to 2 km and rounded to 3 decimals. Every point within 500 m of home is dropped, home `Location` nodes are removed from the metagraph, and the response is re-checked for leaks before it leaves the server (500 `PrivacyLeak` if anything survives).
+- `source.privacy` and `share_card.privacy.redacted` are `const true` in the schema. No `privacy_on` field, no `--no-privacy` or `--raw` flag.
+- Enforced by `invariants.py` (`privacy_is_the_only_path`: no toggle, no VIN-formatted strings, and a live server on a synthetic DB returns no VIN fragment in body or logs, home null, nothing within 500 m of home, schema valid), `privacy.rs` unit tests, and `privacy-guard.sh`.
+
+## Structural guard blocks
+
+| Block | Where | Rule |
+|-------|-------|------|
+| WAKE-01 | `engine/src/dash/ingest.rs` (`wake_snapshots`, `parked_drain_spikes`) | A sample is quarantined if it lags ingest by 5 s or more, opens a burst after 300 s of silence and is superseded within 15 s (resends excluded). Parked drain above 15 kW flags the stale sample. The count is in `wake_frames_quarantined`. |
+| RANGE-01 | `ingest::BOUNDS`, `per_km`, `energy_cap_kwh` | 22 signals are bounds-checked at ingest. Trip energy is capped at 1.1 times pack energy (130 kWh fallback). Efficiency is null when distance is too short. |
+| ENERGY-02 | `engine/src/energy.rs` | Counter divergence is compared only over a common window of 60 s or more. `energy_incomplete` is set when no EnergyRemaining sample lands within 600 s after Park. Confidence is high, low or none, with 1.0 kWh as the threshold. |
+| PRIV-01 | `vehicle_key.rs`, `dash/privacy.rs` | See rule 4. |
+| TIME-01 | `ingest::is_future`, `age_s`, `odometer_rollbacks` | Rows more than 120 s in the future, or before 2010, are excluded and counted. Age is clamped. An odometer rollback raises an anomaly chip. A missing or broken DB returns 503 on `/api/health` and `/api/snapshot`. |
+
+The snapshot reports data-quality counters in `source.data_quality`.
+
+## Working rules
+
+- Read-only telemetry: no vehicle commands, no wakes.
+- Synthetic data only in the repo (VINs like `XP7...`, made-up coordinates).
+- Commits use the pseudonymous Huw01 GitHub noreply identity that `scripts/install-hooks.sh` sets.
+- Pushing is a separate, explicit decision by the owner. An agent never pushes or creates a remote on its own.

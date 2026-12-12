@@ -27,6 +27,7 @@ pub const SECURITY_HEADERS: [(&str, &str); 6] = [
 const ENV_PREFIXES: [&str; 4] = ["DASHBOARD_", "SQLITE_", "PRIVACY_", "CONTACTOR_"];
 const MAX_CONNECTIONS: usize = 256;
 const MAX_HEAD_BYTES: usize = 32 * 1024;
+const FAKE_NOW_MAX: i64 = 32_503_680_000;
 const JSON: &str = "application/json; charset=utf-8";
 const HTML: &str = "text/html; charset=utf-8";
 
@@ -61,6 +62,7 @@ pub struct Config {
     pub dashboard_dir: Option<PathBuf>,
     pub vehicles: Option<PathBuf>,
     pub fake_now: Option<i64>,
+    pub data_dir: PathBuf,
 }
 
 #[derive(Default)]
@@ -191,13 +193,11 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
     }
     let home = match f.values.get("--home") {
         None => None,
-        Some(h) => {
-            let parts: Vec<f64> = h.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-            match parts[..] {
-                [a, b] => Some((a, b)),
-                _ => return Err(format!("--home must be LAT,LON (got {h:?})")),
-            }
-        }
+        Some(h) => Some(super::ingest::parse_home(h)?),
+    };
+    let fake_now = match f.values.get("--fake-now") {
+        None => None,
+        Some(v) => Some(v.trim().parse::<i64>().ok().filter(|t| (0..=FAKE_NOW_MAX).contains(t)).ok_or(format!("--fake-now must be a unix timestamp in seconds (got {v:?})"))?),
     };
     let opt_path = |flag: &str, var: &str| flag_path(flag).or_else(|| get(var).map(|v| expand(&v, home_dir.as_ref())));
     Ok(Config {
@@ -211,7 +211,8 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
         fixture: opt_path("--fixture", "CONTACTOR_FIXTURE"),
         dashboard_dir: opt_path("--dashboard-dir", "CONTACTOR_DASHBOARD_DIR"),
         vehicles: opt_path("--vehicles", "CONTACTOR_VEHICLES_REGISTRY"),
-        fake_now: f.values.get("--fake-now").and_then(|v| v.parse().ok()),
+        fake_now,
+        data_dir: p.data_dir.clone(),
     })
 }
 
@@ -231,7 +232,7 @@ pub fn build(cfg: &Config) -> Result<Server, String> {
         };
         ReplaySource::new(&bytes).map(Source::Replay).map_err(|e| format!("bad replay fixture: {}", e.msg))
     };
-    let live = || LiveSource::new(&cfg.db, cfg.vin.clone(), cfg.home, Clock::new(cfg.fake_now));
+    let live = || LiveSource::new(&cfg.db, cfg.vin.clone(), cfg.home, Clock::new(cfg.fake_now), &cfg.data_dir);
     let src = match cfg.mode {
         Mode::Replay => replay()?,
         Mode::Live => Source::Live(live()),
@@ -242,7 +243,7 @@ pub fn build(cfg: &Config) -> Result<Server, String> {
     };
     let listener = TcpListener::bind((cfg.bind, cfg.port)).map_err(|e| format!("cannot bind {}:{}: {e}", cfg.bind, cfg.port))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    Ok(Server { listener, port, app: Arc::new(App::new(src, cfg.privacy, cfg.home)), site: Arc::new(site) })
+    Ok(Server { listener, port, app: Arc::new(App::new(src, cfg.home)), site: Arc::new(site) })
 }
 
 pub fn serve_forever(s: Server) {
@@ -279,10 +280,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     println!(
-        "LISTENING http://127.0.0.1:{}  Cockpit /  Consumer /consumer  Wiki /wiki  mode={} privacy={}",
+        "LISTENING http://127.0.0.1:{}  Cockpit /  Consumer /consumer  Wiki /wiki  mode={} privacy=True",
         server.port,
-        server.app.mode(),
-        if server.app.privacy_on { "True" } else { "False" }
+        server.app.mode()
     );
     let _ = std::io::stdout().flush();
     serve_forever(server);
@@ -309,6 +309,15 @@ impl Request {
         self.headers.iter().find(|(k, _)| *k == name).map(|(_, v)| v.as_str())
     }
 
+    pub fn host_count(&self) -> usize {
+        self.headers.iter().filter(|(k, _)| k == "host").count()
+    }
+
+    pub fn absolute_authority(&self) -> Option<String> {
+        let rest = self.target.strip_prefix("http://").or_else(|| self.target.strip_prefix("https://"))?;
+        Some(rest.split(['/', '?', '#']).next().unwrap_or("").to_lowercase())
+    }
+
     pub fn path(&self) -> &str {
         let t = self.target.as_str();
         let t = match t.strip_prefix("http://").or_else(|| t.strip_prefix("https://")) {
@@ -327,7 +336,10 @@ impl Request {
 pub fn origin_ok(req: &Request, port: u16) -> bool {
     let ok_hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
     let host = req.header("host").unwrap_or("").to_lowercase();
-    if !ok_hosts.contains(&host) {
+    if req.host_count() != 1 || !ok_hosts.contains(&host) {
+        return false;
+    }
+    if req.absolute_authority().is_some_and(|a| !ok_hosts.contains(&a)) {
         return false;
     }
     req.header("origin").is_none_or(|o| ok_hosts.iter().any(|h| o.to_lowercase() == format!("http://{h}")))
@@ -356,6 +368,8 @@ pub fn internal_error(e: &DashError) -> Response {
 fn reason(code: u16) -> &'static str {
     match code {
         200 => "OK",
+        400 => "Bad Request",
+        503 => "Service Unavailable",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
@@ -382,6 +396,9 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
     if req.method != "GET" && req.method != "HEAD" {
         return error_resp(405, "read-only dashboard: GET only");
     }
+    if req.host_count() > 1 {
+        return error_resp(400, "exactly one Host header");
+    }
     if !origin_ok(req, port) {
         return error_resp(403, "forbidden host or origin");
     }
@@ -396,9 +413,13 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
     match path {
         "/api/vehicles" | "/api/vehicles/" => file(&site.registry, JSON),
         "/api/schema" => file(&site.schema, JSON),
-        "/api/health" => json_resp(200, &json!({"ok": true, "mode": app.mode(), "privacy": app.privacy_on, "api_version": API_VERSION, "engine": ENGINE})),
+        "/api/health" => match app.health() {
+            Ok(()) => json_resp(200, &json!({"ok": true, "mode": app.mode(), "privacy": true, "api_version": API_VERSION, "engine": ENGINE})),
+            Err(_) => json_resp(503, &json!({"ok": false, "error": "db_unavailable", "mode": app.mode(), "privacy": true, "api_version": API_VERSION, "engine": ENGINE})),
+        },
         "/api/snapshot" => match app.snapshot() {
             Ok(s) => json_resp(200, &s),
+            Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
             Err(e) => internal_error(&e),
         },
         _ => error_resp(404, "not found"),
@@ -513,7 +534,7 @@ fn stream_events(stream: &mut TcpStream, req: &Request, app: &App, head_only: bo
 
 fn pump(em: &mut Emitter, app: &App, p: &StreamParams) -> Result<&'static str, Stop> {
     let now = || super::util::now_ts();
-    em.ev("hello", json!({"api_version": API_VERSION, "mode": app.mode(), "privacy": app.privacy_on, "server_ts": now() as i64, "retry_ms": (p.interval * 1000.0) as i64, "sections": SECTIONS}))?;
+    em.ev("hello", json!({"api_version": API_VERSION, "mode": app.mode(), "privacy": true, "server_ts": now() as i64, "retry_ms": (p.interval * 1000.0) as i64, "sections": SECTIONS}))?;
     match app.snapshot() {
         Ok(s) => em.ev("snapshot", s)?,
         Err(e) => {
@@ -615,7 +636,7 @@ mod tests {
         assert_eq!(r.path(), "/api/stream");
         assert_eq!(r.query("max").as_deref(), Some("3"));
         assert_eq!(req("GET http://127.0.0.1:8767/wiki?x HTTP/1.1").path(), "/wiki");
-        let p = stream_params(&r, "replay").map_err(|e| e);
+        let p = stream_params(&r, "replay");
         assert!(p.is_ok_and(|p| p.interval == 0.5 && p.max_events == 3 && p.snapshot_every == 60.0));
     }
 }

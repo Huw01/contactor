@@ -6,6 +6,27 @@ pub const PACK_CURRENT_DISCHARGE_SIGN: f64 = -1.0;
 pub const CURRENT_SIGN_LABEL: &str = "negative_discharge_verified";
 pub const INTEGRAL_MAX_GAP_S: i64 = 30;
 pub const INTEGRAL_MAX_VOLTAGE_AGE_S: i64 = 10;
+pub const ER_RESOLUTION_KWH: f64 = 0.25;
+pub const CONFIDENT_KWH: f64 = 1.0;
+pub const MIN_WINDOW_S: i64 = 60;
+pub const POST_PARK_WINDOW_S: i64 = 600;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confidence {
+    High,
+    Low,
+    Unknown,
+}
+
+impl Confidence {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Confidence::High => "high",
+            Confidence::Low => "low",
+            Confidence::Unknown => "none",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnergySource {
@@ -61,6 +82,9 @@ pub struct EnergyVerdict {
     pub kwh: Option<f64>,
     pub source: Option<EnergySource>,
     pub divergence: Option<Divergence>,
+    pub window_s: Option<i64>,
+    pub incomplete: bool,
+    pub out_of_range: bool,
 }
 
 pub fn pack_power_w(volts: f64, amps: f64) -> f64 {
@@ -85,7 +109,21 @@ pub fn resolve(readings: EnergyReadings) -> EnergyVerdict {
             }
         }
     }
-    EnergyVerdict { readings, kwh: picked.map(|p| p.1), source: picked.map(|p| p.0), divergence: worst }
+    EnergyVerdict { readings, kwh: picked.map(|p| p.1), source: picked.map(|p| p.0), divergence: worst, ..EnergyVerdict::default() }
+}
+
+pub fn common_window(spans: &[(i64, i64)]) -> Option<(i64, i64)> {
+    let from = spans.iter().map(|s| s.0).max()?;
+    let to = spans.iter().map(|s| s.1).min()?;
+    (to - from >= MIN_WINDOW_S).then_some((from, to))
+}
+
+pub fn resolve_windowed(full: EnergyReadings, windowed: Option<(EnergyReadings, i64)>) -> EnergyVerdict {
+    let base = resolve(full);
+    match windowed {
+        Some((w, secs)) => EnergyVerdict { divergence: resolve(w).divergence, window_s: Some(secs), ..base },
+        None => EnergyVerdict { divergence: None, window_s: None, ..base },
+    }
 }
 
 pub fn pack_integral_kwh(volts: &[(i64, f64)], amps: &[(i64, f64)]) -> Option<f64> {
@@ -123,6 +161,23 @@ impl EnergyVerdict {
         self.source.is_some_and(EnergySource::is_canonical)
     }
 
+    pub fn with_guards(mut self, cap_kwh: f64, incomplete: bool) -> Self {
+        self.incomplete = incomplete;
+        if self.kwh.is_some_and(|k| !k.is_finite() || k.abs() > cap_kwh) {
+            self.kwh = None;
+            self.out_of_range = true;
+        }
+        self
+    }
+
+    pub fn confidence(&self) -> Confidence {
+        match self.kwh {
+            None => Confidence::Unknown,
+            Some(k) if k.abs() < CONFIDENT_KWH || self.incomplete => Confidence::Low,
+            Some(_) => Confidence::High,
+        }
+    }
+
     pub fn counters_json(&self) -> Value {
         json!({
             "energy_remaining": opt3(self.readings.remaining),
@@ -149,6 +204,11 @@ impl EnergyVerdict {
         m.insert("energy_canonical".into(), json!(self.canonical()));
         m.insert("energy_counters_kwh".into(), self.counters_json());
         m.insert("energy_counter_divergence".into(), self.divergence_json());
+        m.insert("energy_divergence_window_s".into(), self.window_s.map_or(Value::Null, |w| json!(w)));
+        m.insert("energy_incomplete".into(), json!(self.incomplete));
+        m.insert("energy_out_of_range".into(), json!(self.out_of_range));
+        m.insert("energy_confidence".into(), json!(self.confidence().as_str()));
+        m.insert("energy_resolution_kwh".into(), if self.source == Some(EnergySource::EnergyRemaining) { json!(ER_RESOLUTION_KWH) } else { Value::Null });
     }
 }
 
@@ -213,6 +273,43 @@ mod tests {
         assert_eq!(EnergySource::PRIORITY[0], EnergySource::CANONICAL);
         assert_eq!(DIVERGENCE_THRESHOLD, 0.25);
         assert_eq!(NOISE_FLOOR_KWH, 0.25);
+    }
+
+    #[test]
+    fn divergence_only_counts_on_the_shared_window() {
+        let full = r(Some(2.12), Some(2.67), Some(1.35));
+        let windowed = r(Some(1.50), Some(1.62), Some(1.41));
+        let v = resolve_windowed(full, Some((windowed, 600)));
+        assert_eq!(v.kwh, Some(2.12));
+        assert!(v.divergence.is_none(), "aligned counters agree within 15%");
+        assert_eq!(v.window_s, Some(600));
+        let v = resolve_windowed(full, None);
+        assert!(v.divergence.is_none() && v.window_s.is_none());
+        let v = resolve_windowed(full, Some((r(Some(2.0), Some(1.0), None), 900)));
+        assert!(v.divergence.is_some());
+    }
+
+    #[test]
+    fn common_window_needs_a_minute_of_overlap() {
+        assert_eq!(common_window(&[(0, 600), (100, 900), (50, 500)]), Some((100, 500)));
+        assert_eq!(common_window(&[(0, 100), (90, 200)]), None);
+        assert_eq!(common_window(&[]), None);
+    }
+
+    #[test]
+    fn guards_cap_energy_and_grade_confidence() {
+        let v = resolve(r(Some(8.0e13), None, None)).with_guards(69.0, false);
+        assert_eq!((v.kwh, v.out_of_range), (None, true));
+        assert_eq!(v.confidence(), Confidence::Unknown);
+        let v = resolve(r(Some(2.12), None, None)).with_guards(69.0, false);
+        assert_eq!(v.confidence(), Confidence::High);
+        let v = resolve(r(Some(0.6), None, None)).with_guards(69.0, false);
+        assert_eq!(v.confidence(), Confidence::Low);
+        let v = resolve(r(Some(2.12), None, None)).with_guards(69.0, true);
+        assert_eq!(v.confidence(), Confidence::Low);
+        let mut m = Map::new();
+        v.insert_into(&mut m);
+        assert_eq!((m["energy_incomplete"].clone(), m["energy_resolution_kwh"].clone()), (json!(true), json!(0.25)));
     }
 
     #[test]

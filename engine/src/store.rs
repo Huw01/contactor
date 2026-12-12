@@ -23,7 +23,6 @@ pub fn init_schema(db: &Connection) -> rusqlite::Result<()> {
     migrate(db)
 }
 
-// EXTERNAL(https://sqlite.org/lang_altertable.html): ADD COLUMN only edits the schema, so migrating a large samples table rewrites no rows.
 pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
     let has: bool = db
         .prepare("SELECT 1 FROM pragma_table_info('samples') WHERE name='recv_ts'")?
@@ -140,7 +139,9 @@ fn row_val(num: Option<f64>, txt: Option<String>, lat: Option<f64>, lon: Option<
     }
 }
 
-pub fn classify(v: &Value) -> Option<(Option<f64>, Option<String>, Option<f64>, Option<f64>)> {
+pub type Classified = (Option<f64>, Option<String>, Option<f64>, Option<f64>);
+
+pub fn classify(v: &Value) -> Option<Classified> {
     match v {
         Value::Null => None,
         Value::String(s) if s == "<invalid>" => None,
@@ -224,7 +225,8 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
         Connection::open(&p).unwrap().execute_batch(OLD_SCHEMA).unwrap();
         let db = open_db(&p).unwrap();
         assert_eq!(cols(&db), ["vin", "ts", "name", "num", "txt", "lat", "lon", "resend", "recv_ts"]);
-        let rows: Vec<(String, Option<f64>, Option<String>, i64, Option<i64>)> = db
+        type Row = (String, Option<f64>, Option<String>, i64, Option<i64>);
+        let rows: Vec<Row> = db
             .prepare("SELECT name, num, txt, resend, recv_ts FROM samples ORDER BY name")
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))

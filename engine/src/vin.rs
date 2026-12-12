@@ -311,7 +311,9 @@ fn decoder_never_contains_real_vin_shape_literals() -> Check {
     Ok(())
 }
 
-pub const CASES: [(&str, fn() -> Check); 16] = [
+pub type Case = (&'static str, fn() -> Check);
+
+pub const CASES: [Case; 16] = [
     ("berlin_model_y_lfp_2027", berlin_model_y_lfp_2027),
     ("literal_example_decodes_but_checksum_is_flagged", literal_example_decodes_but_checksum_is_flagged),
     ("berlin_calendar_year_warning", berlin_calendar_year_warning),
@@ -350,14 +352,16 @@ pub fn run_cli(args: &[String]) -> i32 {
         println!("SELF-TEST {}: {} tests, {failed} failures, 0 errors", if failed == 0 { "PASS" } else { "FAIL" }, CASES.len());
         return i32::from(failed != 0);
     }
-    let out: Vec<Value> = vins.iter().map(|v| decode(v).to_json()).collect();
+    let decoded: Vec<Decoded> = vins.iter().map(|v| decode(v)).collect();
+    let any_invalid = decoded.iter().any(|d| !d.valid_format || (d.check_digit_required == Some(true) && d.check_digit_valid == Some(false)));
+    let out: Vec<Value> = decoded.iter().map(Decoded::to_json).collect();
     let doc = if out.len() == 1 { out[0].clone() } else { Value::Array(out) };
     let Ok(pretty) = serde_json::to_string_pretty(&doc) else { return 1 };
     for line in pretty.lines() {
         let indent = line.len() - line.trim_start_matches(' ').len();
         println!("{}{}", " ".repeat(indent / 2), &line[indent..]);
     }
-    0
+     i32::from(any_invalid)
 }
 
 #[cfg(test)]

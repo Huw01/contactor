@@ -48,7 +48,9 @@ fn real_wake_frame_opens_park_and_never_snapshots_bleed_voltage() {
     assert!(raw < 200.0, "first wake frame really is open-contactor ({raw})");
     let parks: Vec<&serde_json::Map<String, Value>> = e.g.matching("MERGE (e:ParkSession ").collect();
     assert_eq!(parks.len(), 1);
-    assert_eq!(parks[0]["id"], format!("park-{VIN}-2025-12-13T04:10:43+00:00"));
+    let id = parks[0]["id"].as_str().unwrap_or_default();
+    assert!(id.starts_with("park-vk") && id.ends_with("-2025-12-13T04:10:43+00:00"), "{id}");
+    assert!(!id.contains(VIN), "episode ids carry the salted vehicle key, never the VIN");
     assert_eq!(parks[0]["props"]["partial_start"], true);
     let snap = e.g.matching("MERGE (e:BatterySnapshot ").next().expect("periodic snapshot on first NominalFullPackEnergyKwh");
     assert_eq!(snap["props"]["pack_voltage_v"], Value::Null);

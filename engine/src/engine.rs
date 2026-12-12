@@ -3,10 +3,13 @@ use crate::energy;
 use crate::pyjson::dumps;
 use crate::sink::{GraphSink, Params, Rows, is_transient};
 use crate::store::{self, Val, opt_json};
+use crate::vehicle_key;
 use crate::weather::{self, UPSERT_WEATHER, crosswind_component, headwind_component, wx_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
+
+type SampleRow = (String, i64, String, Option<f64>, Option<String>, Option<f64>, Option<f64>);
 
 pub const MI: f64 = 1.609344;
 pub const SYN: &str = "synthetic-";
@@ -161,6 +164,7 @@ pub struct Engine<S: GraphSink> {
     pub outbox_queued: u64,
     pub outbox_backoff_s: i64,
     outbox_retry_at: i64,
+    salt: Option<String>,
 }
 
 impl<S: GraphSink> Engine<S> {
@@ -175,7 +179,27 @@ impl<S: GraphSink> Engine<S> {
             outbox_queued: 0,
             outbox_backoff_s: OUTBOX_BACKOFF_S,
             outbox_retry_at: 0,
+            salt: None,
         }
+    }
+
+    pub fn vehicle_key(&mut self, vin: &str) -> R<String> {
+        let salt = match &self.salt {
+            Some(s) => s.clone(),
+            None => {
+                let s = match store::meta_get(&self.db, vehicle_key::SALT_META_KEY).s()? {
+                    Some(s) if s.len() >= 16 => s,
+                    _ => {
+                        let s = vehicle_key::new_salt();
+                        store::meta_set(&self.db, vehicle_key::SALT_META_KEY, &s).s()?;
+                        s
+                    }
+                };
+                self.salt = Some(s.clone());
+                s
+            }
+        };
+        Ok(vehicle_key::vehicle_key(&salt, vin))
     }
 
     fn pfx(&self) -> &'static str {
@@ -328,7 +352,8 @@ impl<S: GraphSink> Engine<S> {
             let raw = value_str(g);
             let g = norm_enum(&raw, "ShiftState");
             if let Some(gear) = Gear::parse(g) {
-                let at = At { vin, ts, gear_known: st.gear.is_some() };
+                let key = self.vehicle_key(vin)?;
+                let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
                 st.gear = Some(g.to_string());
                 self.step(vin, ts, st, Event::Gear(gear), &at)?;
             }
@@ -338,7 +363,8 @@ impl<S: GraphSink> Engine<S> {
             let s = norm_enum(norm_enum(&raw, "DetailedChargeState"), "ChargeState").to_string();
             st.charge_state = Some(s.clone());
             let ev = ChargeEvent::parse(&s);
-            let at = At { vin, ts, gear_known: st.gear.is_some() };
+            let key = self.vehicle_key(vin)?;
+                let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
             self.step(vin, ts, st, Event::Charge(ev), &at)?;
             if ev == ChargeEvent::Charging && st.active.episode(EpisodeKind::Charge).is_some() {
                 st.last_charging_ts = Some(ts);
@@ -368,15 +394,15 @@ impl<S: GraphSink> Engine<S> {
         match fx {
             Effect::OpenTrip { trip, partial } => {
                 st.trip_wx = Some(TripWx { last_t: ts, last_odo_km: self.odo_km(vin, ts)?, retry_at: 0 });
-                self.put_episode(vin, Trip, &trip.id, json!({"status": "open", "partial_start": partial}), ts, None, Some(st))
+                self.put_episode(vin, Trip, &trip.id, json!({"status": "open", "partial_start": partial}), (ts, None), Some(st))
             }
             Effect::CloseTrip { trip } => {
                 st.trip_wx = None;
                 self.close_trip(vin, ts, st, &trip)
             }
-            Effect::OpenPark { park, partial } => self.put_episode(vin, Park, &park.id, json!({"status": "open", "partial_start": partial}), ts, None, Some(st)),
+            Effect::OpenPark { park, partial } => self.put_episode(vin, Park, &park.id, json!({"status": "open", "partial_start": partial}), (ts, None), Some(st)),
             Effect::ClosePark { park } => self.close_park(vin, ts, st, &park),
-            Effect::OpenCharge { charge } => self.put_episode(vin, Charge, &charge.id, json!({"status": "open"}), ts, None, None),
+            Effect::OpenCharge { charge } => self.put_episode(vin, Charge, &charge.id, json!({"status": "open"}), (ts, None), None),
             Effect::LinkDuring { charge_id, park_id } => {
                 self.run("MATCH (c:ChargeSession {session_id:$c}), (p:ParkSession {park_id:$p}) MERGE (c)-[:DURING]->(p)", json!({"c": charge_id, "p": park_id}))
                     .map(|_| ())
@@ -390,7 +416,7 @@ impl<S: GraphSink> Engine<S> {
         }
     }
 
-    fn put_episode(&mut self, vin: &str, kind: EpisodeKind, eid: &str, props: Value, started: i64, ended: Option<i64>, chain: Option<&mut VehicleState>) -> R<()> {
+    fn put_episode(&mut self, vin: &str, kind: EpisodeKind, eid: &str, props: Value, (started, ended): (i64, Option<i64>), chain: Option<&mut VehicleState>) -> R<()> {
         self.put_node(vin, NodeSpec { label: kind.label(), idkey: kind.idkey(), id: eid, vehicle_rel: kind.vehicle_rel() }, props, started, ended)?;
         if let Some(st) = chain {
             if let Some(p) = st.prev.as_ref().filter(|p| p.id != eid) {
@@ -708,7 +734,7 @@ impl<S: GraphSink> Engine<S> {
             }
         }
         props.extend(self.trip_nav_props(vin, t0, ts)?);
-        self.put_episode(vin, EpisodeKind::Trip, tid, Value::Object(props), t0, Some(ts), None)?;
+        self.put_episode(vin, EpisodeKind::Trip, tid, Value::Object(props), (t0, Some(ts)), None)?;
         if !track.is_empty() {
             let tr: Vec<[f64; 2]> = track.iter().map(|&(a, b)| [a, b]).collect();
             self.run(
@@ -754,7 +780,7 @@ impl<S: GraphSink> Engine<S> {
             "contactor_closed_start": closed(pv0), "contactor_closed_end": closed(pv1),
             "heater_seen": heater, "hvac_seen": hvac, "sentry_seen": sentry,
         });
-        self.put_episode(vin, EpisodeKind::Park, &park.id, props, t0, Some(ts), None)
+        self.put_episode(vin, EpisodeKind::Park, &park.id, props, (t0, Some(ts)), None)
     }
 
     fn close_charge(&mut self, vin: &str, ts: i64, st: &mut VehicleState, c: &Episode, end_state: ChargeEnd) -> R<()> {
@@ -809,7 +835,7 @@ impl<S: GraphSink> Engine<S> {
         if let Some(ot) = self.num(vin, "OutsideTemp", t0)? {
             props.insert("outside_temp_c".into(), json!(ot));
         }
-        self.put_episode(vin, EpisodeKind::Charge, &c.id, Value::Object(props), t0, Some(t_end), None)?;
+        self.put_episode(vin, EpisodeKind::Charge, &c.id, Value::Object(props), (t0, Some(t_end)), None)?;
         self.snapshot(vin, ts, st, "charge_end")
     }
 
@@ -847,7 +873,7 @@ impl<S: GraphSink> Engine<S> {
         }));
         let open = pack.is_some_and(PackVoltageReading::contactors_open);
         props.retain(|k, v| !v.is_null() || (open && k == "pack_voltage_v"));
-        let sid = format!("snap-{vin}-{}", iso(ts));
+        let sid = format!("snap-{}-{}", self.vehicle_key(vin)?, iso(ts));
         self.put_node(vin, NodeSpec { label: "BatterySnapshot", idkey: "snapshot_id", id: &sid, vehicle_rel: "HAS_BATTERY_SNAPSHOT" }, Value::Object(props), ts, None)?;
         self.run("MATCH (s:BatterySnapshot {snapshot_id:$id}) SET s.ts = s.started_at REMOVE s.started_at, s.ended_at", json!({"id": sid}))?;
         if let Some(loc) = st.loc {
@@ -1004,7 +1030,7 @@ impl<S: GraphSink> Engine<S> {
 
     pub fn replay_db(&mut self) -> R<usize> {
         self.db.execute("DELETE FROM state", []).s()?;
-        let rows: Vec<(String, i64, String, Option<f64>, Option<String>, Option<f64>, Option<f64>)> = {
+        let rows: Vec<SampleRow> = {
             let mut q = self.db.prepare("SELECT vin, ts, name, num, txt, lat, lon FROM samples ORDER BY ts, vin").s()?;
             let it = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))).s()?;
             it.collect::<Result<_, _>>().s()?
@@ -1192,6 +1218,8 @@ mod tests {
         frame(&mut healthy, "V8", t0 + 3200, json!({"Gear": "ShiftStateP"}));
 
         let mut e = engine();
+        let salt = store::meta_get(&healthy.db, vehicle_key::SALT_META_KEY).unwrap().unwrap();
+        store::meta_set(&e.db, vehicle_key::SALT_META_KEY, &salt).unwrap();
         e.outbox_backoff_s = 0;
         e.g.fail_with = Some("neo4j transport error: Connection refused".into());
         trip_frames(&mut e, "V8", t0);

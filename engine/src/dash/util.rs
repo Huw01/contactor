@@ -1,5 +1,6 @@
 use crate::pyjson::float_repr;
 use serde_json::Value;
+use std::fmt::Write;
 use time::format_description::well_known::Rfc3339;
 use time::format_description::parse as fd;
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, Weekday};
@@ -234,7 +235,10 @@ pub fn sha1_hex(data: &[u8]) -> String {
             *slot = slot.wrapping_add(x);
         }
     }
-    h.iter().map(|x| format!("{x:08x}")).collect()
+    h.iter().fold(String::new(), |mut s, x| {
+        let _ = write!(s, "{x:08x}");
+        s
+    })
 }
 
 pub fn now_ts() -> f64 {

@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod ingest;
 pub mod live;
 pub mod physics;
 pub mod privacy;
@@ -35,7 +36,6 @@ impl Source {
 
 pub struct App {
     src: Source,
-    pub privacy_on: bool,
     home_hint: Option<(f64, f64)>,
     shaper: Mutex<Option<Privacy>>,
 }
@@ -43,8 +43,15 @@ pub struct App {
 type Tick = (Value, Vec<Value>, Vec<Value>);
 
 impl App {
-    pub fn new(src: Source, privacy_on: bool, home_hint: Option<(f64, f64)>) -> Self {
-        App { src, privacy_on, home_hint, shaper: Mutex::new(None) }
+    pub fn new(src: Source, home_hint: Option<(f64, f64)>) -> Self {
+        App { src, home_hint, shaper: Mutex::new(None) }
+    }
+
+    pub fn health(&self) -> DR<()> {
+        match &self.src {
+            Source::Live(l) => l.check_db(),
+            Source::Replay(_) => Ok(()),
+        }
     }
 
     pub fn mode(&self) -> &'static str {
@@ -59,9 +66,6 @@ impl App {
     }
 
     fn shape(&self, snap: Value) -> DR<Value> {
-        if !self.privacy_on {
-            return Ok(snap);
-        }
         let v = &snap["source"]["vehicle"];
         let vin = v["vin"].as_str().unwrap_or("").to_string();
         let home = match (v["home"]["lat"].as_f64(), v["home"]["lon"].as_f64()) {
@@ -95,9 +99,6 @@ impl App {
             Source::Live(l) => l.live_tick(since)?,
             Source::Replay(r) => r.live_tick(),
         };
-        if !self.privacy_on {
-            return Ok((live, gs, tr));
-        }
         let ready = self.shaper.lock().unwrap_or_else(|p| p.into_inner()).is_some();
         if !ready {
             self.snapshot()?;

@@ -1,4 +1,4 @@
-import glob, http.client, json, os, re, socket, subprocess, sys, tempfile, time
+import glob, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, time
 
 REPO = os.environ["REPO"]
 PREFIXES = ("DASHBOARD_", "SQLITE_", "PRIVACY_", "CONTACTOR_")
@@ -183,6 +183,113 @@ def energy_counter_is_canonical_and_tagged():
         check("energy: " + label + " pass", r.returncode == 0 and re.search(r"test result: ok\. [1-9]", r.stdout) is not None, (r.stdout + r.stderr)[-300:])
 
 
+def src_has_zero_comments():
+    r = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "lints", "count_comments.py"), os.path.join(REPO, "engine", "src")], capture_output=True, text=True)
+    check("engine/src carries zero comments (no //, /* */, ///, //!)", r.returncode == 0 and r.stdout.strip() == "" and "TOTAL 0" in r.stderr, (r.stdout + r.stderr)[-300:])
+
+
+def ingest_guards_are_pinned():
+    src = open(os.path.join(REPO, "engine", "src", "dash", "ingest.rs"), encoding="utf-8").read()
+    pins = {
+        "FUTURE_SKEW_S: i64 = 120": "TIME-01 future skew",
+        "MIN_PLAUSIBLE_TS: i64 = 1_262_304_000": "TIME-01 plausible floor",
+        "WAKE_LAG_S: i64 = 5": "WAKE-01 lag",
+        "WAKE_GAP_S: i64 = 300": "WAKE-01 burst gap",
+        "PARKED_DRAIN_MAX_KW: f64 = 15.0": "WAKE-01 parked drain",
+        "ENERGY_CAP_FACTOR: f64 = 1.1": "RANGE-01 energy cap",
+        "HOME_TRIM_M: f64 = 500.0": "PRIV-01 home geofence",
+    }
+    for pat, label in pins.items():
+        check("ingest guard pinned: " + label, ("pub const " + pat + ";") in src)
+    physics = open(os.path.join(REPO, "engine", "src", "dash", "physics.rs"), encoding="utf-8").read()
+    check("RANGE-01: wh_per_km goes through ingest::per_km", "ingest::per_km" in physics)
+
+
+def privacy_is_the_only_path():
+    srcs = {f: open(f, encoding="utf-8").read() for f in glob.glob(os.path.join(REPO, "engine", "src", "**", "*.rs"), recursive=True)}
+    toggles = [os.path.relpath(f, REPO) for f, s in srcs.items() if "privacy_on" in s or re.search(r"--(no-privacy|raw|unredacted)", s)]
+    check("privacy: no privacy toggle or unredacted mode exists in engine/src", not toggles, repr(toggles))
+    vin_ids = [os.path.relpath(f, REPO) for f, s in srcs.items() if re.search(r'format!\("[^"]*\{(vin|v\.vin|self\.vin)\}', s)]
+    check("privacy: no ID or string is formatted from a raw VIN", not vin_ids, repr(vin_ids))
+    schema_src = srcs[os.path.join(REPO, "engine", "src", "store.rs")]
+    ddl = re.search(r'SCHEMA_SQL: &str = "(.*?)";', schema_src, re.S).group(1)
+    vin = "XP7" + "LNTPRVZ" + "0000001"
+    home = (10.5, 20.5)
+    work = tempfile.mkdtemp()
+    db = os.path.join(work, "lint.db")
+    import sqlite3
+    c = sqlite3.connect(db)
+    c.executescript(ddl)
+    cols = [r[1] for r in c.execute("PRAGMA table_info(samples)")]
+    now = int(time.time())
+    rows = []
+    t0 = now - 7200
+    for t, n, num, txt, lat, lon in [(t0 - 600, "Gear", None, "ShiftStateP", None, None), (t0 - 600, "Location", None, None, home[0] + 0.0004, home[1] + 0.0003), (t0, "Gear", None, "ShiftStateD", None, None)]:
+        rows.append((t, n, num, txt, lat, lon))
+    for k in range(60):
+        t = t0 + 5 + k * 10
+        f = k / 59.0
+        rows += [(t, "VehicleSpeed", 30.0, None, None, None), (t, "PackVoltage", 352.0, None, None, None), (t, "PackCurrent", -60.0, None, None, None),
+                 (t, "Location", None, None, home[0] + 0.08 * f, home[1] + 0.02 * f), (t, "Odometer", 500.0 + k * 0.08, None, None, None), (t, "Soc", 88 - k * 0.05, None, None, None)]
+        if k % 20 == 0:
+            rows.append((t, "EnergyRemaining", 56.0 - k * 0.012, None, None, None))
+    t1 = t0 + 605
+    rows += [(t1, "Gear", None, "ShiftStateP", None, None), (t1 + 60, "EnergyRemaining", 55.2, None, None, None), (t1 + 61, "Location", None, None, home[0] + 0.0002, home[1] - 0.0002)]
+    for t, n, num, txt, lat, lon in rows:
+        rec = {"vin": vin, "ts": t, "name": n, "num": num, "txt": txt, "lat": lat, "lon": lon}
+        if "recv_ts" in cols:
+            rec["recv_ts"] = t
+        keys = [k for k in rec if k in cols]
+        c.execute("INSERT OR REPLACE INTO samples(%s) VALUES(%s)" % (",".join(keys), ",".join("?" * len(keys))), [rec[k] for k in keys])
+    c.commit()
+    c.close()
+
+    def hav(a, b):
+        import math
+        p1, p2 = math.radians(a[0]), math.radians(b[0])
+        dp, dl = p2 - p1, math.radians(b[1] - a[1])
+        return 2 * 6371000.0 * math.asin(math.sqrt(math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2))
+
+    def pairs(v, out):
+        if isinstance(v, dict):
+            la, lo = v.get("lat"), v.get("lon")
+            if isinstance(la, (int, float)) and isinstance(lo, (int, float)):
+                out.append((la, lo))
+            if isinstance(la, list) and isinstance(lo, list):
+                out.extend((a, b) for a, b in zip(la, lo) if isinstance(a, (int, float)) and isinstance(b, (int, float)))
+            for x in v.values():
+                pairs(x, out)
+        elif isinstance(v, list):
+            for x in v:
+                pairs(x, out)
+
+    for label, extra in (("default flags", []), ("--home given", ["--home", "%s,%s" % home])):
+        p = serve(["--mode", "live", "--db", db, "--port", "0", *extra], clean_env(CONTACTOR_DATA_DIR=work))
+        try:
+            port, _ = listening(p)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            conn.request("GET", "/api/snapshot")
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8", "replace")
+            conn.close()
+            sc = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "check-api-schema.py"), "http://127.0.0.1:%d/api/snapshot" % port], capture_output=True, text=True)
+            check("privacy (%s): live snapshot matches dashboard/api/schema.json" % label, sc.returncode == 0, (sc.stdout + sc.stderr)[-300:])
+        finally:
+            p.terminate()
+            out, err = p.communicate(timeout=10)
+        d = json.loads(body) if resp.status == 200 else {}
+        ps = []
+        pairs(d, ps)
+        near = [x for x in ps if hav(x, home) < 500]
+        leaks = [w for w in (vin, vin[:11], vin[-6:]) if w in body or w in out or w in err]
+        src = d.get("source", {})
+        check("privacy (%s): snapshot 200, no VIN fragment in body or logs" % label, resp.status == 200 and not leaks, "status=%s leaks=%s" % (resp.status, leaks))
+        check("privacy (%s): source.privacy is true, home is null, VIN masked" % label,
+              src.get("privacy") is True and src.get("vehicle", {}).get("home") is None and str(src.get("vehicle", {}).get("vin", "")).startswith("*" * 13), repr(src.get("vehicle")))
+        check("privacy (%s): no coordinate within 500 m of home survives" % label, ps and not near, "pairs=%d near=%s" % (len(ps), near[:3]))
+    shutil.rmtree(work, ignore_errors=True)
+
+
 checkout_env_file_is_never_read()
 bind_rules()
 compose_publishes_loopback_only()
@@ -190,4 +297,7 @@ host_origin_guard_blocks_rebinding()
 error_handler_leaks_nothing()
 python_runtime_is_gone()
 energy_counter_is_canonical_and_tagged()
+src_has_zero_comments()
+ingest_guards_are_pinned()
+privacy_is_the_only_path()
 sys.exit(1 if failures else 0)

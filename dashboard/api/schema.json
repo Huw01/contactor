@@ -242,7 +242,8 @@
        "type": "string"
       },
       "privacy": {
-       "type": "boolean"
+       "type": "boolean",
+       "const": true
       },
       "synthetic": {
        "type": "boolean"
@@ -263,7 +264,8 @@
        "type": "object",
        "properties": {
         "vin": {
-         "type": "string"
+         "type": "string",
+         "pattern": "^\\*{13}[A-Za-z0-9]{0,4}$"
         },
         "label": {
          "type": "string"
@@ -405,6 +407,49 @@
         "charge_sessions",
         "lfp_health",
         "metagraph"
+       ],
+       "additionalProperties": false
+      },
+      "data_quality": {
+       "type": "object",
+       "properties": {
+        "rows_out_of_range": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "rows_non_numeric": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "rows_implausible_ts": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "rows_non_integer_ts": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "wake_frames_quarantined": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "odometer_rollbacks": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "future_skew_s": {
+         "type": "integer",
+         "const": 120
+        }
+       },
+       "required": [
+        "rows_out_of_range",
+        "rows_non_numeric",
+        "rows_implausible_ts",
+        "rows_non_integer_ts",
+        "wake_frames_quarantined",
+        "odometer_rollbacks",
+        "future_skew_s"
        ],
        "additionalProperties": false
       }
@@ -1330,10 +1375,12 @@
          "type": "object",
          "properties": {
           "redacted": {
-           "type": "boolean"
+           "type": "boolean",
+           "const": true
           },
           "vin_display": {
-           "type": "string"
+           "type": "string",
+           "pattern": "^\\*{13}[A-Za-z0-9]{0,4}$"
           },
           "location_label": {
            "type": "string"
@@ -2201,6 +2248,37 @@
             "additionalProperties": false
            }
           ]
+         },
+         "energy_divergence_window_s": {
+          "type": [
+           "integer",
+           "null"
+          ],
+          "minimum": 60
+         },
+         "energy_incomplete": {
+          "type": "boolean"
+         },
+         "energy_out_of_range": {
+          "type": "boolean"
+         },
+         "energy_confidence": {
+          "type": "string",
+          "enum": [
+           "high",
+           "low",
+           "none"
+          ]
+         },
+         "energy_resolution_kwh": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "wake_frames_quarantined": {
+          "type": "integer",
+          "minimum": 0
          }
         },
         "required": [

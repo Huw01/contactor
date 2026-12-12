@@ -5,7 +5,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 JAVA ?= $(if $(wildcard tools/jdk/bin/java),$(CURDIR)/tools/jdk/bin/java,$(shell command -v java 2>/dev/null))
 export JAVA
 
-.PHONY: help build demo test lint test-rust test-vin test-schema test-insights privacy-check install-hooks tools verify-tla check-data-dir up down
+.PHONY: help build demo gates test lint test-rust test-vin test-schema test-insights privacy-check install-hooks tools verify-tla check-data-dir up down
 
 help: ## list targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -48,9 +48,12 @@ privacy-check: ## scan the whole tracked tree for VINs, GPS, secrets, personal s
 	@test -x scripts/privacy-guard.sh || { echo "scripts/privacy-guard.sh is missing or not executable"; exit 1; }
 	scripts/privacy-guard.sh --all
 
-install-hooks: ## run the privacy guard and lint invariants before every commit (git config core.hooksPath .githooks)
+gates: ## every mandatory gate (clippy, tests, lints, schema, insights, TLC --full, privacy --history); the pre-commit hook runs this
+	scripts/gates.sh
+
+install-hooks: ## run the privacy guard and every gate before every commit (git config core.hooksPath .githooks)
 	git config core.hooksPath .githooks
-	@echo "hooks installed: .githooks/pre-commit now runs scripts/privacy-guard.sh --staged and scripts/lint-invariants.sh"
+	@echo "hooks installed: .githooks/pre-commit now runs scripts/privacy-guard.sh --staged and scripts/gates.sh (every mandatory gate)"
 
 tools: ## download tla2tools.jar (sha256-pinned) into tools/ (add WITH_JDK=1 for a local Temurin 21)
 	scripts/fetch-tla-tools.sh $(if $(WITH_JDK),--with-jdk)

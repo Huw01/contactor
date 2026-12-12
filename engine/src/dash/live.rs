@@ -1,4 +1,6 @@
+use super::ingest::{self, Sample, int_at, opt_int_at};
 use super::physics::{self, Raw, Trace, TripMeta};
+use crate::vehicle_key;
 use crate::energy;
 use super::statechart::{self, Observed};
 use super::util::*;
@@ -39,8 +41,8 @@ pub struct Ep {
 }
 
 impl Ep {
-    fn new(kind: &'static str, prefix: &str, vin: &str, ts: i64) -> Self {
-        Ep { kind, start: ts, end: None, id: format!("{prefix}-{vin}-{}", iso_utc(ts)) }
+    fn new(kind: &'static str, prefix: &str, vehicle_key: &str, ts: i64) -> Self {
+        Ep { kind, start: ts, end: None, id: format!("{prefix}-{vehicle_key}-{}", iso_utc(ts)) }
     }
 
     fn contains(&self, t: i64) -> bool {
@@ -154,6 +156,7 @@ pub struct LiveSource {
     vin: Option<String>,
     pub home: Option<(f64, f64)>,
     pub clock: Clock,
+    file_salt: String,
     cache: Mutex<HashMap<(String, i64, i64), TripOut>>,
 }
 
@@ -177,12 +180,12 @@ fn num_of(v: ValueRef) -> Option<f64> {
 
 fn rows<T, P: Params, F: FnMut(&Row) -> rusqlite::Result<T>>(c: &Connection, sql: &str, p: P, f: F) -> DR<Vec<T>> {
     let mut st = c.prepare(sql)?;
-    let out = st.query_map(p, f)?.collect::<Result<Vec<_>, _>>()?;
+    let out = st.query_map(p, f)?.filter_map(Result::ok).collect();
     Ok(out)
 }
 
 fn count<P: Params>(c: &Connection, sql: &str, p: P) -> DR<i64> {
-    Ok(c.query_row(sql, p, |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
+    Ok(c.query_row(sql, p, |r| opt_int_at(r, 0))?.unwrap_or(0))
 }
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -201,8 +204,29 @@ fn charging(s: &str) -> bool {
 }
 
 impl LiveSource {
-    pub fn new(path: &Path, vin: Option<String>, home: Option<(f64, f64)>, clock: Clock) -> Self {
-        LiveSource { path: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()), vin, home, clock, cache: Mutex::new(HashMap::new()) }
+    pub fn new(path: &Path, vin: Option<String>, home: Option<(f64, f64)>, clock: Clock, salt_dir: &Path) -> Self {
+        let file_salt = vehicle_key::file_salt(salt_dir);
+        LiveSource { path: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()), vin, home, clock, file_salt, cache: Mutex::new(HashMap::new()) }
+    }
+
+    fn key(&self, c: &Connection, vin: &str) -> String {
+        let meta: Option<String> = c
+            .query_row("SELECT v FROM meta WHERE k=?", [vehicle_key::SALT_META_KEY], |r| Ok(txt_of(r.get_ref(0)?)))
+            .optional()
+            .ok()
+            .flatten()
+            .flatten()
+            .filter(|s| s.len() >= 16);
+        vehicle_key::vehicle_key(meta.as_deref().unwrap_or(&self.file_salt), vin)
+    }
+
+    pub fn check_db(&self) -> DR<()> {
+        let unavailable = |e: DashError| DashError::new("DbUnavailable", &e.msg);
+        let c = self.conn().map_err(unavailable)?;
+        c.query_row("SELECT count(*) FROM (SELECT vin, ts, name, num, txt, lat, lon, resend, recv_ts FROM samples LIMIT 0)", [], |_| Ok(()))
+            .map_err(|e| unavailable(e.into()))?;
+        c.query_row("SELECT count(*) FROM (SELECT vin, ts, kind, body FROM events LIMIT 0)", [], |_| Ok(())).map_err(|e| unavailable(e.into()))?;
+        Ok(())
     }
 
     pub fn db_exists(&self) -> bool {
@@ -216,32 +240,45 @@ impl LiveSource {
         Ok(c)
     }
 
-    fn pick_vin(&self, c: &Connection) -> DR<String> {
+    fn pick_vin(&self, c: &Connection, now: i64) -> DR<String> {
         if let Some(v) = &self.vin {
             return Ok(v.clone());
         }
-        let v: Option<String> = c.query_row("SELECT vin FROM samples GROUP BY vin ORDER BY max(ts) DESC LIMIT 1", [], |r| r.get(0)).optional()?;
+        let v: Option<String> = c
+            .query_row("SELECT vin FROM samples WHERE ts<=? GROUP BY vin ORDER BY max(ts) DESC LIMIT 1", [now.saturating_add(ingest::FUTURE_SKEW_S)], |r| Ok(txt_of(r.get_ref(0)?)))
+            .optional()?
+            .flatten();
         Ok(v.unwrap_or_else(|| "UNKNOWN".into()))
     }
 
     pub fn trip_count(&self) -> usize {
         let go = || -> DR<usize> {
             let c = self.conn()?;
-            let vin = self.pick_vin(&c)?;
-            Ok(self.episodes(&c, &vin, self.clock.now() as i64)?.trips.len())
+            let now = self.clock.now() as i64;
+            let vin = self.pick_vin(&c, now)?;
+            Ok(self.episodes(&c, &vin, now)?.trips.len())
         };
         go().unwrap_or(0)
     }
 
-    fn num(&self, c: &Connection, vin: &str, name: &str, t0: i64, t1: i64, lookback: i64) -> DR<Ser<f64>> {
+    fn samples(&self, c: &Connection, vin: &str, name: &str, t0: i64, t1: i64, lookback: i64) -> DR<(Vec<Sample>, usize)> {
         let rs = rows(
             c,
-            "SELECT ts, num FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
-            rusqlite::params![vin, name, t0 - lookback, t1],
-            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?))),
+            "SELECT ts, COALESCE(recv_ts, ts), resend, num FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, name, t0.saturating_sub(lookback), t1],
+            |r| Ok((int_at(r, 0)?, opt_int_at(r, 1).ok().flatten(), opt_int_at(r, 2).ok().flatten().unwrap_or(0) != 0, num_of(r.get_ref(3)?))),
         )?;
-        let (t, v): (Vec<i64>, Vec<f64>) = rs.into_iter().filter_map(|(t, v)| v.map(|v| (t, v))).unzip();
-        Ok(Ser { t, v })
+        let kept: Vec<Sample> = rs
+            .into_iter()
+            .filter_map(|(ts, recv, resend, v)| v.filter(|v| ingest::in_range(name, *v)).map(|v| Sample { ts, recv: recv.unwrap_or(ts), resend, v }))
+            .collect();
+        let wake = ingest::wake_snapshots(&kept);
+        let quarantined = wake.iter().filter(|w| **w).count();
+        Ok((kept.into_iter().zip(wake).filter(|(_, w)| !w).map(|(s, _)| s).collect(), quarantined))
+    }
+
+    fn num(&self, c: &Connection, vin: &str, name: &str, t0: i64, t1: i64, lookback: i64) -> DR<Ser<f64>> {
+        Ok(ser_of(&self.samples(c, vin, name, t0, t1, lookback)?.0))
     }
 
     fn txt(&self, c: &Connection, vin: &str, name: &str, t0: i64, t1: i64, lookback: i64) -> DR<Ser<String>> {
@@ -249,7 +286,7 @@ impl LiveSource {
             c,
             "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
             rusqlite::params![vin, name, t0 - lookback, t1],
-            |r| Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?))),
+            |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?))),
         )?;
         let (t, v): (Vec<i64>, Vec<String>) = rs.into_iter().filter_map(|(t, v)| v.map(|v| (t, v))).unzip();
         Ok(Ser { t, v })
@@ -260,7 +297,7 @@ impl LiveSource {
             c,
             "SELECT ts, lat, lon FROM samples WHERE vin=? AND name='Location' AND ts BETWEEN ? AND ? AND lat IS NOT NULL ORDER BY ts",
             rusqlite::params![vin, t0 - lookback, t1],
-            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
+            |r| Ok((int_at(r, 0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
         )?;
         let (t, v): (Vec<i64>, Vec<(f64, f64)>) = rs.into_iter().filter_map(|(t, a, b)| Some((t, (a?, b?)))).unzip();
         Ok(Ser { t, v })
@@ -273,8 +310,10 @@ impl LiveSource {
 
     fn episodes(&self, c: &Connection, vin: &str, now: i64) -> DR<Eps> {
         let t0 = now - 60 * DAY;
-        let gear = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name='Gear' AND ts>=? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, t0], |r| {
-            Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
+        let horizon = now.saturating_add(ingest::FUTURE_SKEW_S);
+        let key = self.key(c, vin);
+        let gear = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name='Gear' AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, t0, horizon], |r| {
+            Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
         })?;
         let mut e = Eps::default();
         let (mut cur_trip, mut cur_park): (Option<Ep>, Option<Ep>) = (None, None);
@@ -285,7 +324,7 @@ impl LiveSource {
                         p.end = Some(ts);
                         e.parks.push(p);
                     }
-                    cur_trip = Some(Ep::new("Trip", "trip", vin, ts));
+                    cur_trip = Some(Ep::new("Trip", "trip", &key, ts));
                 }
             } else if g == "ShiftStateP" {
                 if let Some(mut t) = cur_trip.take() {
@@ -293,22 +332,22 @@ impl LiveSource {
                     e.trips.push(t);
                 }
                 if cur_park.is_none() {
-                    cur_park = Some(Ep::new("ParkSession", "park", vin, ts));
+                    cur_park = Some(Ep::new("ParkSession", "park", &key, ts));
                 }
             }
         }
         e.trips.extend(cur_trip);
         e.parks.extend(cur_park);
         let nm = self.charge_name(c, vin)?;
-        let frames = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts>=? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, nm, t0], |r| {
-            Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
+        let frames = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, nm, t0, horizon], |r| {
+            Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
         })?;
         let mut cur: Option<Ep> = None;
         for (ts, s) in frames {
             let on = charging(&s);
             let in_trip = e.trips.iter().any(|t| t.contains(ts));
             if on && cur.is_none() && !in_trip {
-                cur = Some(Ep::new("ChargeSession", "charge", vin, ts));
+                cur = Some(Ep::new("ChargeSession", "charge", &key, ts));
             } else if !on {
                 if let Some(mut ch) = cur.take() {
                     ch.end = Some(ts);
@@ -358,8 +397,15 @@ impl LiveSource {
         let mtmax = self.num(c, vin, "ModuleTempMax", t0, t1, 3600)?;
         let mtmin = self.num(c, vin, "ModuleTempMin", t0, t1, 3600)?;
         let loc = self.loc_ser(c, vin, t0, t1, 900)?;
-        let er = self.num(c, vin, "EnergyRemaining", t0, t1, 600)?;
-        let life = self.num(c, vin, "LifetimeEnergyUsed", t0, t1, 600)?;
+        let (er_raw, q_er) = self.samples(c, vin, "EnergyRemaining", t0, t1, 600)?;
+        let drain = ingest::parked_drain_spikes(&er_raw, t0);
+        let q_drain = drain.iter().filter(|d| **d).count();
+        let er_s: Vec<Sample> = er_raw.into_iter().zip(drain).filter(|(_, d)| !d).map(|(s, _)| s).collect();
+        let er = ser_of(&er_s);
+        let (life_s, q_life) = self.samples(c, vin, "LifetimeEnergyUsed", t0, t1, 600)?;
+        let life = ser_of(&life_s);
+        let (_, q_soc) = self.samples(c, vin, "Soc", t0, t1, 3600)?;
+        let quarantined = q_er + q_drain + q_life + q_soc;
         let wx = self.weather_obs(c, t0, t1);
         let mut x = Trace::default();
         let mut pts: Vec<Option<f64>> = Vec::new();
@@ -418,11 +464,34 @@ impl LiveSource {
         } else {
             let volts: Vec<(i64, f64)> = vol.rows(t0, t1).into_iter().map(|(t, v)| (t, *v)).collect();
             let amps: Vec<(i64, f64)> = cur.rows(t0, t1).into_iter().map(|(t, v)| (t, *v)).collect();
-            let energy = energy::resolve(energy::EnergyReadings {
+            let full = energy::EnergyReadings {
                 remaining: e0.zip(e1).map(|(a, b)| a - b),
                 lifetime: life.f(t0, Some(600)).zip(life.f(t1, Some(600))).map(|(a, b)| b - a),
                 integral: energy::pack_integral_kwh(&volts, &amps),
+            };
+            let span = |xs: &[Sample]| -> Option<(i64, i64)> {
+                let (first, last) = (xs.first()?, xs.last()?);
+                Some((first.ts.max(t0), last.ts.min(t1)))
+            };
+            let int_span = amps.first().zip(amps.last()).map(|(a, b)| (a.0, b.0));
+            let spans: Vec<(i64, i64)> = [span(&er_s), span(&life_s), int_span].into_iter().flatten().collect();
+            let windowed = (spans.len() >= 2).then(|| energy::common_window(&spans)).flatten().map(|(a, b)| {
+                let inside: Vec<(i64, f64)> = amps.iter().filter(|r| a <= r.0 && r.0 <= b).copied().collect();
+                let w = energy::EnergyReadings {
+                    remaining: span(&er_s).and(er.f(a, Some(600)).zip(er.f(b, Some(600))).map(|(x, y)| x - y)),
+                    lifetime: span(&life_s).and(life.f(a, Some(600)).zip(life.f(b, Some(600))).map(|(x, y)| y - x)),
+                    integral: int_span.and(energy::pack_integral_kwh(&volts, &inside)),
+                };
+                (w, b - a)
             });
+            let post_park = match tr.end {
+                Some(e) => {
+                    count(c, "SELECT count(*) FROM samples WHERE vin=? AND name='EnergyRemaining' AND ts BETWEEN ? AND ? AND num IS NOT NULL", rusqlite::params![vin, e, e.saturating_add(energy::POST_PARK_WINDOW_S)])? > 0
+                }
+                None => false,
+            };
+            let nominal = self.num(c, vin, "NominalFullPackEnergyKwh", t1 - 60 * DAY, t1, 0)?.v.last().copied();
+            let energy = energy::resolve_windowed(full, windowed).with_guards(ingest::energy_cap_kwh(nominal), !post_park);
             let nav = |nm: &str| -> DR<Vec<(i64, f64)>> {
                 Ok(self.num(c, vin, nm, t0 - 300, t1, 0)?.rows(t0 - 300, t1).into_iter().map(|(t, v)| (t, *v)).collect())
             };
@@ -444,6 +513,7 @@ impl LiveSource {
                 planned_distance_km: nmiles.first().map(|r| rnd(r.1 * MI, 2)),
                 planned_duration_min: nmin.first().map(|r| rnd(r.1, 1)),
                 energy,
+                wake_frames_quarantined: quarantined,
             };
             x.pack_temp = pts.iter().any(Option::is_some).then_some(pts);
             Some(physics::build_physics_trip(&tr.id, t0, x, &meta))
@@ -462,7 +532,7 @@ impl LiveSource {
             c,
             "SELECT ts, body FROM events WHERE vin=? AND kind='connectivity' AND ts BETWEEN ? AND ? ORDER BY ts, id",
             rusqlite::params![vin, t0 - DAY, t1],
-            |r| Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+            |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
         )?;
         let (ct, cv): (Vec<i64>, Vec<String>) = conn_rows
             .into_iter()
@@ -480,7 +550,7 @@ impl LiveSource {
                 c,
                 "SELECT DISTINCT ts FROM samples WHERE vin=? AND name IN ('PackVoltage','Gear','Soc','VehicleSpeed') AND ts BETWEEN ? AND ? ORDER BY ts",
                 rusqlite::params![vin, t0 - DAY, t1],
-                |r| r.get::<_, i64>(0),
+                |r| int_at(r, 0),
             )?,
         })
     }
@@ -599,12 +669,16 @@ impl LiveSource {
         let v = d.volt.f(now, None);
         let vts = v.and_then(|_| d.volt.idx(now)).map(|i| d.volt.t[i]);
         let last: Option<i64> = c
-            .query_row("SELECT max(ts), max(COALESCE(recv_ts, ts)) FROM samples WHERE vin=?", [vin], |r| r.get::<_, Option<i64>>(1))
+            .query_row(
+                "SELECT max(ts), max(COALESCE(recv_ts, ts)) FROM samples WHERE vin=? AND ts BETWEEN ? AND ? AND COALESCE(recv_ts, ts) BETWEEN ? AND ?",
+                rusqlite::params![vin, ingest::MIN_PLAUSIBLE_TS, now.saturating_add(ingest::FUTURE_SKEW_S), ingest::MIN_PLAUSIBLE_TS, now.saturating_add(ingest::FUTURE_SKEW_S)],
+                |r| opt_int_at(r, 1),
+            )
             .optional()?
             .flatten()
             .filter(|x| *x != 0);
         let ob = c
-            .query_row("SELECT sum(attempts<20), sum(attempts>=20) FROM outbox", [], |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<i64>>(1)?.unwrap_or(0))))
+            .query_row("SELECT sum(attempts<20), sum(attempts>=20) FROM outbox", [], |r| Ok((opt_int_at(r, 0)?.unwrap_or(0), opt_int_at(r, 1)?.unwrap_or(0))))
             .unwrap_or((0, 0));
         let synced = count(c, "SELECT count(DISTINCT name) FROM samples WHERE vin=? AND ts>=?", rusqlite::params![vin, now - DAY])?;
         let cfg = c
@@ -650,9 +724,9 @@ impl LiveSource {
         Ok(json!({
             "ts": now, "phase": s.phase, "link": s.link, "state_id": sid, "state_label": statechart::state_label(sid), "episode": s.episode, "episode_id": s.eid,
             "episode_started_ts": started, "context": ctx, "invariants": invariants,
-            "voltage_band": {"band": s.band, "latest_v": rnd_opt(v, 2), "age_sec": vts.map(|t| now - t), "live_floor_v": LIVE_FLOOR_V, "hv_floor_v": HV_FLOOR_V,
+            "voltage_band": {"band": s.band, "latest_v": rnd_opt(v, 2), "age_sec": vts.map(|t| ingest::age_s(now, t)), "live_floor_v": LIVE_FLOOR_V, "hv_floor_v": HV_FLOOR_V,
                              "bms_state": bms, "hv_layer_ok": hv_ok},
-            "staleness_sec": last.map(|l| now - l), "outbox_depth": ob.0, "outbox_dead_letters": ob.1, "synced_fields_count": synced, "configured_fields_count": cfg,
+            "staleness_sec": last.map(|l| ingest::age_s(now, l)), "outbox_depth": ob.0, "outbox_dead_letters": ob.1, "synced_fields_count": synced, "configured_fields_count": cfg,
             "gear": if gear.is_empty() { None } else { Some(gear) },
             "hvac_power": hv.filter(|h| matches!(h.as_str(), "Off" | "On" | "Precondition" | "OverheatProtect")),
             "soc_pct": rnd_opt(soc, 1), "range_km": rnd_opt(rr.map(|r| r * MI), 1), "inside_temp_c": rnd_opt(sv("InsideTemp")?, 1), "outside_temp_c": rnd_opt(sv("OutsideTemp")?, 1),
@@ -683,9 +757,9 @@ impl LiveSource {
             c,
             "SELECT ts, COALESCE(recv_ts, ts), num, resend FROM samples WHERE vin=? AND name='PackVoltage' AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
             rusqlite::params![vin, t0, now],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0), num_of(r.get_ref(2)?).unwrap_or(f64::NAN), r.get::<_, Option<i64>>(3)?.unwrap_or(0) != 0)),
+            |r| Ok((int_at(r, 0)?, opt_int_at(r, 1)?.unwrap_or(0), num_of(r.get_ref(2)?).unwrap_or(f64::NAN), opt_int_at(r, 3)?.unwrap_or(0) != 0)),
         )?;
-        for (ts, rec, num, resend) in pv {
+        for (ts, rec, num, resend) in pv.into_iter().filter(|r| ingest::in_range("PackVoltage", r.2)) {
             let (reason, gate, det): (Option<&'static str>, Option<&'static str>, String) = if resend {
                 (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame: SQLite only, graph untouched".into())
             } else if rec - ts > 300 {
@@ -708,9 +782,9 @@ impl LiveSource {
             c,
             "SELECT ts, num, resend FROM samples WHERE vin=? AND name='PackCurrent' AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
             rusqlite::params![vin, t0, now],
-            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?).unwrap_or(f64::NAN), r.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0)),
+            |r| Ok((int_at(r, 0)?, num_of(r.get_ref(1)?).unwrap_or(f64::NAN), opt_int_at(r, 2)?.unwrap_or(0) != 0)),
         )?;
-        for (ts, num, resend) in pc {
+        for (ts, num, resend) in pc.into_iter().filter(|r| ingest::in_range("PackCurrent", r.1)) {
             let v = volt.f(ts, Some(300));
             let s = spd.f(ts, Some(600));
             let g = gear.s(ts, None);
@@ -746,7 +820,7 @@ impl LiveSource {
             c,
             "SELECT ts, txt FROM samples WHERE vin=? AND name IN ('DetailedChargeState','ChargeState') AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
             rusqlite::params![vin, t0, now],
-            |r| Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+            |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
         )?;
         for (ts, txt) in cf {
             if charging(&txt) && gear.s(ts, None).is_some_and(|g| GEAR_DRIVE.contains(&g)) {
@@ -769,7 +843,7 @@ impl LiveSource {
         if ok.len() > limit_acc {
             let rej_v: Vec<i64> = rej.iter().filter(|x| x.pinned_reject()).map(|x| x.ts).collect();
             let pin = |x: &GateSample| x.signal == "PackVoltage" && rej_v.iter().any(|r| (0..=30).contains(&(x.ts - r)));
-            let (pinned, rest): (Vec<GateSample>, Vec<GateSample>) = ok.into_iter().partition(|x| pin(x));
+            let (pinned, rest): (Vec<GateSample>, Vec<GateSample>) = ok.into_iter().partition(pin);
             let room = limit_acc.saturating_sub(pinned.len()).max(1);
             let step = (rest.len() / room).max(1);
             let mut kept = pinned;
@@ -918,7 +992,7 @@ impl LiveSource {
                 "title": "Zero-Wake Morning Brief", "subtitle": format!("{} {} {:02}, {}", loc.weekday(), loc.month(), loc.day(), loc.year()), "date_label": ymd,
                 "width": 1080, "height": 1350, "filename": format!("contactor-morning-brief-{}.png", ymd.replace('-', "")),
                 "alt_text": format!("Morning brief: battery {soc_v}%, overnight soak {sc_w}, {} trip(s) yesterday, {}.", yt.len(), if all_clear { "all clear" } else { "anomalies flagged" }),
-                "privacy": {"redacted": false, "vin_display": vin, "location_label": "Home", "gps_precision_decimals": 5, "fuzz_radius_km": 0.0},
+                "privacy": {"redacted": true, "vin_display": vehicle_key::mask_vin(vin), "location_label": "Home area hidden", "gps_precision_decimals": 3, "fuzz_radius_km": 0.0},
                 "headline": headline,
             },
         }))
@@ -943,7 +1017,7 @@ impl LiveSource {
             chip("resend_burst", "warn", "Resend burst", rs, "buffered backfill after a link loss (IsResend rows, last 24 h)".into(), Some("G-RESEND"));
         }
         let ev = rows(c, "SELECT ts, body FROM events WHERE vin=? AND kind='connectivity' AND ts>? ORDER BY ts, id", rusqlite::params![vin, t0], |r| {
-            Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
+            Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
         })?;
         let parsed: Option<Vec<(i64, String)>> = ev
             .into_iter()
@@ -978,6 +1052,11 @@ impl LiveSource {
         });
         if !bad.is_empty() {
             chip("invariant_violated", "warn", "Invariant violated", bad.len() as i64, bad.join(", "), None);
+        }
+        let odo = self.num(c, vin, "Odometer", now - 60 * DAY, now, 0)?;
+        let rollbacks = ingest::odometer_rollbacks(&pairs_of(&odo));
+        if rollbacks > 0 {
+            chip("odometer_rollback", "warn", "Odometer rollback", rollbacks as i64, "Odometer decreased between consecutive samples (last 60 days)".into(), None);
         }
         let warn = chips.iter().any(|x| x["severity"] == "warn");
         if !warn {
@@ -1107,12 +1186,12 @@ impl LiveSource {
             c,
             "SELECT v.ts, v.num, i.num FROM samples v JOIN samples i ON i.vin=v.vin AND i.ts=v.ts AND i.name='PackCurrent' WHERE v.vin=? AND v.name='PackVoltage' AND v.ts>? ORDER BY v.ts LIMIT 40000",
             rusqlite::params![vin, t0],
-            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
+            |r| Ok((int_at(r, 0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
         )?;
         let mut flat: Vec<(f64, f64, Option<f64>)> = Vec::new();
         let mut prev: Option<(i64, f64, f64)> = None;
         for (ts, v, i) in pairs {
-            let (Some(v), Some(i)) = (v, i) else {
+            let (Some(v), Some(i)) = (v.filter(|x| ingest::in_range("PackVoltage", *x)), i.filter(|x| ingest::in_range("PackCurrent", *x))) else {
                 prev = None;
                 continue;
             };
@@ -1180,10 +1259,10 @@ impl LiveSource {
             nodes.push(json!({"id": id, "type": typ, "neo4j_label": neo, "label": label, "started_ts": s, "ended_ts": e, "props": props}));
         };
         let edge = |edges: &mut Vec<Value>, a: &Value, b: &Value, t: &str| edges.push(json!({"from": a, "to": b, "type": t}));
-        let vid = json!(format!("vehicle-{vin}"));
-        add(&mut nodes, &mut ids, vid.clone(), "Vehicle", "Model Y".into(), json!({"vin": vin, "model": "Model Y", "factory": "unknown", "hw_version": "HW4"}), None, None);
+        let vid = json!(format!("vehicle-{}", self.key(c, vin)));
+        add(&mut nodes, &mut ids, vid.clone(), "Vehicle", "Model Y".into(), json!({"vin": vehicle_key::mask_vin(vin), "model": "Model Y", "factory": "unknown", "hw_version": "HW4"}), None, None);
         let fw = rows(c, "SELECT txt, min(ts) FROM samples WHERE vin=? AND name='Version' AND txt IS NOT NULL GROUP BY txt ORDER BY min(ts)", [vin], |r| {
-            Ok((txt_of(r.get_ref(0)?).unwrap_or_default(), r.get::<_, i64>(1)?))
+            Ok((txt_of(r.get_ref(0)?).unwrap_or_default(), int_at(r, 1)?))
         })?;
         for (v, ts) in &fw {
             add(&mut nodes, &mut ids, json!(format!("fw-{v}")), "Firmware", v.clone(), json!({"version": v, "first_seen_ts": ts}), Some(*ts), None);
@@ -1281,10 +1360,28 @@ impl LiveSource {
         }))
     }
 
+    fn data_quality(&self, c: &Connection, vin: &str, now: i64, trips: &[Value]) -> DR<Value> {
+        let t0 = now - 60 * DAY;
+        let horizon = now.saturating_add(ingest::FUTURE_SKEW_S);
+        let out_of_range = count(c, &format!("SELECT count(*) FROM samples WHERE vin=? AND ts BETWEEN ? AND ? AND {}", ingest::out_of_range_sql()), rusqlite::params![vin, t0, horizon])?;
+        let texts = rows(c, "SELECT num FROM samples WHERE vin=? AND typeof(num) IN ('text','blob') LIMIT 100000", [vin], |r| Ok(num_of(r.get_ref(0)?)))?;
+        let non_numeric = texts.iter().filter(|v| v.is_none_or(|x| !x.is_finite())).count();
+        let future = count(c, "SELECT count(*) FROM samples WHERE typeof(ts)='integer' AND (ts>? OR ts<?)", rusqlite::params![horizon, ingest::MIN_PLAUSIBLE_TS])?;
+        let bad_ts = count(c, "SELECT count(*) FROM samples WHERE vin=? AND typeof(ts)<>'integer'", [vin])?;
+        let odo = self.num(c, vin, "Odometer", t0, now, 0)?;
+        let quarantined: i64 = trips.iter().filter_map(|t| t["wake_frames_quarantined"].as_i64()).sum();
+        Ok(json!({
+            "rows_out_of_range": out_of_range, "rows_non_numeric": non_numeric, "rows_implausible_ts": future, "rows_non_integer_ts": bad_ts,
+            "wake_frames_quarantined": quarantined, "odometer_rollbacks": ingest::odometer_rollbacks(&pairs_of(&odo)),
+            "future_skew_s": ingest::FUTURE_SKEW_S,
+        }))
+    }
+
     pub fn snapshot(&self) -> DR<Value> {
+        self.check_db()?;
         let now = self.clock.now() as i64;
         let c = self.conn()?;
-        let vin = self.pick_vin(&c)?;
+        let vin = self.pick_vin(&c, now)?;
         let eps = self.episodes(&c, &vin, now)?;
         let (tl, trans, d) = self.timeline(&c, &vin, now, &eps)?;
         let live = self.live_section(&c, &vin, now, &eps, &d, &trans)?;
@@ -1319,11 +1416,12 @@ impl LiveSource {
                       "notes": "PackCurrent sign is verified on a real drive: negative is discharge, positive is regen. Trip energy is the BMS EnergyRemaining delta; other counters only back it up and trigger the energy_counter_divergence flag. HvacPower is an enum: aux watts are estimates (guess), not measurements."},
             "trips": trips, "repeat_cells": cells, "winter_stack": (-20..25).step_by(5).map(|t| physics::model_stack_wh_km(t as f64)).collect::<Vec<_>>(),
         });
+        let quality = self.data_quality(&c, &vin, now, phys["trips"].as_array().map_or(&[][..], Vec::as_slice))?;
         let basename = self.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(json!({
             "api_version": super::API_VERSION, "contract": super::CONTRACT, "generated_ts": now, "generated_at": iso_local(now), "tz": "America/Toronto",
-            "source": {"mode": "live", "engine": super::ENGINE, "privacy": false, "synthetic": false, "db_basename": basename, "replay_anchor_ts": null,
-                       "vehicle": {"vin": vin, "label": "Model Y", "model": "Model Y", "firmware": fwv, "home_label": "Home",
+            "source": {"mode": "live", "engine": super::ENGINE, "privacy": false, "synthetic": false, "db_basename": basename, "replay_anchor_ts": null, "data_quality": quality,
+                       "vehicle": {"vin": vehicle_key::mask_vin(&vin), "label": "Model Y", "model": "Model Y", "firmware": fwv, "home_label": "Home",
                                    "home": home.map(|h| json!({"lat": h.0, "lon": h.1}))},
                        "provenance": {"live": "sqlite", "statechart": "static", "morning_brief": "sqlite_derived", "timeline_24h": "sqlite_derived", "gate_samples": "sqlite",
                                       "physics_trips": "sqlite_derived", "charge_sessions": "sqlite_derived", "lfp_health": "sqlite_derived", "metagraph": "sqlite_derived"}},
@@ -1333,9 +1431,10 @@ impl LiveSource {
     }
 
     pub fn live_tick(&self, since: Option<i64>) -> DR<(Value, Vec<Value>, Vec<Value>)> {
+        self.check_db()?;
         let now = self.clock.now() as i64;
         let c = self.conn()?;
-        let vin = self.pick_vin(&c)?;
+        let vin = self.pick_vin(&c, now)?;
         let eps = self.episodes(&c, &vin, now)?;
         let (_, trans, d) = self.timeline(&c, &vin, now, &eps)?;
         let live = self.live_section(&c, &vin, now, &eps, &d, &trans)?;
@@ -1366,4 +1465,12 @@ fn most_visited(mg: &Value) -> Option<(f64, f64)> {
     let top = best?.0;
     let node = mg["nodes"].as_array()?.iter().find(|n| n["id"] == top)?;
     Some((node["props"]["lat"].as_f64()?, node["props"]["lon"].as_f64()?))
+}
+
+fn ser_of(xs: &[Sample]) -> Ser<f64> {
+    Ser { t: xs.iter().map(|s| s.ts).collect(), v: xs.iter().map(|s| s.v).collect() }
+}
+
+fn pairs_of(s: &Ser<f64>) -> Vec<(i64, f64)> {
+    s.t.iter().copied().zip(s.v.iter().copied()).collect()
 }
