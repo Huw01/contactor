@@ -61,7 +61,7 @@ impl ReplaySource {
         }
         for cs in arr(&self.fx["charge_sessions"]["sessions"]) {
             if i(&cs["started_ts"]) <= t && t <= i(&cs["ended_ts"]) {
-                if let Some(v) = arr(&cs["samples"]).iter().filter(|s| i(&s["ts"]) <= t).filter_map(|s| s["soc_pct"].as_f64()).last() {
+                if let Some(v) = arr(&cs["samples"]).iter().filter(|s| i(&s["ts"]) <= t).filter_map(|s| s["soc_pct"].as_f64()).next_back() {
                     return Some(v);
                 }
             }
@@ -89,7 +89,7 @@ impl ReplaySource {
             .iter()
             .filter(|(t, _)| *t <= c && c - *t < 3600)
             .map(|(_, v)| *v)
-            .last()
+            .next_back()
             .or_else(|| matches!(phase, "Parked" | "Driving" | "Charging").then_some(359.6));
         let band = band_of(v);
         let mut live = self.fx["live"].clone();
