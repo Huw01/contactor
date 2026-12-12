@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+root=$(git rev-parse --show-toplevel) || exit 2
+if [ ! -x "$root/scripts/privacy-guard.sh" ]; then
+  echo "pre-commit: scripts/privacy-guard.sh is missing or not executable; refusing to commit." >&2
+  exit 1
+fi
+"$root/scripts/privacy-guard.sh" --staged || exit $?
+if [ ! -x "$root/scripts/lint-invariants.sh" ]; then
+  echo "pre-commit: scripts/lint-invariants.sh is missing or not executable; refusing to commit." >&2
+  exit 1
+fi
+exec "$root/scripts/lint-invariants.sh"

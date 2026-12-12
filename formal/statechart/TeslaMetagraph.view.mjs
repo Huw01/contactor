@@ -1,0 +1,36 @@
+export const title = "Tesla Model Y telemetry metagraph";
+
+const phaseName = {
+  Asleep: "Car asleep",
+  Waking: "Car waking, HV bus still ~60 V",
+  Parked: "Parked",
+  Driving: "Driving",
+  Charging: "Charging",
+};
+
+export const state = (v) => phaseName[v.phase] + (v.conn === "Connected" ? "" : v.phase === "Asleep" ? "" : ", link down");
+
+export const group = (v) => v.phase;
+
+export const colors = {
+  Asleep: "tan",
+  Waking: "yellow",
+  Parked: "blue",
+  Driving: "teal",
+  Charging: "orange",
+};
+
+export const step = (action, from, to) => {
+  switch (action) {
+    case "CarWakes": return "you open the app or the car wakes";
+    case "CarFallsAsleep": return "the car falls asleep, parked episode stays open";
+    case "ContactorsClose": return "contactors close, parked episode opens or resumes";
+    case "DriverStartsDriving": return "you shift into Drive [parked episode closes, trip opens]";
+    case "DriverParks": return "you shift into Park [trip closes, parked episode opens]";
+    case "ChargingStarts": return "you plug in and charge starts [charge session opens during the parked episode, which stays open]";
+    case "ChargingEnds": return "charge completes or unplugs [charge session closes, parked episode stays open]";
+    case "LinkDrops": return "the cellular link drops";
+    case "LinkComes": return "the car reconnects";
+    default: return null;
+  }
+};

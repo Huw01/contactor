@@ -1,0 +1,1364 @@
+use super::physics::{self, Raw, Trace, TripMeta};
+use super::statechart::{self, Observed};
+use super::util::*;
+use crate::pyjson::float_repr;
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use time::{Duration, PrimitiveDateTime, Time};
+
+const DAY: i64 = 86400;
+const LOOKBACK: i64 = 172800;
+const GEAR_DRIVE: [&str; 2] = ["ShiftStateD", "ShiftStateR"];
+pub const REASONS: [&str; 11] = [
+    "open_contactor_bus", "ramping_bus", "heater_on", "hvac_active", "charge_frame_while_not_parked", "resend_duplicate",
+    "not_steady_state", "stale_frame", "defrost_on", "brake_applied", "sentry_on",
+];
+const BUCKETS: [(&str, &str, &str); 8] = [
+    ("clean", "Clean passive window", "counted in the drain number"),
+    ("open_bus", "Open contactor at an endpoint (~60 V wake)", "a ~60 V wake sample sits at an endpoint (rejected, not averaged)"),
+    ("trip", "Driving in window", "gear moved off P inside the window"),
+    ("charging", "Charging in window", "charging inside the window"),
+    ("heater", "Battery heater on", "battery heater or Sentry on"),
+    ("latched_preconditioning", "Preconditioning latched", "PreconditioningEnabled latched on"),
+    ("defrost", "Defrost on", "defrost on"),
+    ("energy_rose", "Energy rose (not passive)", "EnergyRemaining rose: not a passive soak"),
+];
+pub const DEC11_TS: i64 = 1765552020;
+
+#[derive(Clone, Debug)]
+pub struct Ep {
+    pub kind: &'static str,
+    pub start: i64,
+    pub end: Option<i64>,
+    pub id: String,
+}
+
+impl Ep {
+    fn new(kind: &'static str, prefix: &str, vin: &str, ts: i64) -> Self {
+        Ep { kind, start: ts, end: None, id: format!("{prefix}-{vin}-{}", iso_utc(ts)) }
+    }
+
+    fn contains(&self, t: i64) -> bool {
+        self.start <= t && self.end.is_none_or(|e| t < e)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Eps {
+    pub trips: Vec<Ep>,
+    pub parks: Vec<Ep>,
+    pub charges: Vec<Ep>,
+}
+
+impl Eps {
+    fn all(&self) -> impl Iterator<Item = &Ep> {
+        self.trips.iter().chain(&self.parks).chain(&self.charges)
+    }
+}
+
+struct StateInputs {
+    gear: Ser<String>,
+    volt: Ser<f64>,
+    conn: Ser<String>,
+    frames: Vec<i64>,
+    chg: Ser<String>,
+}
+
+struct StateAt {
+    phase: &'static str,
+    link: &'static str,
+    episode: &'static str,
+    eid: Option<String>,
+    band: &'static str,
+}
+
+struct Interval {
+    start: i64,
+    end: i64,
+    sid: &'static str,
+    phase: &'static str,
+    link: &'static str,
+    episode: &'static str,
+    eid: Option<String>,
+    band: &'static str,
+}
+
+struct GateSample {
+    ts: i64,
+    signal: &'static str,
+    num: Option<f64>,
+    txt: Option<String>,
+    reason: Option<&'static str>,
+    gate: Option<&'static str>,
+    detail: String,
+    resend: bool,
+    used: &'static [&'static str],
+}
+
+impl GateSample {
+    fn accepted(&self) -> bool {
+        self.reason.is_none()
+    }
+
+    fn pinned_reject(&self) -> bool {
+        self.signal == "PackVoltage" && matches!(self.reason, Some("open_contactor_bus") | Some("ramping_bus"))
+    }
+
+    fn to_json(&self) -> Value {
+        json!({"ts": self.ts, "signal": self.signal, "value_num": self.num, "value_text": self.txt, "accepted": self.accepted(), "reason": self.reason,
+               "gate_id": self.gate, "detail": self.detail, "resend": self.resend, "used_by": self.used})
+    }
+}
+
+struct Gates {
+    json: Value,
+    samples: Vec<Value>,
+    accepted: usize,
+    rejected: usize,
+}
+
+struct SoakWin {
+    t0: i64,
+    hours: f64,
+    e0: f64,
+    e1: f64,
+    s0: Option<f64>,
+    s1: Option<f64>,
+    bucket: &'static str,
+    sentry: bool,
+}
+
+pub struct Clock {
+    frozen: Option<f64>,
+}
+
+impl Clock {
+    pub fn new(frozen: Option<i64>) -> Self {
+        Clock { frozen: frozen.map(|f| f as f64) }
+    }
+
+    pub fn now(&self) -> f64 {
+        self.frozen.unwrap_or_else(now_ts)
+    }
+}
+
+type TripOut = Option<(Value, Raw)>;
+
+pub struct LiveSource {
+    path: PathBuf,
+    vin: Option<String>,
+    pub home: Option<(f64, f64)>,
+    pub clock: Clock,
+    cache: Mutex<HashMap<(String, i64, i64), TripOut>>,
+}
+
+fn txt_of(v: ValueRef) -> Option<String> {
+    match v {
+        ValueRef::Null => None,
+        ValueRef::Integer(i) => Some(i.to_string()),
+        ValueRef::Real(f) => Some(float_repr(f)),
+        ValueRef::Text(b) | ValueRef::Blob(b) => Some(String::from_utf8_lossy(b).into_owned()),
+    }
+}
+
+fn num_of(v: ValueRef) -> Option<f64> {
+    match v {
+        ValueRef::Integer(i) => Some(i as f64),
+        ValueRef::Real(f) => Some(f),
+        ValueRef::Text(b) => std::str::from_utf8(b).ok().and_then(|s| s.trim().parse().ok()),
+        _ => None,
+    }
+}
+
+fn rows<T, P: Params, F: FnMut(&Row) -> rusqlite::Result<T>>(c: &Connection, sql: &str, p: P, f: F) -> DR<Vec<T>> {
+    let mut st = c.prepare(sql)?;
+    let out = st.query_map(p, f)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(out)
+}
+
+fn count<P: Params>(c: &Connection, sql: &str, p: P) -> DR<i64> {
+    Ok(c.query_row(sql, p, |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
+}
+
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(m)) => !m.is_empty(),
+    }
+}
+
+fn charging(s: &str) -> bool {
+    s.ends_with("Charging") || s.ends_with("Starting")
+}
+
+impl LiveSource {
+    pub fn new(path: &Path, vin: Option<String>, home: Option<(f64, f64)>, clock: Clock) -> Self {
+        LiveSource { path: std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()), vin, home, clock, cache: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn db_exists(&self) -> bool {
+        self.path.is_file()
+    }
+
+    fn conn(&self) -> DR<Connection> {
+        let c = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        c.busy_timeout(std::time::Duration::from_secs(10))?;
+        c.execute_batch("PRAGMA query_only=1")?;
+        Ok(c)
+    }
+
+    fn pick_vin(&self, c: &Connection) -> DR<String> {
+        if let Some(v) = &self.vin {
+            return Ok(v.clone());
+        }
+        let v: Option<String> = c.query_row("SELECT vin FROM samples GROUP BY vin ORDER BY max(ts) DESC LIMIT 1", [], |r| r.get(0)).optional()?;
+        Ok(v.unwrap_or_else(|| "UNKNOWN".into()))
+    }
+
+    pub fn trip_count(&self) -> usize {
+        let go = || -> DR<usize> {
+            let c = self.conn()?;
+            let vin = self.pick_vin(&c)?;
+            Ok(self.episodes(&c, &vin, self.clock.now() as i64)?.trips.len())
+        };
+        go().unwrap_or(0)
+    }
+
+    fn num(&self, c: &Connection, vin: &str, name: &str, t0: i64, t1: i64, lookback: i64) -> DR<Ser<f64>> {
+        let rs = rows(
+            c,
+            "SELECT ts, num FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, name, t0 - lookback, t1],
+            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?))),
+        )?;
+        let (t, v): (Vec<i64>, Vec<f64>) = rs.into_iter().filter_map(|(t, v)| v.map(|v| (t, v))).unzip();
+        Ok(Ser { t, v })
+    }
+
+    fn txt(&self, c: &Connection, vin: &str, name: &str, t0: i64, t1: i64, lookback: i64) -> DR<Ser<String>> {
+        let rs = rows(
+            c,
+            "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, name, t0 - lookback, t1],
+            |r| Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?))),
+        )?;
+        let (t, v): (Vec<i64>, Vec<String>) = rs.into_iter().filter_map(|(t, v)| v.map(|v| (t, v))).unzip();
+        Ok(Ser { t, v })
+    }
+
+    fn loc_ser(&self, c: &Connection, vin: &str, t0: i64, t1: i64, lookback: i64) -> DR<Ser<(f64, f64)>> {
+        let rs = rows(
+            c,
+            "SELECT ts, lat, lon FROM samples WHERE vin=? AND name='Location' AND ts BETWEEN ? AND ? AND lat IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, t0 - lookback, t1],
+            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
+        )?;
+        let (t, v): (Vec<i64>, Vec<(f64, f64)>) = rs.into_iter().filter_map(|(t, a, b)| Some((t, (a?, b?)))).unzip();
+        Ok(Ser { t, v })
+    }
+
+    fn charge_name(&self, c: &Connection, vin: &str) -> DR<&'static str> {
+        let has = c.query_row("SELECT 1 FROM samples WHERE vin=? AND name='DetailedChargeState' LIMIT 1", [vin], |_| Ok(())).optional()?.is_some();
+        Ok(if has { "DetailedChargeState" } else { "ChargeState" })
+    }
+
+    fn episodes(&self, c: &Connection, vin: &str, now: i64) -> DR<Eps> {
+        let t0 = now - 60 * DAY;
+        let gear = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name='Gear' AND ts>=? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, t0], |r| {
+            Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
+        })?;
+        let mut e = Eps::default();
+        let (mut cur_trip, mut cur_park): (Option<Ep>, Option<Ep>) = (None, None);
+        for (ts, g) in gear {
+            if GEAR_DRIVE.contains(&g.as_str()) {
+                if cur_trip.is_none() {
+                    if let Some(mut p) = cur_park.take() {
+                        p.end = Some(ts);
+                        e.parks.push(p);
+                    }
+                    cur_trip = Some(Ep::new("Trip", "trip", vin, ts));
+                }
+            } else if g == "ShiftStateP" {
+                if let Some(mut t) = cur_trip.take() {
+                    t.end = Some(ts);
+                    e.trips.push(t);
+                }
+                if cur_park.is_none() {
+                    cur_park = Some(Ep::new("ParkSession", "park", vin, ts));
+                }
+            }
+        }
+        e.trips.extend(cur_trip);
+        e.parks.extend(cur_park);
+        let nm = self.charge_name(c, vin)?;
+        let frames = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts>=? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, nm, t0], |r| {
+            Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
+        })?;
+        let mut cur: Option<Ep> = None;
+        for (ts, s) in frames {
+            let on = charging(&s);
+            let in_trip = e.trips.iter().any(|t| t.contains(ts));
+            if on && cur.is_none() && !in_trip {
+                cur = Some(Ep::new("ChargeSession", "charge", vin, ts));
+            } else if !on {
+                if let Some(mut ch) = cur.take() {
+                    ch.end = Some(ts);
+                    e.charges.push(ch);
+                }
+            }
+        }
+        e.charges.extend(cur);
+        Ok(e)
+    }
+
+    fn weather_obs(&self, c: &Connection, t0: i64, t1: i64) -> Vec<(i64, Map<String, Value>)> {
+        let all = rows(c, "SELECT obs_id, body FROM weather_cache", [], |r| r.get::<_, Option<String>>(1)).unwrap_or_default();
+        let mut out: Vec<(i64, Map<String, Value>)> = all
+            .into_iter()
+            .flatten()
+            .filter_map(|body| match serde_json::from_str::<Value>(&body) {
+                Ok(Value::Object(m)) => Some(m),
+                _ => None,
+            })
+            .filter_map(|w| {
+                let ts = w.get("ts").and_then(Value::as_str).and_then(parse_iso_ts)?;
+                (t0 - 7200 <= ts && ts <= t1 + 7200).then_some((ts, w))
+            })
+            .collect();
+        out.sort_by_key(|x| x.0);
+        out
+    }
+
+    fn physics_trip(&self, c: &Connection, vin: &str, tr: &Ep, now: i64) -> DR<TripOut> {
+        let key = (vin.to_string(), tr.start, tr.end.unwrap_or(i64::MIN));
+        if tr.end.is_some() {
+            if let Some(hit) = self.cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+                return Ok(hit);
+            }
+        }
+        let (t0, t1) = (tr.start, tr.end.unwrap_or(now));
+        let spd = self.num(c, vin, "VehicleSpeed", t0, t1, 120)?;
+        let vol = self.num(c, vin, "PackVoltage", t0, t1, 300)?;
+        let cur = self.num(c, vin, "PackCurrent", t0, t1, 300)?;
+        let hdg = self.num(c, vin, "GpsHeading", t0, t1, 300)?;
+        let grd = self.num(c, vin, "GradeEstimatePercent", t0, t1, 300)?;
+        let soc = self.num(c, vin, "Soc", t0, t1, 3600)?;
+        let outs = self.num(c, vin, "OutsideTemp", t0, t1, 3600)?;
+        let hv = self.txt(c, vin, "HvacPower", t0, t1, 3600)?;
+        let hot = self.num(c, vin, "BatteryHeaterOn", t0, t1, 3600)?;
+        let mtmax = self.num(c, vin, "ModuleTempMax", t0, t1, 3600)?;
+        let mtmin = self.num(c, vin, "ModuleTempMin", t0, t1, 3600)?;
+        let loc = self.loc_ser(c, vin, t0, t1, 900)?;
+        let er = self.num(c, vin, "EnergyRemaining", t0, t1, 600)?;
+        let wx = self.weather_obs(c, t0, t1);
+        let mut x = Trace::default();
+        let mut pts: Vec<Option<f64>> = Vec::new();
+        let mut h = 0.0;
+        let mut prev_v: Option<f64> = None;
+        for t in (t0..=t1).step_by(10) {
+            let Some(s) = spd.f(t, Some(120)) else { continue };
+            let v_ms = s * MI / 3.6;
+            let (pv, pi) = (vol.f(t, Some(300)), cur.f(t, Some(300)));
+            let Some(&(la, lo)) = loc.at(t, Some(900)) else { continue };
+            x.t.push((t - t0) as f64);
+            x.v.push(v_ms);
+            x.p.push(match (pv, pi) {
+                (Some(a), Some(b)) => a * b,
+                _ => f64::NAN,
+            });
+            if let (Some(p), Some(g)) = (prev_v, grd.f(t, Some(300))) {
+                h += g / 100.0 * (v_ms + p) / 2.0 * 10.0;
+            }
+            prev_v = Some(v_ms);
+            x.h.push(h);
+            let ot = outs.f(t, Some(3600));
+            let w = first_min_by(&wx, |o| (o.0 - t).abs() as f64).map(|o| &o.1).filter(|m| !m.is_empty());
+            let air = w.and_then(|m| num(m.get("air_density_kg_m3"))).filter(|a| *a != 0.0);
+            let rho = air.unwrap_or_else(|| ot.map_or(physics::RHO_REF, |o| 101000.0 / (287.05 * (o + 273.15))));
+            let hd = hdg.f(t, Some(300));
+            let vw = match (w, hd) {
+                (Some(m), Some(hd)) => match (num(m.get("wind_speed_kmh")), num(m.get("wind_direction_deg"))) {
+                    (Some(ws), Some(wd)) => ws * (wd - hd).to_radians().cos() / 3.6,
+                    _ => 0.0,
+                },
+                _ => 0.0,
+            };
+            x.rho.push(rho);
+            x.vw.push(vw);
+            x.hvac.push(hv.s(t, Some(3600)).filter(|s| !s.is_empty()).unwrap_or("Off").to_string());
+            x.heat.push(on_num(hot.f(t, Some(3600))));
+            x.lat.push(la);
+            x.lon.push(lo);
+            x.soc.push(soc.f(t, Some(3600)));
+            pts.push(match (mtmax.f(t, Some(3600)), mtmin.f(t, Some(3600))) {
+                (Some(a), Some(b)) => Some((a + b) / 2.0),
+                _ => None,
+            });
+        }
+        let n = x.t.len();
+        let mut have_p = n > 0 && x.p.iter().all(|p| !p.is_nan());
+        let (e0, e1) = (er.f(t0, Some(600)), er.f(t1, Some(600)));
+        let span = x.t.last().copied().unwrap_or(0.0);
+        if let (true, false, Some(a), Some(b), true) = (n >= 3, have_p, e0, e1, span > 0.0) {
+            x.p = vec![(a - b) * 3.6e6 / span; n];
+            have_p = true;
+        }
+        let out = if n < 3 || !have_p {
+            None
+        } else {
+            let e_int = fsum((1..n).map(|i| (x.p[i] + x.p[i - 1]) / 2.0 * (x.t[i] - x.t[i - 1]))) / 3.6e6;
+            if let (Some(a), Some(b)) = (e0, e1) {
+                if a - b > 0.3 && e_int < 0.0 {
+                    x.p.iter_mut().for_each(|p| *p = -*p);
+                }
+            }
+            let nav = |nm: &str| -> DR<Vec<(i64, f64)>> {
+                Ok(self.num(c, vin, nm, t0 - 300, t1, 0)?.rows(t0 - 300, t1).into_iter().map(|(t, v)| (t, *v)).collect())
+            };
+            let (ne, nmiles, nmin) = (nav("ExpectedEnergyPercentAtTripArrival")?, nav("MilesToArrival")?, nav("MinutesToArrival")?);
+            let dn: Option<String> = c
+                .query_row(
+                    "SELECT txt FROM samples WHERE vin=? AND name='DestinationName' AND ts BETWEEN ? AND ? AND txt<>'' ORDER BY ts DESC LIMIT 1",
+                    rusqlite::params![vin, t0 - 300, t1],
+                    |r| Ok(txt_of(r.get_ref(0)?)),
+                )
+                .optional()?
+                .flatten();
+            let meta = TripMeta {
+                avg_temp_c: rnd_opt(mean(outs.between(t0, t1)), 1),
+                destination_name: dn,
+                weather_obs_count: wx.len(),
+                planned_arrival_energy_pct: ne.first().map(|r| rnd(r.1, 2)),
+                last_arrival_energy_pct: ne.last().map(|r| rnd(r.1, 2)),
+                planned_distance_km: nmiles.first().map(|r| rnd(r.1 * MI, 2)),
+                planned_duration_min: nmin.first().map(|r| rnd(r.1, 1)),
+            };
+            x.pack_temp = pts.iter().any(Option::is_some).then_some(pts);
+            Some(physics::build_physics_trip(&tr.id, t0, x, &meta))
+        };
+        if tr.end.is_some() {
+            if let Ok(mut m) = self.cache.lock() {
+                m.insert(key, out.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    fn state_inputs(&self, c: &Connection, vin: &str, t0: i64, t1: i64) -> DR<StateInputs> {
+        let nm = self.charge_name(c, vin)?;
+        let conn_rows = rows(
+            c,
+            "SELECT ts, body FROM events WHERE vin=? AND kind='connectivity' AND ts BETWEEN ? AND ? ORDER BY ts, id",
+            rusqlite::params![vin, t0 - DAY, t1],
+            |r| Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+        )?;
+        let (ct, cv): (Vec<i64>, Vec<String>) = conn_rows
+            .into_iter()
+            .filter_map(|(ts, body)| match serde_json::from_str::<Value>(&body) {
+                Ok(Value::Object(m)) => Some((ts, m.get("Status").map_or(String::new(), py_str).to_uppercase())),
+                _ => None,
+            })
+            .unzip();
+        Ok(StateInputs {
+            gear: self.txt(c, vin, "Gear", t0, t1, LOOKBACK)?,
+            chg: self.txt(c, vin, nm, t0, t1, LOOKBACK)?,
+            volt: self.num(c, vin, "PackVoltage", t0, t1, 14 * DAY)?,
+            conn: Ser { t: ct, v: cv },
+            frames: rows(
+                c,
+                "SELECT DISTINCT ts FROM samples WHERE vin=? AND name IN ('PackVoltage','Gear','Soc','VehicleSpeed') AND ts BETWEEN ? AND ? ORDER BY ts",
+                rusqlite::params![vin, t0 - DAY, t1],
+                |r| r.get::<_, i64>(0),
+            )?,
+        })
+    }
+
+    fn state_at(d: &StateInputs, eps: &Eps, t: i64) -> StateAt {
+        let i = d.frames.partition_point(|&x| x <= t);
+        let gap = if i > 0 { t - d.frames[i - 1] } else { 1_000_000_000 };
+        let band = band_of(d.volt.f(t, None));
+        let link = match d.conn.s(t, None) {
+            Some(c) => if c == "CONNECTED" { "Connected" } else { "Disconnected" },
+            None => if gap <= 120 { "Connected" } else { "Disconnected" },
+        };
+        let trip = eps.trips.iter().find(|x| x.contains(t));
+        let park = eps.parks.iter().find(|x| x.contains(t));
+        let chg = eps.charges.iter().find(|x| x.contains(t));
+        let park_ep = if park.is_some() { "Park" } else { "None" };
+        let park_id = park.map(|p| p.id.clone());
+        let mk = |phase, link, episode, eid| StateAt { phase, link, episode, eid, band };
+        if trip.is_none() && chg.is_none() && (gap > 900 || (link == "Disconnected" && gap > 120)) {
+            return mk("Asleep", "Disconnected", park_ep, park_id);
+        }
+        if let Some(tr) = trip {
+            return mk("Driving", link, "Trip", Some(tr.id.clone()));
+        }
+        if let Some(ch) = chg {
+            return mk("Charging", link, "ParkCharge", Some(ch.id.clone()));
+        }
+        if band == "collapsed" {
+            return mk("Waking", link, park_ep, park_id);
+        }
+        mk("Parked", link, "Park", park_id)
+    }
+
+    fn timeline(&self, c: &Connection, vin: &str, now: i64, eps: &Eps) -> DR<(Value, Vec<Value>, StateInputs)> {
+        let t0 = now - DAY;
+        let d = self.state_inputs(c, vin, t0, now)?;
+        let mut pts: BTreeSet<i64> = BTreeSet::from([t0, now]);
+        for ts in d.gear.t.iter().chain(&d.chg.t).chain(&d.conn.t) {
+            if t0 <= *ts && *ts <= now {
+                pts.insert(*ts);
+            }
+        }
+        let mut prev_b = band_of(d.volt.f(t0, None));
+        for (ts, v) in d.volt.rows(t0, now) {
+            let b = band_of(Some(*v));
+            if b != prev_b {
+                pts.insert(ts);
+                prev_b = b;
+            }
+        }
+        let fr = &d.frames;
+        let mut add = |xs: &[i64]| xs.iter().filter(|x| t0 <= **x && **x <= now).for_each(|x| {
+            pts.insert(*x);
+        });
+        for w in fr.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if b - a > 120 && b >= t0 {
+                add(&[a + 121, a + 901, b]);
+            }
+        }
+        if let Some(&last) = fr.last() {
+            if now - last > 120 {
+                add(&[last + 121, last + 901]);
+            }
+        }
+        let mut ivs: Vec<Interval> = Vec::new();
+        for &t in &pts {
+            let s = Self::state_at(&d, eps, t);
+            let (phase, link, sid) = match statechart::state_id(s.phase, s.link) {
+                Some(id) => (s.phase, s.link, id),
+                None => (s.phase, "Disconnected", statechart::state_id(s.phase, "Disconnected").unwrap_or("s0")),
+            };
+            if ivs.last().is_some_and(|l| l.sid == sid && l.eid == s.eid) {
+                continue;
+            }
+            if let Some(l) = ivs.last_mut() {
+                l.end = t;
+            }
+            ivs.push(Interval { start: t, end: now, sid, phase, link, episode: s.episode, eid: s.eid, band: s.band });
+        }
+        let mut trans = Vec::new();
+        for w in ivs.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            if a.sid == b.sid {
+                continue;
+            }
+            let path = statechart::edge_path(a.sid, b.sid);
+            let held: Vec<Value> = statechart::eval_invariants(&Observed { phase: b.phase, episode: b.episode, band: b.band, context: "Bound" }, "server_from_sqlite", false)
+                .into_iter()
+                .filter(|x| x["status"] == "hold")
+                .map(|x| x["id"].clone())
+                .collect();
+            let (action, note) = match &path {
+                Some(p) if p.len() > 1 => (p.join(">"), "inferred multi-step: intermediate frames not observed"),
+                Some(p) => (p.join(">"), "single modelled step"),
+                None => ("Unmodelled".to_string(), "no modelled path"),
+            };
+            trans.push(json!({"ts": b.start, "action": action, "from_state_id": a.sid, "to_state_id": b.sid, "invariants_held": held, "note": note}));
+        }
+        let cov = match fr.first() {
+            Some(&f) if f <= t0 => 100.0,
+            Some(&f) if f < now => 100.0 * (now - f) as f64 / 86400.0,
+            _ => 0.0,
+        };
+        let intervals: Vec<Value> = ivs
+            .iter()
+            .map(|x| json!({"start_ts": x.start, "end_ts": x.end, "state_id": x.sid, "phase": x.phase, "link": x.link, "episode": x.episode, "episode_id": x.eid, "label": statechart::state_label(x.sid)}))
+            .collect();
+        let tl = json!({"from_ts": t0, "to_ts": now, "coverage_pct": rnd(cov.clamp(0.0, 100.0), 1), "intervals": intervals, "transitions": trans.clone()});
+        Ok((tl, trans, d))
+    }
+
+    fn live_section(&self, c: &Connection, vin: &str, now: i64, eps: &Eps, d: &StateInputs, trans: &[Value]) -> DR<Value> {
+        let s = Self::state_at(d, eps, now);
+        let sid = statechart::state_id(s.phase, s.link).or_else(|| statechart::state_id(s.phase, "Disconnected")).unwrap_or("s0");
+        let v = d.volt.f(now, None);
+        let vts = v.and_then(|_| d.volt.idx(now)).map(|i| d.volt.t[i]);
+        let last: Option<i64> = c
+            .query_row("SELECT max(ts), max(COALESCE(recv_ts, ts)) FROM samples WHERE vin=?", [vin], |r| r.get::<_, Option<i64>>(1))
+            .optional()?
+            .flatten()
+            .filter(|x| *x != 0);
+        let ob = c
+            .query_row("SELECT sum(attempts<20), sum(attempts>=20) FROM outbox", [], |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<i64>>(1)?.unwrap_or(0))))
+            .unwrap_or((0, 0));
+        let synced = count(c, "SELECT count(DISTINCT name) FROM samples WHERE vin=? AND ts>=?", rusqlite::params![vin, now - DAY])?;
+        let cfg = c
+            .query_row("SELECT v FROM meta WHERE k='fields_configured'", [], |r| Ok(txt_of(r.get_ref(0)?)))
+            .optional()
+            .ok()
+            .map_or(Some(58), |m| m.map_or(Some(58), |v| v.and_then(|s| s.trim().parse::<i64>().ok())))
+            .unwrap_or(58);
+        let st: Option<Value> = c
+            .query_row("SELECT body FROM state WHERE vin=?", [vin], |r| Ok(txt_of(r.get_ref(0)?)))
+            .optional()
+            .ok()
+            .flatten()
+            .flatten()
+            .and_then(|b| serde_json::from_str(&b).ok());
+        let ctx = match &st {
+            None => "Unknown",
+            Some(stv) => {
+                let open: Vec<&Value> = if truthy(Some(stv)) { ["trip", "park", "charge"].iter().filter_map(|k| stv.get(*k)).filter(|e| truthy(Some(e))).collect() } else { Vec::new() };
+                if open.is_empty() {
+                    "None"
+                } else if open.iter().all(|e| truthy(e.get("place")) && truthy(e.get("wx"))) {
+                    "Bound"
+                } else {
+                    "Pending"
+                }
+            }
+        };
+        let sv = |n: &str| -> DR<Option<f64>> { Ok(self.num(c, vin, n, now - 7 * DAY, now, 0)?.f(now, None)) };
+        let gear = d.gear.s(now, None).unwrap_or("").replace("ShiftState", "");
+        let hv = self.txt(c, vin, "HvacPower", now - DAY, now, LOOKBACK)?.s(now, None).map(str::to_string);
+        let rr = sv("RatedRange")?;
+        let soc = match sv("Soc")? {
+            Some(x) => Some(x),
+            None => sv("BatteryLevel")?,
+        };
+        let bms = self.txt(c, vin, "BMSState", now - DAY, now, LOOKBACK)?.s(now, None).map(str::to_string);
+        let both_open = eps.trips.iter().any(|e| e.end.is_none()) && eps.parks.iter().any(|e| e.end.is_none());
+        let started = s.eid.as_ref().filter(|e| !e.is_empty()).and_then(|eid| eps.all().find(|e| &e.id == eid)).map(|e| e.start);
+        let hv_ok = v.is_some_and(|x| x >= HV_FLOOR_V) && matches!(bms.as_deref(), Some("Support" | "Active" | "Normal" | "Enable"));
+        let invariants = statechart::eval_invariants(&Observed { phase: s.phase, episode: s.episode, band: s.band, context: ctx }, "server_from_sqlite", both_open);
+        let last_t = trans.last().map(|t| json!({"ts": t["ts"], "action": t["action"], "from_state_id": t["from_state_id"], "to_state_id": t["to_state_id"]}));
+        Ok(json!({
+            "ts": now, "phase": s.phase, "link": s.link, "state_id": sid, "state_label": statechart::state_label(sid), "episode": s.episode, "episode_id": s.eid,
+            "episode_started_ts": started, "context": ctx, "invariants": invariants,
+            "voltage_band": {"band": s.band, "latest_v": rnd_opt(v, 2), "age_sec": vts.map(|t| now - t), "live_floor_v": LIVE_FLOOR_V, "hv_floor_v": HV_FLOOR_V,
+                             "bms_state": bms, "hv_layer_ok": hv_ok},
+            "staleness_sec": last.map(|l| now - l), "outbox_depth": ob.0, "outbox_dead_letters": ob.1, "synced_fields_count": synced, "configured_fields_count": cfg,
+            "gear": if gear.is_empty() { None } else { Some(gear) },
+            "hvac_power": hv.filter(|h| matches!(h.as_str(), "Off" | "On" | "Precondition" | "OverheatProtect")),
+            "soc_pct": rnd_opt(soc, 1), "range_km": rnd_opt(rr.map(|r| r * MI), 1), "inside_temp_c": rnd_opt(sv("InsideTemp")?, 1), "outside_temp_c": rnd_opt(sv("OutsideTemp")?, 1),
+            "last_transition": last_t,
+        }))
+    }
+
+    fn gate_section(&self, c: &Connection, vin: &str, now: i64, d: &StateInputs, since: Option<i64>) -> DR<Gates> {
+        let (limit_acc, limit_rej) = (120usize, 300usize);
+        let t0 = since.unwrap_or(now - DAY);
+        let volt = &d.volt;
+        let heat = self.num(c, vin, "BatteryHeaterOn", t0, now, LOOKBACK)?;
+        let spd = self.num(c, vin, "VehicleSpeed", t0, now, 600)?;
+        let hv = self.txt(c, vin, "HvacPower", t0, now, LOOKBACK)?;
+        let dfr = self.txt(c, vin, "DefrostMode", t0, now, LOOKBACK)?;
+        let brk = self.num(c, vin, "BrakePedal", t0, now, LOOKBACK)?;
+        let sen = self.txt(c, vin, "SentryMode", t0, now, LOOKBACK)?;
+        let gear = &d.gear;
+        let mut out: Vec<GateSample> = Vec::new();
+        let mut counts = [0usize; 11];
+        let mut acc = 0usize;
+        let bump = |counts: &mut [usize; 11], r: &str| {
+            if let Some(i) = REASONS.iter().position(|x| *x == r) {
+                counts[i] += 1;
+            }
+        };
+        let pv = rows(
+            c,
+            "SELECT ts, COALESCE(recv_ts, ts), num, resend FROM samples WHERE vin=? AND name='PackVoltage' AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, t0, now],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0), num_of(r.get_ref(2)?).unwrap_or(f64::NAN), r.get::<_, Option<i64>>(3)?.unwrap_or(0) != 0)),
+        )?;
+        for (ts, rec, num, resend) in pv {
+            let (reason, gate, det): (Option<&'static str>, Option<&'static str>, String) = if resend {
+                (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame: SQLite only, graph untouched".into())
+            } else if rec - ts > 300 {
+                (Some("stale_frame"), Some("G-FRESH"), "recv_ts - CreatedAt > 300 s".into())
+            } else if num < LIVE_FLOOR_V {
+                (Some("open_contactor_bus"), Some("G-BUS"), format!("{num:.2} V < {} V: contactors open, raw reading kept in SQLite only", LIVE_FLOOR_V as i64))
+            } else if num < HV_FLOOR_V {
+                (Some("ramping_bus"), Some("G-BUS-HV"), format!("{num:.2} V in the 200-330 V ramp: closed for the live floor, not for the HV layer"))
+            } else {
+                (None, None, "closed bus >= 330 V".into())
+            };
+            match reason {
+                Some(r) => bump(&mut counts, r),
+                None => acc += 1,
+            }
+            let used: &'static [&'static str] = if reason.is_none() { &["snapshots", "lfp_health", "charge_curve"] } else { &[] };
+            out.push(GateSample { ts, signal: "PackVoltage", num: Some(num), txt: None, reason, gate, detail: det, resend, used });
+        }
+        let pc = rows(
+            c,
+            "SELECT ts, num, resend FROM samples WHERE vin=? AND name='PackCurrent' AND ts BETWEEN ? AND ? AND num IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, t0, now],
+            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?).unwrap_or(f64::NAN), r.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0)),
+        )?;
+        for (ts, num, resend) in pc {
+            let v = volt.f(ts, Some(300));
+            let s = spd.f(ts, Some(600));
+            let g = gear.s(ts, None);
+            let hvs = hv.s(ts, None);
+            let (reason, gate, det): (Option<&'static str>, Option<&'static str>, String) = if resend {
+                (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame".into())
+            } else if v.is_none_or(|x| x < HV_FLOOR_V) {
+                let r = if v.is_none_or(|x| x < LIVE_FLOOR_V) { "open_contactor_bus" } else { "ramping_bus" };
+                (Some(r), Some("G-BUS"), format!("bus {} V not nominal", v.map_or("None".to_string(), |x| float_repr(rnd(x, 1)))))
+            } else if on_num(heat.f(ts, None)) {
+                (Some("heater_on"), Some("G-AERO"), "BatteryHeaterOn latched: excluded from CdA/Crr fits".into())
+            } else if on_txt(dfr.s(ts, None)) {
+                (Some("defrost_on"), Some("G-AERO"), "DefrostMode on: excluded from CdA/Crr fits".into())
+            } else if on_txt(hvs) {
+                (Some("hvac_active"), Some("G-AERO"), format!("HvacPower={}: excluded from CdA/Crr fits", hvs.unwrap_or("None")))
+            } else if on_num(brk.f(ts, None)) {
+                (Some("brake_applied"), Some("G-AERO"), "BrakePedal pressed".into())
+            } else if g == Some("ShiftStateP") && on_txt(sen.s(ts, None)) {
+                (Some("sentry_on"), Some("G-SOAK"), "SentryMode on while parked".into())
+            } else if g.is_some_and(|g| GEAR_DRIVE.contains(&g)) && s.is_none_or(|s| !(70.0..=120.0).contains(&(s * MI))) {
+                (Some("not_steady_state"), Some("G-AERO"), "speed outside the 70-120 km/h steady band".into())
+            } else {
+                (None, None, "usable for physics fits".into())
+            };
+            match reason {
+                Some(r) => bump(&mut counts, r),
+                None => acc += 1,
+            }
+            let used: &'static [&'static str] = if reason.is_none() { &["physics_trips"] } else { &[] };
+            out.push(GateSample { ts, signal: "PackCurrent", num: Some(num), txt: None, reason, gate, detail: det, resend, used });
+        }
+        let cf = rows(
+            c,
+            "SELECT ts, txt FROM samples WHERE vin=? AND name IN ('DetailedChargeState','ChargeState') AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, t0, now],
+            |r| Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+        )?;
+        for (ts, txt) in cf {
+            if charging(&txt) && gear.s(ts, None).is_some_and(|g| GEAR_DRIVE.contains(&g)) {
+                bump(&mut counts, "charge_frame_while_not_parked");
+                out.push(GateSample {
+                    ts,
+                    signal: "DetailedChargeState",
+                    num: None,
+                    txt: Some(txt),
+                    reason: Some("charge_frame_while_not_parked"),
+                    gate: Some("G-EPISODE"),
+                    detail: "ChargeFrameWhileNotParked: ignored, graph untouched".into(),
+                    resend: false,
+                    used: &[],
+                });
+            }
+        }
+        let (rej, mut ok): (Vec<GateSample>, Vec<GateSample>) = out.into_iter().partition(|x| !x.accepted());
+        let truncated = rej.len() > limit_rej || ok.len() > limit_acc;
+        if ok.len() > limit_acc {
+            let rej_v: Vec<i64> = rej.iter().filter(|x| x.pinned_reject()).map(|x| x.ts).collect();
+            let pin = |x: &GateSample| x.signal == "PackVoltage" && rej_v.iter().any(|r| (0..=30).contains(&(x.ts - r)));
+            let (pinned, rest): (Vec<GateSample>, Vec<GateSample>) = ok.into_iter().partition(|x| pin(x));
+            let room = limit_acc.saturating_sub(pinned.len()).max(1);
+            let step = (rest.len() / room).max(1);
+            let mut kept = pinned;
+            kept.extend(rest.into_iter().step_by(step).take(room));
+            ok = kept;
+        }
+        let (keep, others): (Vec<GateSample>, Vec<GateSample>) = rej.into_iter().partition(GateSample::pinned_reject);
+        let tail = limit_rej.saturating_sub(keep.len()).max(1);
+        let skip = others.len().saturating_sub(tail);
+        let mut samples: Vec<GateSample> = keep.into_iter().chain(others.into_iter().skip(skip)).chain(ok).collect();
+        samples.sort_by_key(|x| x.ts);
+        let rejected: usize = counts.iter().sum();
+        let by_reason: Map<String, Value> = REASONS.iter().zip(counts).map(|(k, n)| (k.to_string(), json!(n))).collect();
+        let sj: Vec<Value> = samples.iter().map(GateSample::to_json).collect();
+        let json = json!({
+            "from_ts": t0, "to_ts": now,
+            "scope": "PackVoltage + PackCurrent + charge frames, last 24 h (counts are exact, samples are capped: all recent rejects + an even sample of accepts)",
+            "truncated": truncated, "counts": {"accepted": acc, "rejected": rejected, "by_reason": by_reason}, "samples": sj.clone(),
+        });
+        Ok(Gates { json, samples: sj, accepted: acc, rejected })
+    }
+
+    fn soak(&self, c: &Connection, vin: &str, t_from: i64, t_to: i64) -> DR<Vec<SoakWin>> {
+        let er = self.num(c, vin, "EnergyRemaining", t_from, t_to, 0)?;
+        let volt = self.num(c, vin, "PackVoltage", t_from, t_to, 900)?;
+        let soc = self.num(c, vin, "Soc", t_from, t_to, 900)?;
+        let gear = self.txt(c, vin, "Gear", t_from, t_to, LOOKBACK)?;
+        let chg = self.txt(c, vin, "DetailedChargeState", t_from, t_to, LOOKBACK)?;
+        let heat = self.num(c, vin, "BatteryHeaterOn", t_from, t_to, LOOKBACK)?;
+        let pre = self.num(c, vin, "PreconditioningEnabled", t_from, t_to, LOOKBACK)?;
+        let dfr = self.txt(c, vin, "DefrostMode", t_from, t_to, LOOKBACK)?;
+        let sen = self.txt(c, vin, "SentryMode", t_from, t_to, LOOKBACK)?;
+        let rs = er.rows(t_from, t_to);
+        let mut wins = Vec::new();
+        for w in rs.windows(2) {
+            let ((a, &e0), (b, &e1)) = (w[0], w[1]);
+            if b - a < 3600 {
+                continue;
+            }
+            let (v0, v1) = (volt.f(a, Some(300)), volt.f(b, Some(300)));
+            let nonp = gear.between(a, b).iter().any(|g| g != "ShiftStateP");
+            let any_num = |s: &Ser<f64>| on_num(s.f(a, None)) || s.between(a, b).iter().any(|x| on_num(Some(*x)));
+            let any_txt = |s: &Ser<String>| on_txt(s.s(a, None)) || s.between(a, b).iter().any(|x| on_txt(Some(x)));
+            let bucket = if v0.is_none_or(|v| v < LIVE_FLOOR_V) || v1.is_none_or(|v| v < LIVE_FLOOR_V) {
+                "open_bus"
+            } else if gear.s(a, None) != Some("ShiftStateP") || nonp {
+                "trip"
+            } else if chg.s(a, None).is_some_and(charging) || chg.between(a, b).iter().any(|x| charging(x)) {
+                "charging"
+            } else if any_num(&heat) || on_txt(sen.s(a, None)) {
+                "heater"
+            } else if any_num(&pre) {
+                "latched_preconditioning"
+            } else if any_txt(&dfr) {
+                "defrost"
+            } else if e1 > e0 + 0.05 {
+                "energy_rose"
+            } else {
+                "clean"
+            };
+            wins.push(SoakWin { t0: a, hours: (b - a) as f64 / 3600.0, e0, e1, s0: soc.f(a, None), s1: soc.f(b, None), bucket, sentry: on_txt(sen.s(a, None)) });
+        }
+        Ok(wins)
+    }
+
+    fn morning(&self, c: &Connection, vin: &str, now: i64, live: &Value, gates: &Gates, trips: &[Value]) -> DR<Value> {
+        let loc = local(now);
+        let mut cut = PrimitiveDateTime::new(loc.date(), Time::from_hms(21, 0, 0).unwrap_or(Time::MIDNIGHT));
+        if from_local(cut) > now {
+            cut -= Duration::days(1);
+        }
+        let t_from = from_local(cut);
+        let wins = self.soak(c, vin, t_from, now)?;
+        let base_wins = self.soak(c, vin, now - 30 * DAY, t_from)?;
+        let cl: Vec<&SoakWin> = wins.iter().filter(|w| w.bucket == "clean").collect();
+        let hrs = fsum(cl.iter().map(|w| w.hours));
+        let kwh = fsum(cl.iter().map(|w| w.e0 - w.e1));
+        let bcl: Vec<&SoakWin> = base_wins.iter().filter(|w| w.bucket == "clean").collect();
+        let bh = fsum(bcl.iter().map(|w| w.hours));
+        let base = (bh > 0.0).then(|| fsum(bcl.iter().map(|w| w.e0 - w.e1)) / bh * 1000.0);
+        let nights = bcl.iter().map(|w| local_date(w.t0)).collect::<HashSet<_>>().len();
+        let wph = (hrs > 0.0).then(|| kwh / hrs * 1000.0);
+        let verdict = match (cl.is_empty(), base, wph) {
+            (true, _, _) => "no_clean_window",
+            (false, None, _) => "thin_baseline",
+            _ if nights < 5 => "thin_baseline",
+            (false, Some(b), Some(w)) if w > b * 1.2 => "above_baseline",
+            (false, Some(b), Some(w)) if w < b * 0.8 => "below_baseline",
+            _ => "typical",
+        };
+        let dirty = |f: &dyn Fn(&SoakWin) -> bool| fsum(wins.iter().filter(|w| f(w)).map(|w| (w.e0 - w.e1).max(0.0)));
+        let attr = json!([
+            {"id": "baseline", "label": "Passive baseline (clean windows)", "kwh": rnd(kwh, 3)},
+            {"id": "sentry", "label": "Sentry on", "kwh": rnd(dirty(&|w| w.sentry), 3)},
+            {"id": "hvac", "label": "Heater / preconditioning / defrost", "kwh": rnd(dirty(&|w| matches!(w.bucket, "heater" | "latched_preconditioning" | "defrost") && !w.sentry), 3)},
+            {"id": "wakes", "label": "Wake windows (open-bus endpoint)", "kwh": rnd(dirty(&|w| w.bucket == "open_bus"), 3)},
+            {"id": "unexplained", "label": "Other / unexplained", "kwh": rnd(dirty(&|w| matches!(w.bucket, "trip" | "charging" | "energy_rose") && !w.sentry), 3)},
+        ]);
+        let buckets: Vec<Value> = BUCKETS
+            .iter()
+            .map(|(id, label, note)| {
+                let ws: Vec<&SoakWin> = wins.iter().filter(|w| w.bucket == *id).collect();
+                json!({"id": id, "label": label, "windows": ws.len(), "minutes": rnd(fsum(ws.iter().map(|w| w.hours * 60.0)), 1), "note": note})
+            })
+            .collect();
+        let (first, lastw) = (cl.first(), cl.last());
+        let funnel = json!({
+            "from_ts": t_from, "to_ts": now, "start_soc_pct": rnd_opt(first.and_then(|w| w.s0), 1), "end_soc_pct": rnd_opt(lastw.and_then(|w| w.s1), 1),
+            "start_energy_kwh": first.map(|w| rnd(w.e0, 3)), "end_energy_kwh": lastw.map(|w| rnd(w.e1, 3)), "drain_kwh": (!cl.is_empty()).then(|| rnd(kwh, 3)),
+            "drain_wh_per_h": rnd_opt(wph, 1), "baseline_30d_wh_per_h": rnd_opt(base, 1), "baseline_n_nights": nights, "verdict": verdict, "windows_total": wins.len(),
+            "buckets": buckets, "attribution": attr,
+        });
+        let ylo = from_local(PrimitiveDateTime::new(loc.date() - Duration::days(1), Time::MIDNIGHT));
+        let yhi = from_local(PrimitiveDateTime::new(loc.date(), Time::MIDNIGHT));
+        let yt: Vec<Value> = trips
+            .iter()
+            .filter(|t| t["started_ts"].as_i64().is_some_and(|s| ylo <= s && s < yhi))
+            .map(|t| physics::trip_vs_baseline(t, trips))
+            .collect();
+        let chips = self.anomalies(c, vin, now, gates, live)?;
+        let all_clear = chips["all_clear"].as_bool().unwrap_or(false);
+        let sc_w = match verdict {
+            "typical" => "typical",
+            "above_baseline" => "above baseline",
+            "below_baseline" => "below baseline",
+            "thin_baseline" => "thin baseline",
+            _ => "no clean window",
+        };
+        let soc_v = live["soc_pct"].as_f64().map_or("--".to_string(), |s| format!("{s:.0}"));
+        let wph_v = wph.map_or("--".to_string(), |w| format!("{w:.0}"));
+        let y_v = yt.first().and_then(|t| t["wh_per_km"].as_f64()).filter(|w| *w != 0.0).map_or("--".to_string(), |w| format!("{w:.0}"));
+        let headline = json!([
+            {"label": "Battery", "value": soc_v, "unit": "%"},
+            {"label": "Overnight soak", "value": wph_v, "unit": format!("Wh/h ({sc_w})")},
+            {"label": "Yesterday", "value": y_v, "unit": "Wh/km"},
+            {"label": "Wake cost", "value": "0.00", "unit": "USD (zero-wake)"},
+        ]);
+        let ymd = format!("{:04}-{:02}-{:02}", loc.year(), loc.month() as u8, loc.day());
+        Ok(json!({
+            "generated_ts": now, "wake_cost_usd": 0,
+            "window": {"from_ts": t_from, "to_ts": now, "label": "21:00 -> now, America/Toronto"},
+            "state_now": {"phase": live["phase"], "link": live["link"], "soc_pct": live["soc_pct"], "range_km": live["range_km"], "inside_temp_c": live["inside_temp_c"],
+                          "outside_temp_c": live["outside_temp_c"], "band": live["voltage_band"]["band"], "age_sec": live["staleness_sec"]},
+            "soak_funnel": funnel, "yesterday_trips": yt, "anomalies_24h": chips,
+            "share_card": {
+                "title": "Zero-Wake Morning Brief", "subtitle": format!("{} {} {:02}, {}", loc.weekday(), loc.month(), loc.day(), loc.year()), "date_label": ymd,
+                "width": 1080, "height": 1350, "filename": format!("contactor-morning-brief-{}.png", ymd.replace('-', "")),
+                "alt_text": format!("Morning brief: battery {soc_v}%, overnight soak {sc_w}, {} trip(s) yesterday, {}.", yt.len(), if all_clear { "all clear" } else { "anomalies flagged" }),
+                "privacy": {"redacted": false, "vin_display": vin, "location_label": "Home", "gps_precision_decimals": 5, "fuzz_radius_km": 0.0},
+                "headline": headline,
+            },
+        }))
+    }
+
+    fn anomalies(&self, c: &Connection, vin: &str, now: i64, gates: &Gates, live: &Value) -> DR<Value> {
+        let t0 = now - DAY;
+        let mut chips: Vec<Value> = Vec::new();
+        let mut chip = |id: &str, sev: &str, label: &str, n: i64, detail: String, gate: Option<&str>| {
+            chips.push(json!({"id": id, "severity": sev, "label": label, "count": n, "detail": detail, "gate_id": gate}));
+        };
+        let moving = count(
+            c,
+            "SELECT count(*) FROM samples v WHERE v.vin=? AND v.name='PackVoltage' AND v.num<200 AND v.ts>? AND COALESCE((SELECT s.num FROM samples s WHERE s.vin=v.vin AND s.name='VehicleSpeed' AND s.ts BETWEEN v.ts-30 AND v.ts ORDER BY s.ts DESC LIMIT 1),0)>1",
+            rusqlite::params![vin, t0],
+        )?;
+        if moving > 0 {
+            chip("open_bus_while_moving", "warn", "Open bus while moving", moving, "PackVoltage < 200 V within 30 s of VehicleSpeed > 1".into(), Some("G-BUS"));
+        }
+        let rs = count(c, "SELECT count(*) FROM samples WHERE vin=? AND name='PackVoltage' AND resend=1 AND ts>?", rusqlite::params![vin, t0])?;
+        if rs >= 200 {
+            chip("resend_burst", "warn", "Resend burst", rs, "buffered backfill after a link loss (IsResend rows, last 24 h)".into(), Some("G-RESEND"));
+        }
+        let ev = rows(c, "SELECT ts, body FROM events WHERE vin=? AND kind='connectivity' AND ts>? ORDER BY ts, id", rusqlite::params![vin, t0], |r| {
+            Ok((r.get::<_, i64>(0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
+        })?;
+        let parsed: Option<Vec<(i64, String)>> = ev
+            .into_iter()
+            .map(|(ts, b)| match serde_json::from_str::<Value>(&b) {
+                Ok(Value::Object(m)) => Some((ts, m.get("Status").map_or(String::new(), py_str).to_uppercase())),
+                _ => None,
+            })
+            .collect();
+        let blips = parsed.map_or(0, |ev| ev.windows(2).filter(|w| w[0].1 == "CONNECTED" && w[1].1 == "DISCONNECTED" && w[1].0 - w[0].0 <= 5).count() as i64);
+        if blips > 0 {
+            chip("link_blips_le_5s", "warn", "Link blips (<= 5 s)", blips, "CONNECTED then DISCONNECTED within 5 s".into(), None);
+        }
+        let unsup = count(c, "SELECT count(*) FROM events WHERE vin=? AND kind='errors' AND ts>? AND body LIKE '%unsupported_field%'", rusqlite::params![vin, t0])?;
+        if unsup > 0 {
+            chip("unsupported_field_errors", "info", "Unsupported fields", unsup, "the car rejected a configured field".into(), None);
+        }
+        let n24 = count(c, "SELECT count(*) FROM samples WHERE vin=? AND ts>?", rusqlite::params![vin, t0])?;
+        let budget = 10.0 / 30.0 * 0.5 * 150000.0;
+        chip(
+            "signals_24h",
+            if n24 as f64 > budget { "warn" } else { "info" },
+            "Signals stored (24 h)",
+            n24,
+            format!("vs daily budget {} (guess: 1 USD per 150,000 signals)", budget as i64),
+            None,
+        );
+        if gates.rejected > 0 {
+            chip("gate_rejects", "info", "Gate-rejected ticks", gates.rejected as i64, format!("kept {} / rejected {} (see gate_samples)", gates.accepted, gates.rejected), Some("G-BUS"));
+        }
+        let bad: Vec<String> = live["invariants"].as_array().map_or(Vec::new(), |a| {
+            a.iter().filter(|x| x["status"] == "violated").filter_map(|x| x["id"].as_str().map(str::to_string)).collect()
+        });
+        if !bad.is_empty() {
+            chip("invariant_violated", "warn", "Invariant violated", bad.len() as i64, bad.join(", "), None);
+        }
+        let warn = chips.iter().any(|x| x["severity"] == "warn");
+        if !warn {
+            chips.insert(0, json!({"id": "all_clear", "severity": "ok", "label": "All clear", "count": 0, "detail": "no HV/telemetry anomaly in the last 24 h", "gate_id": null}));
+        }
+        Ok(json!({"all_clear": !warn, "chips": chips}))
+    }
+
+    fn charge_section(&self, c: &Connection, vin: &str, now: i64, eps: &Eps) -> DR<Value> {
+        let mut sessions = Vec::new();
+        let skip = eps.charges.len().saturating_sub(6);
+        for ch in &eps.charges[skip..] {
+            let (t0, t1) = (ch.start, ch.end.unwrap_or(now));
+            let ac = self.num(c, vin, "ACChargingPower", t0, t1, 0)?;
+            let dc = self.num(c, vin, "DCChargingPower", t0, t1, 0)?;
+            let kind = if dc.between(t0, t1).iter().any(|x| *x > 0.0) { "DC" } else { "AC" };
+            let rs: Vec<(i64, f64)> = if kind == "DC" { &dc } else { &ac }.rows(t0, t1).into_iter().map(|(t, v)| (t, *v)).collect();
+            let soc = self.num(c, vin, "Soc", t0, t1, 3600)?;
+            let heat = self.num(c, vin, "BatteryHeaterOn", t0, t1, 3600)?;
+            let mx = self.num(c, vin, "ModuleTempMax", t0, t1, 3600)?;
+            let mn = self.num(c, vin, "ModuleTempMin", t0, t1, 3600)?;
+            let volt = self.num(c, vin, "PackVoltage", t0, t1, 900)?;
+            let outs = self.num(c, vin, "OutsideTemp", t0, t1, 3600)?;
+            struct S {
+                ts: i64,
+                soc: Option<f64>,
+                kw: f64,
+                pack: Option<f64>,
+                pre: bool,
+                reason: Option<&'static str>,
+            }
+            let smp: Vec<S> = rs
+                .iter()
+                .map(|&(t, kw)| {
+                    let pre = on_num(heat.f(t, None));
+                    let v = volt.f(t, Some(900));
+                    let reason = if pre { Some("heater_on") } else if v.is_some_and(|v| v < LIVE_FLOOR_V) { Some("open_contactor_bus") } else { None };
+                    let pack = match (mx.f(t, Some(3600)), mn.f(t, Some(3600))) {
+                        (Some(a), Some(b)) => Some(rnd((a + b) / 2.0, 1)),
+                        _ => None,
+                    };
+                    S { ts: t, soc: rnd_opt(soc.f(t, Some(3600)), 1), kw: rnd(kw, 2), pack, pre, reason }
+                })
+                .collect();
+            let kws: Vec<f64> = smp.iter().map(|s| s.kw).collect();
+            let ok: Vec<f64> = smp.iter().filter(|s| s.reason.is_none()).map(|s| s.kw).collect();
+            let mut dts: Vec<i64> = rs.windows(2).map(|w| w[1].0 - w[0].0).collect();
+            dts.sort();
+            let dt = if dts.is_empty() { 0 } else { dts[dts.len() / 2] } as f64;
+            let pre_s: Vec<&S> = smp.iter().filter(|s| s.pre).collect();
+            let peak = first_max(&kws);
+            let knee = peak.filter(|(_, p)| *p != 0.0).and_then(|(pi, p)| smp[pi..].iter().find(|s| s.kw < 0.8 * p && s.soc.is_some()).and_then(|s| s.soc));
+            let en = self.num(c, vin, if kind == "DC" { "DCChargingEnergyIn" } else { "ACChargingEnergyIn" }, t0, t1, 0)?;
+            let en_rows = en.rows(t0, t1);
+            let lim = self.num(c, vin, "ChargeLimitSoc", t0, t1, DAY)?.f(t1, None);
+            let socs: Vec<f64> = smp.iter().filter_map(|s| s.soc).collect();
+            let preconditioned = !pre_s.is_empty();
+            let preheat_minutes = if preconditioned { rnd(pre_s.len() as f64 * dt / 60.0, 1) } else { 0.0 };
+            let preheat_kwh = if preconditioned { rnd(fsum(pre_s.iter().map(|s| s.kw)) * dt / 3600.0, 3) } else { 0.0 };
+            let smp: Vec<&S> = if smp.len() > 300 { smp.iter().step_by((smp.len() / 300).max(1)).collect() } else { smp.iter().collect() };
+            let energy = if en_rows.len() >= 2 { Some(rnd(en_rows[en_rows.len() - 1].1 - en_rows[0].1, 3)) } else { None };
+            sessions.push(json!({
+                "session_id": ch.id, "started_ts": t0, "ended_ts": t1, "charger_kind": kind, "fast_charger_type": null,
+                "start_soc": socs.first(), "end_soc": socs.last(), "energy_added_kwh": energy, "peak_kw": peak.map(|p| rnd(p.1, 2)),
+                "avg_kw_raw": rnd_opt(mean(&kws), 2), "avg_kw_clean": rnd_opt(mean(&ok), 2), "preconditioned": preconditioned,
+                "preheat_minutes": preheat_minutes, "preheat_kwh": preheat_kwh, "pack_temp_start_c": smp.iter().find_map(|s| s.pack),
+                "outside_temp_c": rnd_opt(outs.f(t0, Some(3600)), 1), "charge_limit_soc": lim, "taper_knee_soc": knee,
+                "reached_100": socs.iter().any(|s| *s >= 99.5), "synthetic": false,
+                "samples": smp.iter().map(|s| json!({"ts": s.ts, "t_min": rnd((s.ts - t0) as f64 / 60.0, 2), "soc_pct": s.soc, "power_kw": s.kw, "pack_temp_c": s.pack,
+                                                     "preheat": s.pre, "gate_accepted": s.reason.is_none(), "reason": s.reason})).collect::<Vec<_>>(),
+            }));
+        }
+        let full = self.num(c, vin, "Soc", now - 120 * DAY, now, 0)?;
+        let t100: Vec<i64> = full.t.iter().zip(&full.v).filter(|(_, v)| **v >= 99.5).map(|(t, _)| *t).collect();
+        let last100 = t100.last().copied().filter(|t| *t != 0);
+        let days = last100.map(|l| rnd((now - l) as f64 / 86400.0, 2));
+        let nom = self.num(c, vin, "NominalFullPackEnergyKwh", now - 60 * DAY, now, 0)?;
+        let mut trend: Vec<(i64, f64, Option<f64>)> = Vec::new();
+        let mut seen: HashSet<i64> = HashSet::new();
+        for (&t, &v) in nom.t.iter().zip(&nom.v) {
+            let day = t.div_euclid(DAY);
+            if seen.contains(&day) {
+                trend.retain(|x| x.0.div_euclid(DAY) != day);
+            }
+            seen.insert(day);
+            let prior = t100.iter().rev().find(|x| **x <= t);
+            trend.push((t, rnd(v, 3), prior.map(|p| rnd((t - p) as f64 / 86400.0, 2))));
+        }
+        let skip = trend.len().saturating_sub(60);
+        let status = match days {
+            None => "unknown",
+            Some(d) if d <= 7.0 => "ok",
+            Some(d) if d <= 14.0 => "due",
+            Some(_) => "overdue",
+        };
+        Ok(json!({"sessions": sessions, "lfp_calibration": {
+            "last_100pct_ts": last100, "days_since_100pct": days, "recommended_every_days": 7, "status": status,
+            "nominal_full_pack_trend": trend[skip..].iter().map(|(t, k, d)| json!({"ts": t, "kwh": k, "days_since_100pct": d})).collect::<Vec<_>>(),
+        }}))
+    }
+
+    fn lfp_section(&self, c: &Connection, vin: &str, now: i64, raws: &[Raw], volt: &Ser<f64>) -> DR<Value> {
+        let t0 = now - 7 * DAY;
+        let mx = self.num(c, vin, "BrickVoltageMax", t0, now, 0)?;
+        let mn = self.num(c, vin, "BrickVoltageMin", t0, now, 0)?;
+        let soc = self.num(c, vin, "Soc", t0, now, 3600)?;
+        let cur = self.num(c, vin, "PackCurrent", t0, now, 60)?;
+        let pa = self.num(c, vin, "ModuleTempMax", t0, now, 3600)?;
+        let pb = self.num(c, vin, "ModuleTempMin", t0, now, 3600)?;
+        let outs = self.num(c, vin, "OutsideTemp", t0, now, 3600)?;
+        let mnd: HashMap<i64, f64> = mn.t.iter().copied().zip(mn.v.iter().copied()).collect();
+        let mut bs: Vec<Value> = Vec::new();
+        for (&t, &hi) in mx.t.iter().zip(&mx.v) {
+            let (Some(&lo), Some(s), Some(v)) = (mnd.get(&t), soc.f(t, Some(3600)), volt.f(t, Some(300))) else { continue };
+            let pack = match (pa.f(t, Some(3600)), pb.f(t, Some(3600))) {
+                (Some(a), Some(b)) => Some(rnd((a + b) / 2.0, 1)),
+                _ => None,
+            };
+            let i = cur.f(t, Some(60));
+            bs.push(json!({"ts": t, "soc_pct": rnd(s, 1), "pack_temp_c": pack, "outside_temp_c": rnd_opt(outs.f(t, Some(3600)), 1),
+                           "spread_mv": rnd((hi - lo) * 1000.0, 2), "load": if i.is_none_or(|i| i.abs() < 2.0) { "rest" } else { "load" }, "bus_v": rnd(v, 1), "gate_ok": v >= HV_FLOOR_V}));
+        }
+        if bs.len() > 400 {
+            bs = stride(&bs, bs.len() / 400);
+        }
+        let pairs = rows(
+            c,
+            "SELECT v.ts, v.num, i.num FROM samples v JOIN samples i ON i.vin=v.vin AND i.ts=v.ts AND i.name='PackCurrent' WHERE v.vin=? AND v.name='PackVoltage' AND v.ts>? ORDER BY v.ts LIMIT 40000",
+            rusqlite::params![vin, t0],
+            |r| Ok((r.get::<_, i64>(0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
+        )?;
+        let mut flat: Vec<(f64, f64, Option<f64>)> = Vec::new();
+        let mut prev: Option<(i64, f64, f64)> = None;
+        for (ts, v, i) in pairs {
+            let (Some(v), Some(i)) = (v, i) else {
+                prev = None;
+                continue;
+            };
+            if let Some((pt, pv, pi)) = prev {
+                if ts - pt <= 10 {
+                    flat.push((pv, pi, outs.f(pt, Some(3600))));
+                    flat.push((v, i, outs.f(ts, Some(3600))));
+                }
+            }
+            prev = Some((ts, v, i));
+        }
+        let nom = self.num(c, vin, "NominalFullPackEnergyKwh", t0, now, 30 * DAY)?.f(now, None);
+        let wins = physics::regen_windows(raws);
+        Ok(json!({
+            "baseline": {"ts": DEC11_TS, "date_label": "Dec 12 2025", "spread_mv": 2.0, "source": "brief_dec11"}, "brick_spread": bs,
+            "cold_regen": {"windows": wins.iter().map(physics::RegenWindow::to_json).collect::<Vec<_>>(), "by_pack_temp_band": physics::regen_bands(&wins)},
+            "nominal_full_pack_kwh": rnd_opt(nom, 3), "pack_resistance": physics::resistance_bands(&flat),
+        }))
+    }
+
+    fn park_props(&self, c: &Connection, vin: &str, p: &Ep, now: i64, charges: &[Ep]) -> DR<Value> {
+        let (t0, t1) = (p.start, p.end.unwrap_or(now));
+        let er = self.num(c, vin, "EnergyRemaining", t0, t1, 3600)?;
+        let soc = self.num(c, vin, "Soc", t0, t1, 3600)?;
+        let vol = self.num(c, vin, "PackVoltage", t0, t1, 3600)?;
+        let outs = self.num(c, vin, "OutsideTemp", t0, t1, 3600)?;
+        let heat = self.num(c, vin, "BatteryHeaterOn", t0, t1, 3600)?;
+        let hv = self.txt(c, vin, "HvacPower", t0, t1, 3600)?;
+        let sen = self.txt(c, vin, "SentryMode", t0, t1, 3600)?;
+        let inc = charges.iter().any(|ch| ch.start < t1 && ch.end.unwrap_or(now) > t0);
+        let (e0, e1) = (er.f(t0, Some(3600)), er.f(t1, Some(3600)));
+        let (v0, v1) = (vol.f(t0, Some(3600)), vol.f(t1, Some(3600)));
+        let drain = match (e0, e1, inc) {
+            (Some(a), Some(b), false) => Some(a - b),
+            _ => None,
+        };
+        let hrs = (t1 - t0) as f64 / 3600.0;
+        let (s0, s1) = (soc.f(t0, Some(3600)), soc.f(t1, Some(3600)));
+        let seen_num = |s: &Ser<f64>| s.between(t0, t1).iter().any(|x| on_num(Some(*x))) || on_num(s.f(t0, None));
+        let seen_txt = |s: &Ser<String>| s.between(t0, t1).iter().any(|x| on_txt(Some(x))) || on_txt(s.s(t0, None));
+        Ok(json!({
+            "park_id": p.id, "status": if p.end.is_none() { "open" } else { "closed" }, "duration_min": rnd(hrs * 60.0, 1), "start_soc": rnd_opt(s0, 1), "end_soc": rnd_opt(s1, 1),
+            "included_charging": inc, "energy_drain_kwh": rnd_opt(drain, 3), "phantom_drain_kwh_per_day": drain.filter(|_| hrs >= 1.0).map(|d| rnd(d / hrs * 24.0, 3)),
+            "soc_drop_pct": match (s0, s1) { (Some(a), Some(b)) => Some(rnd(a - b, 1)), _ => None },
+            "avg_outside_temp_c": rnd_opt(mean(outs.between(t0, t1)), 1), "pack_voltage_start_v": rnd_opt(v0, 2), "pack_voltage_end_v": rnd_opt(v1, 2),
+            "contactor_closed_start": v0.map(|v| v >= LIVE_FLOOR_V), "contactor_closed_end": v1.map(|v| v >= LIVE_FLOOR_V),
+            "heater_seen": seen_num(&heat), "hvac_seen": seen_txt(&hv), "sentry_seen": seen_txt(&sen),
+        }))
+    }
+
+    fn metagraph(&self, c: &Connection, vin: &str, now: i64, eps: &Eps, trips: &HashMap<String, &Value>, charges: &HashMap<String, &Value>) -> DR<Value> {
+        let mut nodes: Vec<Value> = Vec::new();
+        let mut ids: HashSet<String> = HashSet::new();
+        let mut edges: Vec<Value> = Vec::new();
+        let add = |nodes: &mut Vec<Value>, ids: &mut HashSet<String>, id: Value, typ: &str, label: String, props: Value, s: Option<i64>, e: Option<i64>| {
+            if let Some(sid) = id.as_str() {
+                ids.insert(sid.to_string());
+            }
+            let neo = match typ {
+                "Firmware" => "FirmwareVersion",
+                "Location" => "Place",
+                "WeatherObs" => "WeatherObservation",
+                other => other,
+            };
+            nodes.push(json!({"id": id, "type": typ, "neo4j_label": neo, "label": label, "started_ts": s, "ended_ts": e, "props": props}));
+        };
+        let edge = |edges: &mut Vec<Value>, a: &Value, b: &Value, t: &str| edges.push(json!({"from": a, "to": b, "type": t}));
+        let vid = json!(format!("vehicle-{vin}"));
+        add(&mut nodes, &mut ids, vid.clone(), "Vehicle", "Model Y".into(), json!({"vin": vin, "model": "Model Y", "factory": "unknown", "hw_version": "HW4"}), None, None);
+        let fw = rows(c, "SELECT txt, min(ts) FROM samples WHERE vin=? AND name='Version' AND txt IS NOT NULL GROUP BY txt ORDER BY min(ts)", [vin], |r| {
+            Ok((txt_of(r.get_ref(0)?).unwrap_or_default(), r.get::<_, i64>(1)?))
+        })?;
+        for (v, ts) in &fw {
+            add(&mut nodes, &mut ids, json!(format!("fw-{v}")), "Firmware", v.clone(), json!({"version": v, "first_seen_ts": ts}), Some(*ts), None);
+        }
+        if let Some((v, _)) = fw.last() {
+            edge(&mut edges, &vid, &json!(format!("fw-{v}")), "ON_FIRMWARE");
+        }
+        let loc = self.loc_ser(c, vin, now - 15 * DAY, now, 0)?;
+        let obs = self.weather_obs(c, now - 15 * DAY, now);
+        let skip = obs.len().saturating_sub(40);
+        for (w_ts, w) in &obs[skip..] {
+            let oid = w.get("obs_id").cloned().unwrap_or_else(|| json!(format!("wx-{w_ts}")));
+            let g = |k: &str| w.get(k).cloned().unwrap_or(Value::Null);
+            let label = format!("{} C", py_str(&g("temp_c")));
+            let source = w.get("source").map_or("open-meteo".to_string(), py_str);
+            let props = json!({"obs_id": oid, "ts": w_ts, "temp_c": g("temp_c"), "apparent_temp_c": g("apparent_temp_c"), "relative_humidity_pct": g("relative_humidity_pct"),
+                               "wind_speed_kmh": g("wind_speed_kmh"), "wind_direction_deg": g("wind_direction_deg"), "air_density_kg_m3": g("air_density_kg_m3"),
+                               "surface_pressure_hpa": g("surface_pressure_hpa"), "freezing_risk": g("freezing_risk"), "source": source});
+            add(&mut nodes, &mut ids, oid.clone(), "WeatherObs", label, props, Some(*w_ts), None);
+        }
+        let mut allep: Vec<&Ep> = eps.all().filter(|e| e.start >= now - 14 * DAY).collect();
+        allep.sort_by_key(|e| e.start);
+        let allep: Vec<&Ep> = allep[allep.len().saturating_sub(150)..].to_vec();
+        let mut loc_nodes: HashSet<String> = HashSet::new();
+        let mut prev: Option<Value> = None;
+        for e in &allep {
+            let (typ, rel) = match e.kind {
+                "Trip" => ("Trip", "TOOK_TRIP"),
+                "ParkSession" => ("ParkSession", "PARKED"),
+                _ => ("ChargeSession", "CHARGED"),
+            };
+            let status = if e.end.is_none() { "open" } else { "closed" };
+            let props = match typ {
+                "Trip" => {
+                    let empty = json!({});
+                    let t = trips.get(&e.id).copied().unwrap_or(&empty);
+                    let g = |k: &str| t.get(k).cloned().unwrap_or(Value::Null);
+                    let max_speed = t.get("series").and_then(|s| s.get("speed_kmh")).and_then(Value::as_array).filter(|a| !a.is_empty()).map(|a| {
+                        a.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max)
+                    });
+                    json!({"trip_id": e.id, "status": status, "distance_km": g("distance_km"), "duration_min": g("duration_min"), "start_soc": g("start_soc"), "end_soc": g("end_soc"),
+                           "energy_used_kwh": g("energy_used_kwh"), "wh_per_km": g("wh_per_km"), "avg_speed_kmh": g("avg_speed_kmh"), "max_speed_kmh": max_speed,
+                           "avg_temp_c": g("avg_temp_c"), "avg_headwind_kmh": g("avg_headwind_kmh"), "avg_crosswind_kmh": null, "planned_arrival_energy_pct": g("planned_arrival_energy_pct"),
+                           "last_arrival_energy_pct": g("last_arrival_energy_pct"), "planned_distance_km": g("planned_distance_km"), "planned_duration_min": g("planned_duration_min"),
+                           "destination_name": g("destination_name"), "route_line": null, "weather_obs_count": t.get("weather_obs_count").cloned().unwrap_or(json!(0)),
+                           "fsd_share": null, "micro": null, "partial_end": null})
+                }
+                "ParkSession" => self.park_props(c, vin, e, now, &eps.charges)?,
+                _ => {
+                    let empty = json!({});
+                    let s = charges.get(&e.id).copied().unwrap_or(&empty);
+                    let g = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
+                    json!({"session_id": e.id, "status": status, "end_state": null, "charger_kind": g("charger_kind"), "fast_charger_type": null,
+                           "duration_min": rnd((e.end.unwrap_or(now) - e.start) as f64 / 60.0, 1), "start_soc": g("start_soc"), "end_soc": g("end_soc"),
+                           "energy_added_kwh": g("energy_added_kwh"), "peak_kw": g("peak_kw"), "avg_kw": g("avg_kw_clean"), "preconditioned": g("preconditioned"),
+                           "charge_limit_soc": g("charge_limit_soc")})
+                }
+            };
+            let iso = iso_local(e.start);
+            let label = format!("{} {}", e.id.split('-').next().unwrap_or(""), &iso[5..16]);
+            let eid = json!(e.id);
+            add(&mut nodes, &mut ids, eid.clone(), typ, label, props, Some(e.start), e.end);
+            edge(&mut edges, &vid, &eid, rel);
+            if let Some(&(la, lo)) = loc.at(e.start, Some(6 * 3600)) {
+                let pid = format!("loc-{la:.3}_{lo:.3}");
+                if loc_nodes.insert(pid.clone()) {
+                    add(&mut nodes, &mut ids, json!(pid), "Location", "Car location".into(), json!({"place_id": pid, "name": "Car location", "kind": "waypoint", "lat": la, "lon": lo, "radius_m": 500.0}), None, None);
+                }
+                edge(&mut edges, &eid, &json!(pid), if typ == "Trip" { "STARTED_AT" } else { "AT_PLACE" });
+            }
+            if let Some((wts, w)) = first_min_by(&obs, |o| (o.0 - e.start).abs() as f64) {
+                let oid = w.get("obs_id").and_then(Value::as_str);
+                if (wts - e.start).abs() <= 7200 && oid.is_some_and(|o| ids.contains(o)) {
+                    edge(&mut edges, &eid, &json!(oid), "EXPERIENCED_WEATHER");
+                }
+            }
+            if let Some(p) = &prev {
+                edge(&mut edges, &eid, p, "PRECEDED_BY");
+            }
+            prev = Some(eid);
+        }
+        for ch in allep.iter().filter(|e| e.kind == "ChargeSession") {
+            if let Some(pk) = allep.iter().find(|p| p.kind == "ParkSession" && p.start <= ch.start && p.end.is_none_or(|end| ch.start <= end)) {
+                edge(&mut edges, &json!(ch.id), &json!(pk.id), "DURING");
+            }
+        }
+        let types = ["Vehicle", "Firmware", "Location", "WeatherObs", "BatterySnapshot", "ParkSession", "Trip", "ChargeSession"];
+        let by_type: Map<String, Value> = types.iter().map(|t| (t.to_string(), json!(nodes.iter().filter(|n| n["type"] == *t).count()))).collect();
+        let counts = json!({"nodes": nodes.len(), "edges": edges.len(), "by_type": by_type});
+        Ok(json!({
+            "scope": "derived from SQLite (episodes re-derived from Gear/ChargeState frames, weather_cache, Version); Neo4j is never queried, so BatterySnapshot nodes are absent in live mode",
+            "label_map_note": "API type -> Neo4j label: Firmware=FirmwareVersion, Location=Place, WeatherObs=WeatherObservation; others identical",
+            "nodes": nodes, "edges": edges, "counts": counts,
+        }))
+    }
+
+    pub fn snapshot(&self) -> DR<Value> {
+        let now = self.clock.now() as i64;
+        let c = self.conn()?;
+        let vin = self.pick_vin(&c)?;
+        let eps = self.episodes(&c, &vin, now)?;
+        let (tl, trans, d) = self.timeline(&c, &vin, now, &eps)?;
+        let live = self.live_section(&c, &vin, now, &eps, &d, &trans)?;
+        let gates = self.gate_section(&c, &vin, now, &d, None)?;
+        let mut trips: Vec<Value> = Vec::new();
+        let mut raws: Vec<Raw> = Vec::new();
+        let skip = eps.trips.len().saturating_sub(25);
+        for tr in &eps.trips[skip..] {
+            if let Some((t, rw)) = self.physics_trip(&c, &vin, tr, now)? {
+                trips.push(t);
+                raws.push(rw);
+            }
+        }
+        let cells = physics::repeat_cells(&raws);
+        let charge = self.charge_section(&c, &vin, now, &eps)?;
+        let lfp = self.lfp_section(&c, &vin, now, &raws, &d.volt)?;
+        let trips_by: HashMap<String, &Value> = trips.iter().map(|t| (t["trip_id"].as_str().unwrap_or("").to_string(), t)).collect();
+        let empty = Vec::new();
+        let sess = charge["sessions"].as_array().unwrap_or(&empty);
+        let charge_by: HashMap<String, &Value> = sess.iter().map(|s| (s["session_id"].as_str().unwrap_or("").to_string(), s)).collect();
+        let mg = self.metagraph(&c, &vin, now, &eps, &trips_by, &charge_by)?;
+        let mb = self.morning(&c, &vin, now, &live, &gates, &trips)?;
+        let fwv: Option<String> = c
+            .query_row("SELECT txt FROM samples WHERE vin=? AND name='Version' AND txt IS NOT NULL ORDER BY ts DESC LIMIT 1", [&vin], |r| Ok(txt_of(r.get_ref(0)?)))
+            .optional()?
+            .flatten();
+        let home = self.home.or_else(|| most_visited(&mg));
+        let phys = json!({
+            "model": {"mass_kg": physics::MASS, "g": physics::GRAV, "rho_ref_kg_m3": physics::RHO_REF, "drivetrain_eff": physics::ETA, "base_aux_kw": physics::BASE_AUX_W / 1000.0,
+                      "fit_method": "least squares on steady gated ticks: P_pack/v = Crr*m*g/eta + 0.5*rho*CdA/eta * v_air^2 (clean = HvacPower Off and BatteryHeaterOn off)",
+                      "current_sign": "positive_discharge_assumed",
+                      "notes": "PackCurrent sign is unverified until the first real drive (auto-oriented from EnergyRemaining when possible). HvacPower is an enum: aux watts are estimates (guess), not measurements."},
+            "trips": trips, "repeat_cells": cells, "winter_stack": (-20..25).step_by(5).map(|t| physics::model_stack_wh_km(t as f64)).collect::<Vec<_>>(),
+        });
+        let basename = self.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok(json!({
+            "api_version": super::API_VERSION, "contract": super::CONTRACT, "generated_ts": now, "generated_at": iso_local(now), "tz": "America/Toronto",
+            "source": {"mode": "live", "engine": super::ENGINE, "privacy": false, "synthetic": false, "db_basename": basename, "replay_anchor_ts": null,
+                       "vehicle": {"vin": vin, "label": "Model Y", "model": "Model Y", "firmware": fwv, "home_label": "Home",
+                                   "home": home.map(|h| json!({"lat": h.0, "lon": h.1}))},
+                       "provenance": {"live": "sqlite", "statechart": "static", "morning_brief": "sqlite_derived", "timeline_24h": "sqlite_derived", "gate_samples": "sqlite",
+                                      "physics_trips": "sqlite_derived", "charge_sessions": "sqlite_derived", "lfp_health": "sqlite_derived", "metagraph": "sqlite_derived"}},
+            "live": live, "statechart": statechart::statechart(), "morning_brief": mb, "timeline_24h": tl, "gate_samples": gates.json, "physics_trips": phys,
+            "charge_sessions": charge, "lfp_health": lfp, "metagraph": mg,
+        }))
+    }
+
+    pub fn live_tick(&self, since: Option<i64>) -> DR<(Value, Vec<Value>, Vec<Value>)> {
+        let now = self.clock.now() as i64;
+        let c = self.conn()?;
+        let vin = self.pick_vin(&c)?;
+        let eps = self.episodes(&c, &vin, now)?;
+        let (_, trans, d) = self.timeline(&c, &vin, now, &eps)?;
+        let live = self.live_section(&c, &vin, now, &eps, &d, &trans)?;
+        let gs = match since {
+            Some(s) => self.gate_section(&c, &vin, now, &d, Some(s))?.samples,
+            None => Vec::new(),
+        };
+        let tr = trans.into_iter().filter(|t| since.is_none_or(|s| t["ts"].as_i64().unwrap_or(0) > s)).collect();
+        Ok((live, gs, tr))
+    }
+}
+
+fn most_visited(mg: &Value) -> Option<(f64, f64)> {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for e in mg["edges"].as_array()? {
+        let Some(to) = e["to"].as_str().filter(|t| t.starts_with("loc-")) else { continue };
+        match counts.iter_mut().find(|(k, _)| *k == to) {
+            Some(slot) => slot.1 += 1,
+            None => counts.push((to, 1)),
+        }
+    }
+    let mut best: Option<(&str, usize)> = None;
+    for (k, n) in counts {
+        if best.is_none_or(|(_, b)| n > b) {
+            best = Some((k, n));
+        }
+    }
+    let top = best?.0;
+    let node = mg["nodes"].as_array()?.iter().find(|n| n["id"] == top)?;
+    Some((node["props"]["lat"].as_f64()?, node["props"]["lon"].as_f64()?))
+}

@@ -1,0 +1,227 @@
+{
+  "vins": [
+    "YOUR_VIN_HERE"
+  ],
+  "config": {
+    "hostname": "telemetry.example.com",
+    "port": 8443,
+    "ca": "-----BEGIN CERTIFICATE-----\nPASTE_YOUR_FLEET_TELEMETRY_SERVER_CA_CERTIFICATE_PEM_HERE\n-----END CERTIFICATE-----",
+    "fields": {
+      "Location": {
+        "interval_seconds": 10,
+        "minimum_delta": 25
+      },
+      "GpsHeading": {
+        "interval_seconds": 5,
+        "minimum_delta": 2
+      },
+      "VehicleSpeed": {
+        "interval_seconds": 10,
+        "minimum_delta": 2
+      },
+      "GradeEstimatePercent": {
+        "interval_seconds": 10,
+        "minimum_delta": 0.5
+      },
+      "Gear": {
+        "interval_seconds": 1
+      },
+      "Odometer": {
+        "interval_seconds": 30,
+        "minimum_delta": 0.05
+      },
+      "RollingResistanceCoefficient": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.0005
+      },
+      "RouteLine": {
+        "interval_seconds": 60
+      },
+      "DestinationName": {
+        "interval_seconds": 60
+      },
+      "DestinationLocation": {
+        "interval_seconds": 60,
+        "minimum_delta": 100
+      },
+      "MilesToArrival": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "MinutesToArrival": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "ExpectedEnergyPercentAtTripArrival": {
+        "interval_seconds": 120,
+        "minimum_delta": 1
+      },
+      "PackVoltage": {
+        "interval_seconds": 10,
+        "minimum_delta": 1
+      },
+      "PackCurrent": {
+        "interval_seconds": 5,
+        "minimum_delta": 1
+      },
+      "Soc": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.5
+      },
+      "BatteryLevel": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "EnergyRemaining": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.2
+      },
+      "NominalFullPackEnergyKwh": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.05
+      },
+      "BrickVoltageMax": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.005
+      },
+      "BrickVoltageMin": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.005
+      },
+      "NumBrickVoltageMax": {
+        "interval_seconds": 300
+      },
+      "NumBrickVoltageMin": {
+        "interval_seconds": 300
+      },
+      "BrickSocMinPercent": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.5
+      },
+      "RatedRange": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "LifetimeEnergyUsed": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.5
+      },
+      "LifetimeEnergyChargedKwh": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.5
+      },
+      "LifetimeDcChargeEnergyKwh": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.5
+      },
+      "ChargeState": {
+        "interval_seconds": 5
+      },
+      "DetailedChargeState": {
+        "interval_seconds": 5
+      },
+      "DCChargingPower": {
+        "interval_seconds": 30,
+        "minimum_delta": 1
+      },
+      "ACChargingPower": {
+        "interval_seconds": 30,
+        "minimum_delta": 0.3
+      },
+      "DCChargingEnergyIn": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.2
+      },
+      "ACChargingEnergyIn": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.2
+      },
+      "ChargeAmps": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "ChargerVoltage": {
+        "interval_seconds": 60,
+        "minimum_delta": 2
+      },
+      "FastChargerPresent": {
+        "interval_seconds": 30
+      },
+      "FastChargerType": {
+        "interval_seconds": 60
+      },
+      "ChargeLimitSoc": {
+        "interval_seconds": 300
+      },
+      "BatteryHeaterOn": {
+        "interval_seconds": 60
+      },
+      "PreconditioningEnabled": {
+        "interval_seconds": 60
+      },
+      "DefrostMode": {
+        "interval_seconds": 60
+      },
+      "InsideTemp": {
+        "interval_seconds": 120,
+        "minimum_delta": 0.5
+      },
+      "OutsideTemp": {
+        "interval_seconds": 120,
+        "minimum_delta": 0.5
+      },
+      "SelfDrivingMilesSinceReset": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "MilesSinceReset": {
+        "interval_seconds": 60,
+        "minimum_delta": 1
+      },
+      "Version": {
+        "interval_seconds": 3600
+      },
+      "HvacPower": {
+        "interval_seconds": 30
+      },
+      "ModuleTempMin": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.5
+      },
+      "ModuleTempMax": {
+        "interval_seconds": 60,
+        "minimum_delta": 0.5
+      },
+      "BMSState": {
+        "interval_seconds": 5
+      },
+      "BrakePedal": {
+        "interval_seconds": 2
+      },
+      "PedalPosition": {
+        "interval_seconds": 5,
+        "minimum_delta": 5
+      },
+      "SentryMode": {
+        "interval_seconds": 60
+      },
+      "TpmsPressureFl": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.05
+      },
+      "TpmsPressureFr": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.05
+      },
+      "TpmsPressureRl": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.05
+      },
+      "TpmsPressureRr": {
+        "interval_seconds": 300,
+        "minimum_delta": 0.05
+      }
+    },
+    "delivery_policy": "latest"
+  }
+}

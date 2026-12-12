@@ -1,0 +1,415 @@
+{
+ "schema_version": 1,
+ "generated": "2026-12-12",
+ "purpose": "Aero (CdA) and rolling-resistance (Crr) modifiers relative to each model's smallest standard wheel/tire. Apply as multipliers: CdA' = CdA*(1+cda_pct/100); Crr' = Crr*(1+crr_pct/100).",
+ "honesty": "Tesla does not publish CdA or Crr per wheel. 'official'/'measured' fields are EPA/Tesla range numbers or a controlled test; every cda_pct and crr_pct split is 'inferred' engineering attribution from those numbers. Treat ranges, not point values, as truth.",
+ "label_legend": {
+  "official": "published by Tesla/EPA",
+  "measured": "controlled third-party test or owner measurement with stated conditions",
+  "community": "forum / owner reports",
+  "inferred": "derived or estimated here; no direct source"
+ },
+ "sources": {
+  "cd": {
+   "url": "https://www.caranddriver.com/news/a30169467/tesla-model-3s-aero-wheel-covers-efficiency-test/",
+   "label": "measured",
+   "note": "Model 3 LR AWD, 44F, 50/70 mph: aero covers on = 3.1-3.4% less consumption"
+  },
+  "electrek": {
+   "url": "https://electrek.co/2017/08/22/tesla-model-3-aero-wheels-can-increase-efficiency-vp-engineering/",
+   "label": "official",
+   "note": "Tesla: aero 19in wheels add up to 5% highway range"
+  },
+  "tn": {
+   "url": "https://teslanorth.com/2021/11/01/tesla-model-y-range-estimates-revised-depending-on-wheel-choice/",
+   "label": "official",
+   "note": "2021 Model Y LR: 19in Gemini 330 mi, 20in Induction 318 mi, 21in Uberturbine (Perf) 303 mi"
+  },
+  "ie": {
+   "url": "https://insideevs.com/news/514789/tesla-models-plaid-epa-range/",
+   "label": "official",
+   "note": "Model S Plaid: 19in Tempest 390 mi vs 21in Arachnid 348 mi (Tesla estimate); EPA 21in = 348"
+  },
+  "evp": {
+   "url": "https://evproved.com/knowledge/retrofits/wheels",
+   "label": "official",
+   "note": "EPA splits compiled: 2020 M3P 322 (18) / 304 (19) / 299 (20); 2026 Model Y Standard RWD 321 (18) / 303 (19); 2024 Plaid 359 (19) / 320 (21)"
+  },
+  "cwc": {
+   "url": "https://www.carswithcords.net/2023/12/tesla-model-y-snow-tire-range.html",
+   "label": "measured",
+   "note": "2023 Model Y AWD 19in: 4.2 -> 3.4 mi/kWh (-19%) in cold with Vision winter tires (tire + temperature combined)"
+  },
+  "nokian": {
+   "url": "https://www.evchargerreviews.net/efficiency-testing-the-nokian-hakkapeliitta-r5-ev/",
+   "label": "measured",
+   "note": "One owner: EV-optimised winter tire used 5-6% less energy at 120 km/h in deep cold than a non-optimised winter tire"
+  },
+  "ct": {
+   "url": "https://www.cybertruckownersclub.com/forum/threads/what-range-do-you-get-with-upgraded-tires.20522/",
+   "label": "community",
+   "note": "All-season -> all-terrain: AWD -22 mi, Cyberbeast -17 mi"
+  },
+  "juniper": {
+   "url": "https://tsportline.com/blogs/tesla-aftermarket-support/the-tesla-model-y-juniper-wheel-guide",
+   "label": "third_party",
+   "note": "Juniper tire specs: 19in Pirelli Scorpion MS 255/45R19, 20in Michelin PS EV 255/40R20"
+  }
+ },
+ "baselines": {
+  "model3": "18in Aero (covers on)",
+  "modely": "18in Aero / 19in Crossflow with covers on (smallest standard)",
+  "models": "19in Tempest",
+  "modelx": "20in wheel (standard)",
+  "cybertruck": "20in all-season (stock Cyberstar)"
+ },
+ "wheels": [
+  {
+   "id": "18-aero-covers-on",
+   "size_in": 18,
+   "name": "18in Aero, covers on",
+   "models": [
+    "model3",
+    "modely"
+   ],
+   "cda_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": 0,
+    "label": "official",
+    "source": "evp"
+   },
+   "note": "Reference."
+  },
+  {
+   "id": "18-aero-covers-off",
+   "size_in": 18,
+   "name": "18in Aero, covers removed",
+   "models": [
+    "model3",
+    "modely"
+   ],
+   "cda_pct": {
+    "value": 6,
+    "low": 4,
+    "high": 8,
+    "label": "inferred",
+    "basis": "cd: ~3.3% consumption gain over 50-70 mph; aero ~55% of road load there"
+   },
+   "crr_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": -3.3,
+    "low": -3.5,
+    "high": -3,
+    "label": "measured",
+    "source": "cd"
+   }
+  },
+  {
+   "id": "19-gemini-crossflow-aero",
+   "size_in": 19,
+   "name": "19in Gemini / Crossflow (aero cover on Crossflow where fitted)",
+   "models": [
+    "modely",
+    "model3"
+   ],
+   "cda_pct": {
+    "value": 2,
+    "low": 0,
+    "high": 4,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 3,
+    "low": 1,
+    "high": 6,
+    "label": "inferred",
+    "basis": "wider/larger tire; ~half the EPA delta attributed to Crr"
+   },
+   "range_vs_baseline_pct": {
+    "value": -5.6,
+    "low": -6.5,
+    "high": -4,
+    "label": "official",
+    "source": "evp",
+    "note": "2026 Model Y Standard RWD 321->303 mi; 2020 M3P 322->304"
+   }
+  },
+  {
+   "id": "19-sport-nova",
+   "size_in": 19,
+   "name": "19in Sport / Nova (Model 3)",
+   "models": [
+    "model3"
+   ],
+   "cda_pct": {
+    "value": 3,
+    "low": 1,
+    "high": 5,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 4,
+    "low": 2,
+    "high": 7,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": -5.6,
+    "low": -6.5,
+    "high": -4.5,
+    "label": "official",
+    "source": "evp"
+   }
+  },
+  {
+   "id": "19-tempest-models",
+   "size_in": 19,
+   "name": "19in Tempest (Model S baseline)",
+   "models": [
+    "models"
+   ],
+   "cda_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": 0,
+    "label": "official",
+    "source": "ie"
+   }
+  },
+  {
+   "id": "20-induction-helix",
+   "size_in": 20,
+   "name": "20in Induction / Helix",
+   "models": [
+    "modely"
+   ],
+   "cda_pct": {
+    "value": 3,
+    "low": 1,
+    "high": 5,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 6,
+    "low": 3,
+    "high": 9,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": -3.6,
+    "low": -5,
+    "low_note": "vs 19in",
+    "high": -2.5,
+    "label": "official",
+    "source": "tn",
+    "note": "2021 Model Y LR: 330 -> 318 mi vs 19in. Vs the 18in baseline expect about -8%."
+   }
+  },
+  {
+   "id": "20-ct-all-season",
+   "size_in": 20,
+   "name": "Cybertruck 20in Cyberstar, all-season",
+   "models": [
+    "cybertruck"
+   ],
+   "cda_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": 0,
+    "label": "official"
+   }
+  },
+  {
+   "id": "20-ct-all-terrain",
+   "size_in": 20,
+   "name": "Cybertruck 20in all-terrain (AT)",
+   "models": [
+    "cybertruck"
+   ],
+   "cda_pct": {
+    "value": 1,
+    "low": 0,
+    "high": 3,
+    "label": "inferred",
+    "basis": "taller/blockier tread; negligible aero change"
+   },
+   "crr_pct": {
+    "value": 18,
+    "low": 12,
+    "high": 25,
+    "label": "inferred",
+    "basis": "22 mi lost (AWD) of ~325 -> ~7% range; ~half of road load at EPA speeds is rolling"
+   },
+   "range_vs_baseline_pct": {
+    "value": -6.5,
+    "low": -7.5,
+    "high": -5,
+    "label": "community",
+    "source": "ct",
+    "note": "AWD -22 mi, Beast -17 mi. Percent uses the ~325 mi AWD EPA figure, which was not re-verified here."
+   }
+  },
+  {
+   "id": "21-uberturbine-arachnid",
+   "size_in": 21,
+   "name": "21in Uberturbine (Model Y Perf) / Arachnid (Model S/X)",
+   "models": [
+    "modely",
+    "models",
+    "modelx"
+   ],
+   "cda_pct": {
+    "value": 4,
+    "low": 2,
+    "high": 6,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 12,
+    "low": 8,
+    "high": 16,
+    "label": "inferred",
+    "basis": "low-profile 255/35R21 summer tire, high-grip compound"
+   },
+   "range_vs_baseline_pct": {
+    "value": -9,
+    "low": -12,
+    "high": -8,
+    "label": "official",
+    "source": "ie",
+    "note": "Model Y 21in 303 vs 19in 330 = -8.2%; Plaid 21in vs 19in = -10.8 to -12%"
+   }
+  },
+  {
+   "id": "22-turbine-modelx",
+   "size_in": 22,
+   "name": "22in Turbine (Model X / S)",
+   "models": [
+    "modelx",
+    "models"
+   ],
+   "cda_pct": {
+    "value": 5,
+    "low": 3,
+    "high": 7,
+    "label": "inferred"
+   },
+   "crr_pct": {
+    "value": 14,
+    "low": 8,
+    "high": 20,
+    "label": "inferred"
+   },
+   "range_vs_baseline_pct": {
+    "value": -10,
+    "low": -14,
+    "high": -6,
+    "label": "inferred",
+    "note": "No 22in EPA split was fetched; extrapolated from 21in data."
+   }
+  }
+ ],
+ "tire_season_modifiers": [
+  {
+   "id": "studless-winter",
+   "name": "Studless winter tire (cold-rated compound)",
+   "crr_pct": {
+    "value": 15,
+    "low": 8,
+    "high": 25,
+    "label": "inferred",
+    "basis": "owner data: -19% efficiency in cold incl. winter tire (cwc) is mostly temperature, so tire share is estimated"
+   },
+   "evidence": [
+    "cwc",
+    "nokian"
+   ],
+   "note": "EV-optimised winter tires (e.g. Nokian R5 EV) run ~5-6% less energy than non-optimised ones (measured, one owner)."
+  },
+  {
+   "id": "studded-winter",
+   "name": "Studded winter tire",
+   "crr_pct": {
+    "value": 22,
+    "low": 12,
+    "high": 35,
+    "label": "inferred",
+    "basis": "studs add noise and drag over studless; no controlled Tesla test found"
+   },
+   "cda_pct": {
+    "value": 0,
+    "low": 0,
+    "high": 0,
+    "label": "inferred"
+   }
+  },
+  {
+   "id": "all-season-ev-lrr",
+   "name": "EV low-rolling-resistance all-season",
+   "crr_pct": {
+    "value": -5,
+    "low": -10,
+    "high": 0,
+    "label": "inferred"
+   }
+  },
+  {
+   "id": "worn-tire",
+   "name": "Worn tire (≈ half tread)",
+   "crr_pct": {
+    "value": -5,
+    "low": -10,
+    "high": 0,
+    "label": "inferred",
+    "note": "Worn tires usually roll easier; ORNL discusses worn-tire range change"
+   }
+  },
+  {
+   "id": "underinflated-5psi",
+   "name": "5 psi under door-placard pressure",
+   "crr_pct": {
+    "value": 8,
+    "low": 4,
+    "high": 12,
+    "label": "inferred"
+   }
+  }
+ ],
+ "usage": "contactor decode-vin does not infer the wheel; the app should read it from Fleet API vehicle_config.wheel_type and tire_type where available, else ask the owner."
+}

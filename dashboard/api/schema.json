@@ -1,0 +1,4280 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "contactor-dashboard-api/1",
+ "title": "Contactor Live Dashboard API (contactor 0.2.0) - GET /api/snapshot body + SSE event payloads",
+ "$defs": {
+  "coord": {
+   "type": "object",
+   "properties": {
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    }
+   },
+   "required": [
+    "lat",
+    "lon"
+   ],
+   "additionalProperties": false
+  },
+  "invariant": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "enum": [
+      "TypeOK",
+      "ValidOpenEpisodes",
+      "EpisodeMatchesPhase",
+      "NoStaleContactorVoltage",
+      "EpisodeContextValid",
+      "ContactorMatchesPhase",
+      "NoDeadlock"
+     ]
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "hold",
+      "violated",
+      "unknown"
+     ]
+    },
+    "detail": {
+     "type": "string"
+    },
+    "evaluated_by": {
+     "type": "string",
+     "enum": [
+      "server_from_sqlite",
+      "tlc_static",
+      "replay_fixture",
+      "engine"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "status",
+    "detail",
+    "evaluated_by"
+   ],
+   "additionalProperties": false
+  },
+  "transition_ref": {
+   "type": "object",
+   "properties": {
+    "ts": {
+     "type": "integer"
+    },
+    "action": {
+     "type": "string"
+    },
+    "from_state_id": {
+     "type": "string",
+     "enum": [
+      "s0",
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8"
+     ]
+    },
+    "to_state_id": {
+     "type": "string",
+     "enum": [
+      "s0",
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8"
+     ]
+    }
+   },
+   "required": [
+    "ts",
+    "action",
+    "from_state_id",
+    "to_state_id"
+   ],
+   "additionalProperties": false
+  },
+  "gate_sample": {
+   "type": "object",
+   "properties": {
+    "ts": {
+     "type": "integer"
+    },
+    "signal": {
+     "type": "string"
+    },
+    "value_num": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "value_text": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "accepted": {
+     "type": "boolean"
+    },
+    "reason": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "open_contactor_bus",
+      "ramping_bus",
+      "heater_on",
+      "hvac_active",
+      "charge_frame_while_not_parked",
+      "resend_duplicate",
+      "not_steady_state",
+      "stale_frame",
+      "defrost_on",
+      "brake_applied",
+      "sentry_on",
+      null
+     ]
+    },
+    "gate_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "G-BUS",
+      "G-BUS-HV",
+      "G-SOAK",
+      "G-CURVE",
+      "G-AERO",
+      "G-EPISODE",
+      "G-RESEND",
+      "G-FRESH",
+      null
+     ]
+    },
+    "detail": {
+     "type": "string"
+    },
+    "resend": {
+     "type": "boolean"
+    },
+    "used_by": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "ts",
+    "signal",
+    "value_num",
+    "value_text",
+    "accepted",
+    "reason",
+    "gate_id",
+    "detail",
+    "resend",
+    "used_by"
+   ],
+   "additionalProperties": false
+  },
+  "snapshot": {
+   "type": "object",
+   "properties": {
+    "api_version": {
+     "type": "string",
+     "enum": [
+      "1.0.0"
+     ]
+    },
+    "contract": {
+     "type": "string",
+     "enum": [
+      "contactor-dashboard-api/1"
+     ]
+    },
+    "generated_ts": {
+     "type": "integer"
+    },
+    "generated_at": {
+     "type": "string"
+    },
+    "tz": {
+     "type": "string",
+     "enum": [
+      "America/Toronto"
+     ]
+    },
+    "source": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "live",
+        "replay"
+       ]
+      },
+      "engine": {
+       "type": "string"
+      },
+      "privacy": {
+       "type": "boolean"
+      },
+      "synthetic": {
+       "type": "boolean"
+      },
+      "db_basename": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "replay_anchor_ts": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "vehicle": {
+       "type": "object",
+       "properties": {
+        "vin": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "model": {
+         "type": "string"
+        },
+        "firmware": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "home_label": {
+         "type": "string"
+        },
+        "home": {
+         "oneOf": [
+          {
+           "$ref": "#/$defs/coord"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "vin",
+        "label",
+        "model",
+        "firmware",
+        "home_label",
+        "home"
+       ],
+       "additionalProperties": false
+      },
+      "provenance": {
+       "type": "object",
+       "properties": {
+        "live": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "statechart": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "morning_brief": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "timeline_24h": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "gate_samples": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "physics_trips": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "charge_sessions": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "lfp_health": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        },
+        "metagraph": {
+         "type": "string",
+         "enum": [
+          "sqlite",
+          "sqlite_derived",
+          "replay_fixture",
+          "static",
+          "unavailable"
+         ]
+        }
+       },
+       "required": [
+        "live",
+        "statechart",
+        "morning_brief",
+        "timeline_24h",
+        "gate_samples",
+        "physics_trips",
+        "charge_sessions",
+        "lfp_health",
+        "metagraph"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "mode",
+      "engine",
+      "privacy",
+      "synthetic",
+      "db_basename",
+      "replay_anchor_ts",
+      "vehicle",
+      "provenance"
+     ],
+     "additionalProperties": false
+    },
+    "live": {
+     "type": "object",
+     "properties": {
+      "ts": {
+       "type": "integer"
+      },
+      "phase": {
+       "type": "string",
+       "enum": [
+        "Asleep",
+        "Waking",
+        "Parked",
+        "Driving",
+        "Charging"
+       ]
+      },
+      "link": {
+       "type": "string",
+       "enum": [
+        "Connected",
+        "Disconnected"
+       ]
+      },
+      "state_id": {
+       "type": "string",
+       "enum": [
+        "s0",
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7",
+        "s8"
+       ]
+      },
+      "state_label": {
+       "type": "string"
+      },
+      "episode": {
+       "type": "string",
+       "enum": [
+        "None",
+        "Park",
+        "ParkCharge",
+        "Trip"
+       ]
+      },
+      "episode_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "episode_started_ts": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "context": {
+       "type": "string",
+       "enum": [
+        "None",
+        "Pending",
+        "Bound",
+        "Unknown"
+       ]
+      },
+      "invariants": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/invariant"
+       },
+       "minItems": 7,
+       "maxItems": 7
+      },
+      "voltage_band": {
+       "type": "object",
+       "properties": {
+        "band": {
+         "type": "string",
+         "enum": [
+          "collapsed",
+          "ramping",
+          "nominal",
+          "unknown"
+         ]
+        },
+        "latest_v": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "age_sec": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "live_floor_v": {
+         "type": "number",
+         "const": 200
+        },
+        "hv_floor_v": {
+         "type": "number",
+         "const": 330
+        },
+        "bms_state": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "hv_layer_ok": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "band",
+        "latest_v",
+        "age_sec",
+        "live_floor_v",
+        "hv_floor_v",
+        "bms_state",
+        "hv_layer_ok"
+       ],
+       "additionalProperties": false
+      },
+      "staleness_sec": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "outbox_depth": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "outbox_dead_letters": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "synced_fields_count": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "configured_fields_count": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "gear": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "hvac_power": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "Off",
+        "On",
+        "Precondition",
+        "OverheatProtect",
+        null
+       ]
+      },
+      "soc_pct": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "range_km": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "inside_temp_c": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "outside_temp_c": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "last_transition": {
+       "oneOf": [
+        {
+         "$ref": "#/$defs/transition_ref"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "ts",
+      "phase",
+      "link",
+      "state_id",
+      "state_label",
+      "episode",
+      "episode_id",
+      "episode_started_ts",
+      "context",
+      "invariants",
+      "voltage_band",
+      "staleness_sec",
+      "outbox_depth",
+      "outbox_dead_letters",
+      "synced_fields_count",
+      "configured_fields_count",
+      "gear",
+      "hvac_power",
+      "soc_pct",
+      "range_km",
+      "inside_temp_c",
+      "outside_temp_c",
+      "last_transition"
+     ],
+     "additionalProperties": false
+    },
+    "statechart": {
+     "type": "object",
+     "properties": {
+      "model": {
+       "type": "string"
+      },
+      "source": {
+       "type": "string"
+      },
+      "states": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "enum": [
+           "s0",
+           "s1",
+           "s2",
+           "s3",
+           "s4",
+           "s5",
+           "s6",
+           "s7",
+           "s8"
+          ]
+         },
+         "phase": {
+          "type": "string",
+          "enum": [
+           "Asleep",
+           "Waking",
+           "Parked",
+           "Driving",
+           "Charging"
+          ]
+         },
+         "link": {
+          "type": "string",
+          "enum": [
+           "Connected",
+           "Disconnected"
+          ]
+         },
+         "label": {
+          "type": "string"
+         },
+         "episode_hint": {
+          "type": "string",
+          "enum": [
+           "None",
+           "Park",
+           "ParkCharge",
+           "Trip"
+          ]
+         },
+         "contactor": {
+          "type": "string",
+          "enum": [
+           "Open",
+           "Closed"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "phase",
+         "link",
+         "label",
+         "episode_hint",
+         "contactor"
+        ],
+        "additionalProperties": false
+       },
+       "minItems": 9,
+       "maxItems": 9
+      },
+      "transitions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string",
+          "enum": [
+           "s0",
+           "s1",
+           "s2",
+           "s3",
+           "s4",
+           "s5",
+           "s6",
+           "s7",
+           "s8"
+          ]
+         },
+         "to": {
+          "type": "string",
+          "enum": [
+           "s0",
+           "s1",
+           "s2",
+           "s3",
+           "s4",
+           "s5",
+           "s6",
+           "s7",
+           "s8"
+          ]
+         },
+         "action": {
+          "type": "string"
+         },
+         "label": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "from",
+         "to",
+         "action",
+         "label"
+        ],
+        "additionalProperties": false
+       },
+       "minItems": 15,
+       "maxItems": 15
+      },
+      "invariants_catalog": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "enum": [
+           "TypeOK",
+           "ValidOpenEpisodes",
+           "EpisodeMatchesPhase",
+           "NoStaleContactorVoltage",
+           "EpisodeContextValid",
+           "ContactorMatchesPhase",
+           "NoDeadlock"
+          ]
+         },
+         "description": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "description"
+        ],
+        "additionalProperties": false
+       },
+       "minItems": 7,
+       "maxItems": 7
+      },
+      "tlc": {
+       "type": "object",
+       "properties": {
+        "distinct_states": {
+         "type": "integer"
+        },
+        "states_generated": {
+         "type": "integer"
+        },
+        "diameter": {
+         "type": "integer"
+        },
+        "errors": {
+         "type": "integer"
+        },
+        "violations": {
+         "type": "integer"
+        },
+        "mutants_caught": {
+         "type": "integer"
+        },
+        "mutants_total": {
+         "type": "integer"
+        },
+        "badge": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "distinct_states",
+        "states_generated",
+        "diameter",
+        "errors",
+        "violations",
+        "mutants_caught",
+        "mutants_total",
+        "badge"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "model",
+      "source",
+      "states",
+      "transitions",
+      "invariants_catalog",
+      "tlc"
+     ],
+     "additionalProperties": false
+    },
+    "morning_brief": {
+     "type": "object",
+     "properties": {
+      "generated_ts": {
+       "type": "integer"
+      },
+      "wake_cost_usd": {
+       "type": "number",
+       "const": 0
+      },
+      "window": {
+       "type": "object",
+       "properties": {
+        "from_ts": {
+         "type": "integer"
+        },
+        "to_ts": {
+         "type": "integer"
+        },
+        "label": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "from_ts",
+        "to_ts",
+        "label"
+       ],
+       "additionalProperties": false
+      },
+      "state_now": {
+       "type": "object",
+       "properties": {
+        "phase": {
+         "type": "string",
+         "enum": [
+          "Asleep",
+          "Waking",
+          "Parked",
+          "Driving",
+          "Charging"
+         ]
+        },
+        "link": {
+         "type": "string",
+         "enum": [
+          "Connected",
+          "Disconnected"
+         ]
+        },
+        "soc_pct": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "range_km": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "inside_temp_c": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "outside_temp_c": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "band": {
+         "type": "string",
+         "enum": [
+          "collapsed",
+          "ramping",
+          "nominal",
+          "unknown"
+         ]
+        },
+        "age_sec": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "phase",
+        "link",
+        "soc_pct",
+        "range_km",
+        "inside_temp_c",
+        "outside_temp_c",
+        "band",
+        "age_sec"
+       ],
+       "additionalProperties": false
+      },
+      "soak_funnel": {
+       "type": "object",
+       "properties": {
+        "from_ts": {
+         "type": "integer"
+        },
+        "to_ts": {
+         "type": "integer"
+        },
+        "start_soc_pct": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "end_soc_pct": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "start_energy_kwh": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "end_energy_kwh": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "drain_kwh": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "drain_wh_per_h": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "baseline_30d_wh_per_h": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "baseline_n_nights": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "verdict": {
+         "type": "string",
+         "enum": [
+          "typical",
+          "above_baseline",
+          "below_baseline",
+          "no_clean_window",
+          "thin_baseline"
+         ]
+        },
+        "windows_total": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "buckets": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string",
+            "enum": [
+             "clean",
+             "open_bus",
+             "trip",
+             "charging",
+             "heater",
+             "latched_preconditioning",
+             "defrost",
+             "energy_rose"
+            ]
+           },
+           "label": {
+            "type": "string"
+           },
+           "windows": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "minutes": {
+            "type": "number",
+            "minimum": 0
+           },
+           "note": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "id",
+           "label",
+           "windows",
+           "minutes",
+           "note"
+          ],
+          "additionalProperties": false
+         },
+         "minItems": 8,
+         "maxItems": 8
+        },
+        "attribution": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string",
+            "enum": [
+             "baseline",
+             "sentry",
+             "hvac",
+             "wakes",
+             "unexplained"
+            ]
+           },
+           "label": {
+            "type": "string"
+           },
+           "kwh": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "id",
+           "label",
+           "kwh"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "from_ts",
+        "to_ts",
+        "start_soc_pct",
+        "end_soc_pct",
+        "start_energy_kwh",
+        "end_energy_kwh",
+        "drain_kwh",
+        "drain_wh_per_h",
+        "baseline_30d_wh_per_h",
+        "baseline_n_nights",
+        "verdict",
+        "windows_total",
+        "buckets",
+        "attribution"
+       ],
+       "additionalProperties": false
+      },
+      "yesterday_trips": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "trip_id": {
+          "type": "string"
+         },
+         "started_ts": {
+          "type": "integer"
+         },
+         "ended_ts": {
+          "type": "integer"
+         },
+         "route_key": {
+          "type": "string"
+         },
+         "destination_name": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "distance_km": {
+          "type": "number"
+         },
+         "duration_min": {
+          "type": "number"
+         },
+         "wh_per_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_temp_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "baseline_wh_per_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "baseline_n": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "baseline_kind": {
+          "type": "string",
+          "enum": [
+           "same_route_history",
+           "physics_model",
+           "none"
+          ]
+         },
+         "delta_pct": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "temp_adjusted_delta_pct": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "verdict": {
+          "type": "string",
+          "enum": [
+           "better",
+           "typical",
+           "worse",
+           "thin_baseline",
+           "no_baseline"
+          ]
+         }
+        },
+        "required": [
+         "trip_id",
+         "started_ts",
+         "ended_ts",
+         "route_key",
+         "destination_name",
+         "distance_km",
+         "duration_min",
+         "wh_per_km",
+         "avg_temp_c",
+         "baseline_wh_per_km",
+         "baseline_n",
+         "baseline_kind",
+         "delta_pct",
+         "temp_adjusted_delta_pct",
+         "verdict"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "anomalies_24h": {
+       "type": "object",
+       "properties": {
+        "all_clear": {
+         "type": "boolean"
+        },
+        "chips": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "severity": {
+            "type": "string",
+            "enum": [
+             "ok",
+             "info",
+             "warn"
+            ]
+           },
+           "label": {
+            "type": "string"
+           },
+           "count": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "detail": {
+            "type": "string"
+           },
+           "gate_id": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "enum": [
+             "G-BUS",
+             "G-BUS-HV",
+             "G-SOAK",
+             "G-CURVE",
+             "G-AERO",
+             "G-EPISODE",
+             "G-RESEND",
+             "G-FRESH",
+             null
+            ]
+           }
+          },
+          "required": [
+           "id",
+           "severity",
+           "label",
+           "count",
+           "detail",
+           "gate_id"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "all_clear",
+        "chips"
+       ],
+       "additionalProperties": false
+      },
+      "share_card": {
+       "type": "object",
+       "properties": {
+        "title": {
+         "type": "string"
+        },
+        "subtitle": {
+         "type": "string"
+        },
+        "date_label": {
+         "type": "string"
+        },
+        "width": {
+         "type": "integer",
+         "const": 1080
+        },
+        "height": {
+         "type": "integer",
+         "const": 1350
+        },
+        "filename": {
+         "type": "string"
+        },
+        "alt_text": {
+         "type": "string"
+        },
+        "privacy": {
+         "type": "object",
+         "properties": {
+          "redacted": {
+           "type": "boolean"
+          },
+          "vin_display": {
+           "type": "string"
+          },
+          "location_label": {
+           "type": "string"
+          },
+          "gps_precision_decimals": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 6
+          },
+          "fuzz_radius_km": {
+           "type": "number",
+           "minimum": 0
+          }
+         },
+         "required": [
+          "redacted",
+          "vin_display",
+          "location_label",
+          "gps_precision_decimals",
+          "fuzz_radius_km"
+         ],
+         "additionalProperties": false
+        },
+        "headline": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "label": {
+            "type": "string"
+           },
+           "value": {
+            "type": "string"
+           },
+           "unit": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "label",
+           "value",
+           "unit"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "title",
+        "subtitle",
+        "date_label",
+        "width",
+        "height",
+        "filename",
+        "alt_text",
+        "privacy",
+        "headline"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "generated_ts",
+      "wake_cost_usd",
+      "window",
+      "state_now",
+      "soak_funnel",
+      "yesterday_trips",
+      "anomalies_24h",
+      "share_card"
+     ],
+     "additionalProperties": false
+    },
+    "timeline_24h": {
+     "type": "object",
+     "properties": {
+      "from_ts": {
+       "type": "integer"
+      },
+      "to_ts": {
+       "type": "integer"
+      },
+      "coverage_pct": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      "intervals": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "start_ts": {
+          "type": "integer"
+         },
+         "end_ts": {
+          "type": "integer"
+         },
+         "state_id": {
+          "type": "string",
+          "enum": [
+           "s0",
+           "s1",
+           "s2",
+           "s3",
+           "s4",
+           "s5",
+           "s6",
+           "s7",
+           "s8"
+          ]
+         },
+         "phase": {
+          "type": "string",
+          "enum": [
+           "Asleep",
+           "Waking",
+           "Parked",
+           "Driving",
+           "Charging"
+          ]
+         },
+         "link": {
+          "type": "string",
+          "enum": [
+           "Connected",
+           "Disconnected"
+          ]
+         },
+         "episode": {
+          "type": "string",
+          "enum": [
+           "None",
+           "Park",
+           "ParkCharge",
+           "Trip"
+          ]
+         },
+         "episode_id": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "label": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "start_ts",
+         "end_ts",
+         "state_id",
+         "phase",
+         "link",
+         "episode",
+         "episode_id",
+         "label"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "transitions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "ts": {
+          "type": "integer"
+         },
+         "action": {
+          "type": "string"
+         },
+         "from_state_id": {
+          "type": "string",
+          "enum": [
+           "s0",
+           "s1",
+           "s2",
+           "s3",
+           "s4",
+           "s5",
+           "s6",
+           "s7",
+           "s8"
+          ]
+         },
+         "to_state_id": {
+          "type": "string",
+          "enum": [
+           "s0",
+           "s1",
+           "s2",
+           "s3",
+           "s4",
+           "s5",
+           "s6",
+           "s7",
+           "s8"
+          ]
+         },
+         "invariants_held": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "enum": [
+            "TypeOK",
+            "ValidOpenEpisodes",
+            "EpisodeMatchesPhase",
+            "NoStaleContactorVoltage",
+            "EpisodeContextValid",
+            "ContactorMatchesPhase",
+            "NoDeadlock"
+           ]
+          }
+         },
+         "note": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "ts",
+         "action",
+         "from_state_id",
+         "to_state_id",
+         "invariants_held",
+         "note"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "from_ts",
+      "to_ts",
+      "coverage_pct",
+      "intervals",
+      "transitions"
+     ],
+     "additionalProperties": false
+    },
+    "gate_samples": {
+     "type": "object",
+     "properties": {
+      "from_ts": {
+       "type": "integer"
+      },
+      "to_ts": {
+       "type": "integer"
+      },
+      "scope": {
+       "type": "string"
+      },
+      "truncated": {
+       "type": "boolean"
+      },
+      "counts": {
+       "type": "object",
+       "properties": {
+        "accepted": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "rejected": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "by_reason": {
+         "type": "object",
+         "properties": {
+          "open_contactor_bus": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "ramping_bus": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "heater_on": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "hvac_active": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "charge_frame_while_not_parked": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "resend_duplicate": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "not_steady_state": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "stale_frame": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "defrost_on": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "brake_applied": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "sentry_on": {
+           "type": "integer",
+           "minimum": 0
+          }
+         },
+         "required": [
+          "open_contactor_bus",
+          "ramping_bus",
+          "heater_on",
+          "hvac_active",
+          "charge_frame_while_not_parked",
+          "resend_duplicate",
+          "not_steady_state",
+          "stale_frame",
+          "defrost_on",
+          "brake_applied",
+          "sentry_on"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "accepted",
+        "rejected",
+        "by_reason"
+       ],
+       "additionalProperties": false
+      },
+      "samples": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/gate_sample"
+       }
+      }
+     },
+     "required": [
+      "from_ts",
+      "to_ts",
+      "scope",
+      "truncated",
+      "counts",
+      "samples"
+     ],
+     "additionalProperties": false
+    },
+    "physics_trips": {
+     "type": "object",
+     "properties": {
+      "model": {
+       "type": "object",
+       "properties": {
+        "mass_kg": {
+         "type": "number"
+        },
+        "g": {
+         "type": "number"
+        },
+        "rho_ref_kg_m3": {
+         "type": "number"
+        },
+        "drivetrain_eff": {
+         "type": "number"
+        },
+        "base_aux_kw": {
+         "type": "number"
+        },
+        "fit_method": {
+         "type": "string"
+        },
+        "current_sign": {
+         "type": "string",
+         "enum": [
+          "positive_discharge_assumed",
+          "verified"
+         ]
+        },
+        "notes": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "mass_kg",
+        "g",
+        "rho_ref_kg_m3",
+        "drivetrain_eff",
+        "base_aux_kw",
+        "fit_method",
+        "current_sign",
+        "notes"
+       ],
+       "additionalProperties": false
+      },
+      "trips": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "trip_id": {
+          "type": "string"
+         },
+         "started_ts": {
+          "type": "integer"
+         },
+         "ended_ts": {
+          "type": "integer"
+         },
+         "distance_km": {
+          "type": "number"
+         },
+         "duration_min": {
+          "type": "number"
+         },
+         "start_soc": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "end_soc": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "energy_used_kwh": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "wh_per_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_speed_kmh": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_temp_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_headwind_kmh": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_air_density_kg_m3": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "planned_arrival_energy_pct": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "last_arrival_energy_pct": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "planned_distance_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "planned_duration_min": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "destination_name": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "weather_obs_count": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "rush_bucket": {
+          "type": "string",
+          "enum": [
+           "rush",
+           "offpeak"
+          ]
+         },
+         "route_key": {
+          "type": "string"
+         },
+         "heading_dir": {
+          "type": "string",
+          "enum": [
+           "southbound",
+           "northbound",
+           "other"
+          ]
+         },
+         "synthetic": {
+          "type": "boolean"
+         },
+         "decomposition": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "properties": {
+           "rolling": {
+            "type": "number"
+           },
+           "aero_still_air_ref": {
+            "type": "number"
+           },
+           "aero_air_density_delta": {
+            "type": "number"
+           },
+           "aero_headwind_delta": {
+            "type": "number"
+           },
+           "hvac_pack_heat": {
+            "type": "number"
+           },
+           "grade_kinetic_net": {
+            "type": "number"
+           },
+           "drivetrain_regen_loss": {
+            "type": "number"
+           },
+           "total_wh_km": {
+            "type": "number"
+           },
+           "residual_wh_km": {
+            "type": "number"
+           },
+           "regen_refused_wh_km": {
+            "type": "number"
+           },
+           "cold_regen_capture_pct": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          },
+          "required": [
+           "rolling",
+           "aero_still_air_ref",
+           "aero_air_density_delta",
+           "aero_headwind_delta",
+           "hvac_pack_heat",
+           "grade_kinetic_net",
+           "drivetrain_regen_loss",
+           "total_wh_km",
+           "residual_wh_km",
+           "regen_refused_wh_km",
+           "cold_regen_capture_pct"
+          ],
+          "additionalProperties": false
+         },
+         "fit": {
+          "type": "object",
+          "properties": {
+           "cda_m2": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "crr": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "r2": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "n_clean": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "n_heater_tagged": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "n_rejected": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "quality": {
+            "type": "string",
+            "enum": [
+             "good",
+             "weak",
+             "insufficient"
+            ]
+           },
+           "all_points_cda_m2": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "all_points_crr": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "heater_bias_pct_crr": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          },
+          "required": [
+           "cda_m2",
+           "crr",
+           "r2",
+           "n_clean",
+           "n_heater_tagged",
+           "n_rejected",
+           "quality",
+           "all_points_cda_m2",
+           "all_points_crr",
+           "heater_bias_pct_crr"
+          ],
+          "additionalProperties": false
+         },
+         "track": {
+          "type": "array",
+          "items": {
+           "$ref": "#/$defs/coord"
+          }
+         },
+         "pv_points": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "v_kmh": {
+             "type": "number"
+            },
+            "v2_ms2": {
+             "type": "number"
+            },
+            "va2_ms2": {
+             "type": "number"
+            },
+            "p_over_v_n": {
+             "type": "number"
+            },
+            "heater_on": {
+             "type": "boolean"
+            },
+            "clean": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "v_kmh",
+            "v2_ms2",
+            "va2_ms2",
+            "p_over_v_n",
+            "heater_on",
+            "clean"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "series": {
+          "type": "object",
+          "properties": {
+           "t_s": {
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           },
+           "speed_kmh": {
+            "type": "array",
+            "items": {
+             "type": "number"
+            }
+           },
+           "power_kw": {
+            "type": "array",
+            "items": {
+             "type": "number"
+            }
+           },
+           "elevation_m": {
+            "type": "array",
+            "items": {
+             "type": "number"
+            }
+           },
+           "soc_pct": {
+            "type": "array",
+            "items": {
+             "type": [
+              "number",
+              "null"
+             ]
+            }
+           },
+           "heater_on": {
+            "type": "array",
+            "items": {
+             "type": "boolean"
+            }
+           },
+           "lat": {
+            "type": "array",
+            "items": {
+             "type": "number"
+            }
+           },
+           "lon": {
+            "type": "array",
+            "items": {
+             "type": "number"
+            }
+           }
+          },
+          "required": [
+           "t_s",
+           "speed_kmh",
+           "power_kw",
+           "elevation_m",
+           "soc_pct",
+           "heater_on",
+           "lat",
+           "lon"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "required": [
+         "trip_id",
+         "started_ts",
+         "ended_ts",
+         "distance_km",
+         "duration_min",
+         "start_soc",
+         "end_soc",
+         "energy_used_kwh",
+         "wh_per_km",
+         "avg_speed_kmh",
+         "avg_temp_c",
+         "avg_headwind_kmh",
+         "avg_air_density_kg_m3",
+         "planned_arrival_energy_pct",
+         "last_arrival_energy_pct",
+         "planned_distance_km",
+         "planned_duration_min",
+         "destination_name",
+         "weather_obs_count",
+         "rush_bucket",
+         "route_key",
+         "heading_dir",
+         "synthetic",
+         "decomposition",
+         "fit",
+         "track",
+         "pv_points",
+         "series"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "repeat_cells": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "cell_id": {
+          "type": "string"
+         },
+         "heading_dir": {
+          "type": "string",
+          "enum": [
+           "southbound",
+           "northbound",
+           "other"
+          ]
+         },
+         "km_index": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "center": {
+          "$ref": "#/$defs/coord"
+         },
+         "n_passes": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "passes": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "trip_id": {
+             "type": "string"
+            },
+            "bucket": {
+             "type": "string",
+             "enum": [
+              "rush",
+              "offpeak"
+             ]
+            },
+            "temp_c": {
+             "type": [
+              "number",
+              "null"
+             ]
+            },
+            "wh_per_km": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "trip_id",
+            "bucket",
+            "temp_c",
+            "wh_per_km"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "mean_rush_wh_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "mean_offpeak_wh_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "delta_pct": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "temp_delta_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "cell_id",
+         "heading_dir",
+         "km_index",
+         "center",
+         "n_passes",
+         "passes",
+         "mean_rush_wh_km",
+         "mean_offpeak_wh_km",
+         "delta_pct",
+         "temp_delta_c"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "winter_stack": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "temp_c": {
+          "type": "number"
+         },
+         "rolling_wh_km": {
+          "type": "number"
+         },
+         "aero_wh_km": {
+          "type": "number"
+         },
+         "hvac_pack_heat_wh_km": {
+          "type": "number"
+         },
+         "drivetrain_regen_loss_wh_km": {
+          "type": "number"
+         },
+         "total_wh_km": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "temp_c",
+         "rolling_wh_km",
+         "aero_wh_km",
+         "hvac_pack_heat_wh_km",
+         "drivetrain_regen_loss_wh_km",
+         "total_wh_km"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "model",
+      "trips",
+      "repeat_cells",
+      "winter_stack"
+     ],
+     "additionalProperties": false
+    },
+    "charge_sessions": {
+     "type": "object",
+     "properties": {
+      "sessions": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "session_id": {
+          "type": "string"
+         },
+         "started_ts": {
+          "type": "integer"
+         },
+         "ended_ts": {
+          "type": "integer"
+         },
+         "charger_kind": {
+          "type": "string",
+          "enum": [
+           "AC",
+           "DC"
+          ]
+         },
+         "fast_charger_type": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "start_soc": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "end_soc": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "energy_added_kwh": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "peak_kw": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_kw_raw": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "avg_kw_clean": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "preconditioned": {
+          "type": "boolean"
+         },
+         "preheat_minutes": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "preheat_kwh": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "pack_temp_start_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "outside_temp_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "charge_limit_soc": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "taper_knee_soc": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "reached_100": {
+          "type": "boolean"
+         },
+         "synthetic": {
+          "type": "boolean"
+         },
+         "samples": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "ts": {
+             "type": "integer"
+            },
+            "t_min": {
+             "type": "number"
+            },
+            "soc_pct": {
+             "type": [
+              "number",
+              "null"
+             ]
+            },
+            "power_kw": {
+             "type": "number"
+            },
+            "pack_temp_c": {
+             "type": [
+              "number",
+              "null"
+             ]
+            },
+            "preheat": {
+             "type": "boolean"
+            },
+            "gate_accepted": {
+             "type": "boolean"
+            },
+            "reason": {
+             "type": [
+              "string",
+              "null"
+             ],
+             "enum": [
+              "open_contactor_bus",
+              "ramping_bus",
+              "heater_on",
+              "hvac_active",
+              "charge_frame_while_not_parked",
+              "resend_duplicate",
+              "not_steady_state",
+              "stale_frame",
+              "defrost_on",
+              "brake_applied",
+              "sentry_on",
+              null
+             ]
+            }
+           },
+           "required": [
+            "ts",
+            "t_min",
+            "soc_pct",
+            "power_kw",
+            "pack_temp_c",
+            "preheat",
+            "gate_accepted",
+            "reason"
+           ],
+           "additionalProperties": false
+          }
+         }
+        },
+        "required": [
+         "session_id",
+         "started_ts",
+         "ended_ts",
+         "charger_kind",
+         "fast_charger_type",
+         "start_soc",
+         "end_soc",
+         "energy_added_kwh",
+         "peak_kw",
+         "avg_kw_raw",
+         "avg_kw_clean",
+         "preconditioned",
+         "preheat_minutes",
+         "preheat_kwh",
+         "pack_temp_start_c",
+         "outside_temp_c",
+         "charge_limit_soc",
+         "taper_knee_soc",
+         "reached_100",
+         "synthetic",
+         "samples"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "lfp_calibration": {
+       "type": "object",
+       "properties": {
+        "last_100pct_ts": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "days_since_100pct": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "recommended_every_days": {
+         "type": "integer"
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "ok",
+          "due",
+          "overdue",
+          "unknown"
+         ]
+        },
+        "nominal_full_pack_trend": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "ts": {
+            "type": "integer"
+           },
+           "kwh": {
+            "type": "number"
+           },
+           "days_since_100pct": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          },
+          "required": [
+           "ts",
+           "kwh",
+           "days_since_100pct"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "last_100pct_ts",
+        "days_since_100pct",
+        "recommended_every_days",
+        "status",
+        "nominal_full_pack_trend"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "sessions",
+      "lfp_calibration"
+     ],
+     "additionalProperties": false
+    },
+    "lfp_health": {
+     "type": "object",
+     "properties": {
+      "baseline": {
+       "type": "object",
+       "properties": {
+        "ts": {
+         "type": "integer"
+        },
+        "date_label": {
+         "type": "string"
+        },
+        "spread_mv": {
+         "type": "number"
+        },
+        "source": {
+         "type": "string",
+         "enum": [
+          "brief_dec11",
+          "measured"
+         ]
+        }
+       },
+       "required": [
+        "ts",
+        "date_label",
+        "spread_mv",
+        "source"
+       ],
+       "additionalProperties": false
+      },
+      "brick_spread": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "ts": {
+          "type": "integer"
+         },
+         "soc_pct": {
+          "type": "number"
+         },
+         "pack_temp_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "outside_temp_c": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "spread_mv": {
+          "type": "number"
+         },
+         "load": {
+          "type": "string",
+          "enum": [
+           "rest",
+           "load"
+          ]
+         },
+         "bus_v": {
+          "type": "number"
+         },
+         "gate_ok": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "ts",
+         "soc_pct",
+         "pack_temp_c",
+         "outside_temp_c",
+         "spread_mv",
+         "load",
+         "bus_v",
+         "gate_ok"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "cold_regen": {
+       "type": "object",
+       "properties": {
+        "windows": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "ts": {
+            "type": "integer"
+           },
+           "pack_temp_c": {
+            "type": "number"
+           },
+           "soc_pct": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "regen_available_kw": {
+            "type": "number"
+           },
+           "regen_captured_kw": {
+            "type": "number"
+           },
+           "capture_pct": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "ts",
+           "pack_temp_c",
+           "soc_pct",
+           "regen_available_kw",
+           "regen_captured_kw",
+           "capture_pct"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "by_pack_temp_band": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "band": {
+            "type": "string"
+           },
+           "from_c": {
+            "type": "number"
+           },
+           "to_c": {
+            "type": "number"
+           },
+           "capture_pct": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "n": {
+            "type": "integer",
+            "minimum": 0
+           }
+          },
+          "required": [
+           "band",
+           "from_c",
+           "to_c",
+           "capture_pct",
+           "n"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "windows",
+        "by_pack_temp_band"
+       ],
+       "additionalProperties": false
+      },
+      "nominal_full_pack_kwh": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "pack_resistance": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "band": {
+          "type": "string"
+         },
+         "mohm": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "n": {
+          "type": "integer",
+          "minimum": 0
+         }
+        },
+        "required": [
+         "band",
+         "mohm",
+         "n"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "baseline",
+      "brick_spread",
+      "cold_regen",
+      "nominal_full_pack_kwh",
+      "pack_resistance"
+     ],
+     "additionalProperties": false
+    },
+    "metagraph": {
+     "type": "object",
+     "properties": {
+      "scope": {
+       "type": "string"
+      },
+      "label_map_note": {
+       "type": "string"
+      },
+      "nodes": {
+       "type": "array",
+       "items": {
+        "oneOf": [
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "Vehicle"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "Vehicle"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "vin": {
+              "type": "string"
+             },
+             "model": {
+              "type": "string"
+             },
+             "factory": {
+              "type": "string"
+             },
+             "hw_version": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "vin",
+             "model",
+             "factory",
+             "hw_version"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "Firmware"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "FirmwareVersion"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "version": {
+              "type": "string"
+             },
+             "first_seen_ts": {
+              "type": [
+               "integer",
+               "null"
+              ]
+             }
+            },
+            "required": [
+             "version",
+             "first_seen_ts"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "Location"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "Place"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "place_id": {
+              "type": "string"
+             },
+             "name": {
+              "type": "string"
+             },
+             "kind": {
+              "type": "string"
+             },
+             "lat": {
+              "type": "number"
+             },
+             "lon": {
+              "type": "number"
+             },
+             "radius_m": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "place_id",
+             "name",
+             "kind",
+             "lat",
+             "lon",
+             "radius_m"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "WeatherObs"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "WeatherObservation"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "obs_id": {
+              "type": "string"
+             },
+             "ts": {
+              "type": "integer"
+             },
+             "temp_c": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "apparent_temp_c": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "relative_humidity_pct": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "wind_speed_kmh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "wind_direction_deg": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "air_density_kg_m3": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "surface_pressure_hpa": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "freezing_risk": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "source": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "obs_id",
+             "ts",
+             "temp_c",
+             "apparent_temp_c",
+             "relative_humidity_pct",
+             "wind_speed_kmh",
+             "wind_direction_deg",
+             "air_density_kg_m3",
+             "surface_pressure_hpa",
+             "freezing_risk",
+             "source"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "BatterySnapshot"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "BatterySnapshot"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "snapshot_id": {
+              "type": "string"
+             },
+             "why": {
+              "type": "string"
+             },
+             "soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "energy_remaining_kwh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "nominal_full_pack_kwh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "pack_voltage_v": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "contactors_open": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "brick_v_spread_v": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "brick_v_max": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "brick_v_min": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "outside_temp_c": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "inside_temp_c": {
+              "type": [
+               "number",
+               "null"
+              ]
+             }
+            },
+            "required": [
+             "snapshot_id",
+             "why",
+             "soc",
+             "energy_remaining_kwh",
+             "nominal_full_pack_kwh",
+             "pack_voltage_v",
+             "contactors_open",
+             "brick_v_spread_v",
+             "brick_v_max",
+             "brick_v_min",
+             "outside_temp_c",
+             "inside_temp_c"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "ParkSession"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "ParkSession"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "park_id": {
+              "type": "string"
+             },
+             "status": {
+              "type": "string",
+              "enum": [
+               "open",
+               "closed"
+              ]
+             },
+             "duration_min": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "start_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "end_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "included_charging": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "energy_drain_kwh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "phantom_drain_kwh_per_day": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "soc_drop_pct": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "avg_outside_temp_c": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "pack_voltage_start_v": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "pack_voltage_end_v": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "contactor_closed_start": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "contactor_closed_end": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "heater_seen": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "hvac_seen": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "sentry_seen": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             }
+            },
+            "required": [
+             "park_id",
+             "status",
+             "duration_min",
+             "start_soc",
+             "end_soc",
+             "included_charging",
+             "energy_drain_kwh",
+             "phantom_drain_kwh_per_day",
+             "soc_drop_pct",
+             "avg_outside_temp_c",
+             "pack_voltage_start_v",
+             "pack_voltage_end_v",
+             "contactor_closed_start",
+             "contactor_closed_end",
+             "heater_seen",
+             "hvac_seen",
+             "sentry_seen"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "Trip"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "Trip"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "trip_id": {
+              "type": "string"
+             },
+             "status": {
+              "type": "string",
+              "enum": [
+               "open",
+               "closed"
+              ]
+             },
+             "distance_km": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "duration_min": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "start_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "end_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "energy_used_kwh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "wh_per_km": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "avg_speed_kmh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "max_speed_kmh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "avg_temp_c": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "avg_headwind_kmh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "avg_crosswind_kmh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "planned_arrival_energy_pct": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "last_arrival_energy_pct": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "planned_distance_km": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "planned_duration_min": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "destination_name": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "route_line": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "weather_obs_count": {
+              "type": "integer",
+              "minimum": 0
+             },
+             "fsd_share": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "micro": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "partial_end": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             }
+            },
+            "required": [
+             "trip_id",
+             "status",
+             "distance_km",
+             "duration_min",
+             "start_soc",
+             "end_soc",
+             "energy_used_kwh",
+             "wh_per_km",
+             "avg_speed_kmh",
+             "max_speed_kmh",
+             "avg_temp_c",
+             "avg_headwind_kmh",
+             "avg_crosswind_kmh",
+             "planned_arrival_energy_pct",
+             "last_arrival_energy_pct",
+             "planned_distance_km",
+             "planned_duration_min",
+             "destination_name",
+             "route_line",
+             "weather_obs_count",
+             "fsd_share",
+             "micro",
+             "partial_end"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         },
+         {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "type": {
+            "type": "string",
+            "const": "ChargeSession"
+           },
+           "neo4j_label": {
+            "type": "string",
+            "const": "ChargeSession"
+           },
+           "label": {
+            "type": "string"
+           },
+           "started_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "ended_ts": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "props": {
+            "type": "object",
+            "properties": {
+             "session_id": {
+              "type": "string"
+             },
+             "status": {
+              "type": "string",
+              "enum": [
+               "open",
+               "closed"
+              ]
+             },
+             "end_state": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "charger_kind": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "enum": [
+               "AC",
+               "DC",
+               null
+              ]
+             },
+             "fast_charger_type": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "duration_min": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "start_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "end_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "energy_added_kwh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "peak_kw": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "avg_kw": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "preconditioned": {
+              "type": [
+               "boolean",
+               "null"
+              ]
+             },
+             "charge_limit_soc": {
+              "type": [
+               "number",
+               "null"
+              ]
+             }
+            },
+            "required": [
+             "session_id",
+             "status",
+             "end_state",
+             "charger_kind",
+             "fast_charger_type",
+             "duration_min",
+             "start_soc",
+             "end_soc",
+             "energy_added_kwh",
+             "peak_kw",
+             "avg_kw",
+             "preconditioned",
+             "charge_limit_soc"
+            ],
+            "additionalProperties": false
+           }
+          },
+          "required": [
+           "id",
+           "type",
+           "neo4j_label",
+           "label",
+           "started_ts",
+           "ended_ts",
+           "props"
+          ],
+          "additionalProperties": false
+         }
+        ]
+       }
+      },
+      "edges": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "to": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "TOOK_TRIP",
+           "PARKED",
+           "CHARGED",
+           "HAS_BATTERY_SNAPSHOT",
+           "PRECEDED_BY",
+           "DURING",
+           "STARTED_AT",
+           "AT_PLACE",
+           "EXPERIENCED_WEATHER",
+           "ON_FIRMWARE"
+          ]
+         }
+        },
+        "required": [
+         "from",
+         "to",
+         "type"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "counts": {
+       "type": "object",
+       "properties": {
+        "nodes": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "edges": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "by_type": {
+         "type": "object",
+         "properties": {
+          "Vehicle": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "Firmware": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "Location": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "WeatherObs": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "BatterySnapshot": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "ParkSession": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "Trip": {
+           "type": "integer",
+           "minimum": 0
+          },
+          "ChargeSession": {
+           "type": "integer",
+           "minimum": 0
+          }
+         },
+         "required": [
+          "Vehicle",
+          "Firmware",
+          "Location",
+          "WeatherObs",
+          "BatterySnapshot",
+          "ParkSession",
+          "Trip",
+          "ChargeSession"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "nodes",
+        "edges",
+        "by_type"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "required": [
+      "scope",
+      "label_map_note",
+      "nodes",
+      "edges",
+      "counts"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "api_version",
+    "contract",
+    "generated_ts",
+    "generated_at",
+    "tz",
+    "source",
+    "live",
+    "statechart",
+    "morning_brief",
+    "timeline_24h",
+    "gate_samples",
+    "physics_trips",
+    "charge_sessions",
+    "lfp_health",
+    "metagraph"
+   ],
+   "additionalProperties": false
+  },
+  "sse_hello": {
+   "type": "object",
+   "properties": {
+    "api_version": {
+     "type": "string",
+     "enum": [
+      "1.0.0"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "live",
+      "replay"
+     ]
+    },
+    "privacy": {
+     "type": "boolean"
+    },
+    "server_ts": {
+     "type": "integer"
+    },
+    "retry_ms": {
+     "type": "integer"
+    },
+    "sections": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "live",
+       "statechart",
+       "morning_brief",
+       "timeline_24h",
+       "gate_samples",
+       "physics_trips",
+       "charge_sessions",
+       "lfp_health",
+       "metagraph"
+      ]
+     }
+    }
+   },
+   "required": [
+    "api_version",
+    "mode",
+    "privacy",
+    "server_ts",
+    "retry_ms",
+    "sections"
+   ],
+   "additionalProperties": false
+  },
+  "sse_snapshot": {
+   "$ref": "#/$defs/snapshot"
+  },
+  "sse_live": {
+   "type": "object",
+   "properties": {
+    "cursor_ts": {
+     "type": "integer"
+    },
+    "live": {
+     "type": "object",
+     "properties": {
+      "ts": {
+       "type": "integer"
+      },
+      "phase": {
+       "type": "string",
+       "enum": [
+        "Asleep",
+        "Waking",
+        "Parked",
+        "Driving",
+        "Charging"
+       ]
+      },
+      "link": {
+       "type": "string",
+       "enum": [
+        "Connected",
+        "Disconnected"
+       ]
+      },
+      "state_id": {
+       "type": "string",
+       "enum": [
+        "s0",
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+        "s7",
+        "s8"
+       ]
+      },
+      "state_label": {
+       "type": "string"
+      },
+      "episode": {
+       "type": "string",
+       "enum": [
+        "None",
+        "Park",
+        "ParkCharge",
+        "Trip"
+       ]
+      },
+      "episode_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "episode_started_ts": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "context": {
+       "type": "string",
+       "enum": [
+        "None",
+        "Pending",
+        "Bound",
+        "Unknown"
+       ]
+      },
+      "invariants": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/invariant"
+       },
+       "minItems": 7,
+       "maxItems": 7
+      },
+      "voltage_band": {
+       "type": "object",
+       "properties": {
+        "band": {
+         "type": "string",
+         "enum": [
+          "collapsed",
+          "ramping",
+          "nominal",
+          "unknown"
+         ]
+        },
+        "latest_v": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "age_sec": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "live_floor_v": {
+         "type": "number",
+         "const": 200
+        },
+        "hv_floor_v": {
+         "type": "number",
+         "const": 330
+        },
+        "bms_state": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "hv_layer_ok": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "band",
+        "latest_v",
+        "age_sec",
+        "live_floor_v",
+        "hv_floor_v",
+        "bms_state",
+        "hv_layer_ok"
+       ],
+       "additionalProperties": false
+      },
+      "staleness_sec": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "outbox_depth": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "outbox_dead_letters": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "synced_fields_count": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "configured_fields_count": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "gear": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "hvac_power": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "Off",
+        "On",
+        "Precondition",
+        "OverheatProtect",
+        null
+       ]
+      },
+      "soc_pct": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "range_km": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "inside_temp_c": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "outside_temp_c": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "last_transition": {
+       "oneOf": [
+        {
+         "$ref": "#/$defs/transition_ref"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "ts",
+      "phase",
+      "link",
+      "state_id",
+      "state_label",
+      "episode",
+      "episode_id",
+      "episode_started_ts",
+      "context",
+      "invariants",
+      "voltage_band",
+      "staleness_sec",
+      "outbox_depth",
+      "outbox_dead_letters",
+      "synced_fields_count",
+      "configured_fields_count",
+      "gear",
+      "hvac_power",
+      "soc_pct",
+      "range_km",
+      "inside_temp_c",
+      "outside_temp_c",
+      "last_transition"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "cursor_ts",
+    "live"
+   ],
+   "additionalProperties": false
+  },
+  "sse_gate_sample": {
+   "$ref": "#/$defs/gate_sample"
+  },
+  "sse_transition": {
+   "type": "object",
+   "properties": {
+    "ts": {
+     "type": "integer"
+    },
+    "action": {
+     "type": "string"
+    },
+    "from_state_id": {
+     "type": "string",
+     "enum": [
+      "s0",
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8"
+     ]
+    },
+    "to_state_id": {
+     "type": "string",
+     "enum": [
+      "s0",
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8"
+     ]
+    },
+    "invariants_held": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "TypeOK",
+       "ValidOpenEpisodes",
+       "EpisodeMatchesPhase",
+       "NoStaleContactorVoltage",
+       "EpisodeContextValid",
+       "ContactorMatchesPhase",
+       "NoDeadlock"
+      ]
+     }
+    },
+    "note": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ts",
+    "action",
+    "from_state_id",
+    "to_state_id",
+    "invariants_held",
+    "note"
+   ],
+   "additionalProperties": false
+  },
+  "sse_heartbeat": {
+   "type": "object",
+   "properties": {
+    "ts": {
+     "type": "integer"
+    },
+    "seq": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "ts",
+    "seq"
+   ],
+   "additionalProperties": false
+  },
+  "sse_bye": {
+   "type": "object",
+   "properties": {
+    "reason": {
+     "type": "string",
+     "enum": [
+      "max_events",
+      "server_shutdown",
+      "client_closed"
+     ]
+    },
+    "ts": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "reason",
+    "ts"
+   ],
+   "additionalProperties": false
+  }
+ },
+ "$ref": "#/$defs/snapshot"
+}

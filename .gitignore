@@ -1,0 +1,40 @@
+# ===== Private runtime data. None of it belongs in this repo (Two-Directory Rule: use $CONTACTOR_DATA_DIR, default ~/.contactor) =====
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.csr
+*.db
+*.db-*
+*.sqlite*
+*.bak*
+*.log
+logs/
+data/
+certs/
+keys/
+neo4j/
+server.log*
+fleet-telemetry.json
+# Personal privacy denylist (real name, handles, places): local file + CI secret only, NEVER committed
+.privacy-denylist.local
+privacy-denylist*
+# ===== Generated / downloaded =====
+target/
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+tools/
+out/
+.tla-out/
+*_TTrace_*
+states/
+# ===== Local editor / agent scratch =====
+.cursor/
+.idea/
+.vscode/
+*.whl

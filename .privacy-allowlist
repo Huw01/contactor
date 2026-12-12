@@ -1,0 +1,49 @@
+# Reviewed exceptions for scripts/privacy-guard.sh. EVERY line needs a reason. Keep this file tiny.
+# Format (whitespace separated, extra words after the last field are the comment):
+#   token   <RULE|*> <exact matched token>   synthetic constant that may appear anywhere
+#   path    <RULE|*> <shell glob>            a rule is meaningless in these files (e.g. public spec data)
+#   binary  <path> <sha256>                  image/binary a human has looked at (hash changes => re-review)
+#   identity <name> <email>                  the ONLY git author/committer identity allowed
+#   license-holder <name>                    the ONLY copyright holder allowed
+# This file and scripts/privacy-guard.sh are excluded from content scans.
+
+identity       Huw01 Huw01@users.noreply.github.com   # pseudonymous public identity
+license-holder Huw01                                  # LICENSE / README copyright line
+
+# Synthetic demo VINs (serial 000001 is not a real build). Must never be a real VIN.
+token VIN-TESLA XP7YGDEL0TB000001   # fixture / replay VIN, dashboard/api/replay-fixture.json
+token VIN-LABELLED XP7YGDEL0TB000001   # same VIN, 'vin' key form
+token VIN-TESLA XP7YGDFD0VB000001   # engine/src/vin.rs synthetic test VIN
+
+# Public spec data: Giga Berlin is a factory name in the vehicle registry, not a fingerprint.
+path FINGERPRINT-FACTORY vehicles/*
+
+# Local-only dev password in .env.example (neo4j docker one-liner, bound to 127.0.0.1).
+token SECRET-ASSIGN PASSWORD=change-me-local-only   # config/contactor.env.example (placeholder)
+# SVG outline coordinates in the public vehicle spec data look like lat/lon but are drawing geometry.
+path GPS-LAT-BARE vehicles/*
+path GPS-LON-BARE vehicles/*
+path GPS-PAIR vehicles/*
+path REAL-TELEMETRY-FLOAT vehicles/*
+
+# Generic launchd templates and docs: placeholders only (@CONTACTOR_HOME@ etc.), no user paths. render.sh writes to ~/Library/LaunchAgents at install time.
+path LAUNCHD deploy/macos/*
+path LAUNCHD docs/SELF-HOSTING.md
+
+# Synthetic replay fixture (and its copies embedded in the pages): 45.6-45.9 tokens are SoC % / power / Wh-per-km values,
+# not latitudes. Real coordinates would still trip GPS-LAT-KEY / GPS-PAIR (HIGH), which stay active here.
+path GPS-LAT-BARE dashboard/api/replay-fixture.json
+path GPS-LAT-BARE dashboard/cockpit/index.html
+path GPS-LAT-BARE dashboard/consumer/index.html
+
+# Computed trig results (headwind/crosswind of a synthetic 12.5 km/h wind), compared against Python output. Not telemetry.
+token REAL-TELEMETRY-FLOAT 8.034845121081743   # engine/src/weather.rs test
+token REAL-TELEMETRY-FLOAT 9.575555538987226   # engine/src/weather.rs test
+
+# Screenshots regenerated 2026-12-12 by scripts/capture-screenshots.py from the date-shifted synthetic fixture, eyeballed:
+# synthetic VIN, no home, no route names, no EXIF/text chunks. Hash changes => re-review.
+binary docs/assets/cockpit-overview.png 42189c67742432766f5b37fd57007fa1f9946ba7dd9be7337af21cfb0e1cbf4a
+binary docs/assets/consumer-daylight.png 47aae87cd43118f729d70cb6ac5fb200fa3e6e8c420e67cd54d8706dc9686b78
+binary docs/assets/consumer-obsidian.png 7e506d96525597f05370f712c0c3eebe52c3f4a9d5430f2225fe3139f9b33c63
+binary docs/assets/wiki-pitot.png 435ebc2c55d5ca9de8d994a052b9899dfd6adc3d41c2c0dbaaf29f50de7010ce
+binary docs/assets/wiki-tla.png 7662f28ccc41dd069e6918ea947fcad59d47a5790c49c1bf7840095da84b83b2

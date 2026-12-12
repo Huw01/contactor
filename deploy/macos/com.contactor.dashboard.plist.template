@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template. Render with deploy/macos/render.sh; do not hand-edit values into a file you commit.
+     Secrets (NEO4J_PASSWORD, Tesla tokens) never go in a plist: they live in @CONTACTOR_DATA_DIR@/.env (chmod 600). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.contactor.dashboard</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@CONTACTOR_BIN@</string>
+    <string>serve</string>
+    <string>--db</string>
+    <string>@CONTACTOR_DATA_DIR@/raw_telemetry.db</string>
+    <string>--mode</string>
+    <string>auto</string>
+    <string>--port</string>
+    <string>8767</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CONTACTOR_DATA_DIR</key>
+    <string>@CONTACTOR_DATA_DIR@</string>
+    <key>DASHBOARD_HOST</key>
+    <string>127.0.0.1</string>
+    <key>PRIVACY_MODE</key>
+    <string>false</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>@CONTACTOR_DATA_DIR@</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>@CONTACTOR_DATA_DIR@/logs/dashboard.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>@CONTACTOR_DATA_DIR@/logs/dashboard.err.log</string>
+</dict>
+</plist>

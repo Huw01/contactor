@@ -1,0 +1,36 @@
+# Security
+
+Contactor is a **read-only** telemetry tool for your own car. A leaked Tesla key or token can unlock or drive a vehicle, so the design keeps secrets out of the code, the network and git.
+
+## Security model
+
+| Property | How it is enforced |
+|---|---|
+| **No vehicle commands** | The engine has no command code path: it follows a log file, writes SQLite, and talks to Open-Meteo and a local Neo4j only. Nothing calls wake or any `/command/` endpoint. |
+| **Localhost only** | The dashboard launcher binds `127.0.0.1` and exits if `DASHBOARD_HOST` is anything else. The engine refuses non-local Neo4j endpoints. Docker publishes `127.0.0.1:8767` only. |
+| **Read-only data access** | The dashboard API opens SQLite with `mode=ro` and only handles GET. POST/PUT/DELETE return 405. |
+| **No auth, so no exposure** | The dashboard has no login. Never expose it. For remote use, put an authenticated tunnel or proxy in front. |
+| **Minimal-scope Fleet API keys** | Request `openid`, `offline_access`, `vehicle_device_data`. Add `vehicle_cmds` only if Tesla requires it for your telemetry-config push, and only for that step. |
+| **Secrets live outside git** | The Two-Directory Rule: `$CONTACTOR_DATA_DIR` (default `~/.contactor`) holds `.env`, tokens, keys, certs, DB. `.gitignore` blocks them; `scripts/privacy-guard.sh` scans staged and tracked files; the pre-commit hook runs it. |
+| **Privacy mode** | `--privacy` / `PRIVACY_MODE=true` fuzzes VIN, GPS and home server-side before any view renders. |
+| **Synthetic bundled data** | The repo ships fake VINs and a synthetic replay. Real VINs and coordinates must never appear in code, tests, fixtures or screenshots. |
+
+## Never do this
+
+- Commit, paste, screenshot or send a private key, refresh token, client secret, `.env`, VIN or home coordinates. Refer to secrets by file path only.
+- Bind the dashboard to `0.0.0.0` or port-forward it. (The only exception is the in-container bind used by `deploy/docker-compose.yml`, which Docker publishes on loopback.)
+- Add a command feature without: its own scope, a log line per command, a confirmation step, and no public endpoint without authentication.
+
+## If a secret leaks
+
+1. **Revoke first**: rotate the client secret at developer.tesla.com, revoke the refresh token (sign out all sessions in your Tesla account), remove the virtual key from the car's Locks screen if a private key leaked, regenerate certs.
+2. Then remove it from git history (`git filter-repo`) and force-push. Deleting the file in a new commit is not enough.
+3. Assume anything pushed to a public repo was copied.
+
+## Reporting a vulnerability
+
+Use GitHub's private reporting: **Security tab → "Report a vulnerability"** on [github.com/Huw01/contactor](https://github.com/Huw01/contactor). Please do not open a public issue for a security problem, and do not include real VINs, tokens or coordinates in reports. You will get an acknowledgement within 7 days. Fixes for confirmed issues ship as a patch release with a short advisory.
+
+## Scope
+
+In scope: the engine, dashboard, scripts and deploy files in this repo. Out of scope: Tesla's Fleet API, `fleet-telemetry`, `vehicle-command` and your own infrastructure.

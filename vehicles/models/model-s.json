@@ -1,0 +1,869 @@
+{
+ "family": "model-s",
+ "display_name": "Tesla Model S",
+ "vin_char4": "S",
+ "schema_version": 1,
+ "primary_generation": "palladium",
+ "notes": [
+  "Official = Tesla Owner's Manual dimension/weight tables (tesla.com blocks scripted fetches with 403 for some pages; the en_us Palladium page and en_cn Raven page were read).",
+  "Values labelled inferred are third-party or derived and should be replaced if a VIN-specific source (Monroney, firmware/vehicle config) disagrees.",
+  "Palladium width_mirrors_folded is the manual's \"excluding mirrors\" width (1987); third-party sites list 1963 mm with mirrors folded. Raven value 1964 is manual \"excluding mirrors\" as well.",
+  "Tesla Raven manual weight table only lists 75D/100D/P100D; LR+ and Performance curb weights are third-party (inferred).",
+  "Overall height and ground clearance depend on air-suspension setting; defaults noted per generation."
+ ],
+ "generations": [
+  {
+   "id": "raven",
+   "name": "Raven (Model S 2019-2020 LR+/Performance)",
+   "years": {
+    "start": 2019,
+    "end": 2020,
+    "note": "Raven facelift mid-2019; LR+ and Performance sold into early 2021 before the Palladium refresh"
+   },
+   "dimensions_mm": {
+    "length": 4970,
+    "width_mirrors_folded": 1964,
+    "width_with_mirrors": 2189,
+    "height": 1445,
+    "wheelbase": 2960,
+    "track_front": 1662,
+    "track_rear": 1700,
+    "ground_clearance": 138,
+    "ground_clearance_range": [
+     116.8,
+     160
+    ],
+    "overhang_front": 929,
+    "overhang_rear": 1081,
+    "dimension_sources": {
+     "ground_clearance": "inferred: midpoint of air-suspension range 116.8-160 mm from the manual"
+    }
+   },
+   "aero": {
+    "cd": 0.24,
+    "frontal_area_m2": 2.34,
+    "cda_m2": 0.5616,
+    "source": [
+     "https://www.evspecifications.com/en/model/7700e2",
+     "https://nogas.es/coches/tesla/tesla-model-s-gran-autonoma-2021-2022-170/aerodinamica-consumo"
+    ],
+    "confidence": "medium (Cd third-party-cited from Tesla spec; frontal area inferred, 2.34 m2 is commonly cited Model S figure)",
+    "frontal_area_basis": "inferred"
+   },
+   "trims": [
+    {
+     "id": "ms_raven_lrp",
+     "name": "Long Range Plus (AWD, Raven)",
+     "drivetrain": "AWD dual motor (rear PMSR 285 kW / front 193 kW induction)",
+     "curb_weight_kg": 2215,
+     "curb_weight_basis": "third-party (evspecifications); inferred, not in Tesla manual",
+     "battery_chemistry": "NCA (Panasonic 18650-class cells)",
+     "usable_kwh": 98,
+     "gross_kwh": 103,
+     "nominal_voltage_v": 350,
+     "pack_basis": "inferred from ev-database 98/103 kWh, 350 V",
+     "default_wheels": "19-inch Tempest",
+     "tire_sizes": {
+      "19": "245/45R19",
+      "21": "245/35R21 front / 265/35R21 rear"
+     },
+     "source": [
+      "https://www.evspecifications.com/en/model/6178e1",
+      "https://ev-database.org/car/1323/Tesla-Model-S-Long-Range-Plus",
+      "https://www.tesla.cn/ownersmanual/2012_2020_models/en_cn/GUID-5FB8FC1E-0B1D-4ECC-99D6-4EEE2B8FB725.html",
+      "https://tirefitcheck.com/tesla/model-s/2012-2020/"
+     ]
+    },
+    {
+     "id": "ms_raven_perf",
+     "name": "Performance (AWD, Raven)",
+     "drivetrain": "AWD dual motor (rear 375 kW / front 193 kW)",
+     "curb_weight_kg": 2241,
+     "curb_weight_basis": "third-party (evspecifications); inferred, not in Tesla manual",
+     "battery_chemistry": "NCA (Panasonic 18650-class cells)",
+     "usable_kwh": 98,
+     "gross_kwh": 103,
+     "nominal_voltage_v": 350,
+     "pack_basis": "inferred: same 100D-class pack as LR+",
+     "default_wheels": "21-inch Sonic Carbon Slipstream",
+     "tire_sizes": {
+      "19": "245/45R19",
+      "21": "245/35R21 front / 265/35R21 rear"
+     },
+     "source": [
+      "https://www.evspecifications.com/en/model/7700e2",
+      "https://www.tesla.cn/ownersmanual/2012_2020_models/en_cn/GUID-5FB8FC1E-0B1D-4ECC-99D6-4EEE2B8FB725.html",
+      "https://tirefitcheck.com/tesla/model-s/2012-2020/"
+     ]
+    }
+   ],
+   "geometry_ref": "svg_views.raven / geometry_3d.raven"
+  },
+  {
+   "id": "palladium",
+   "name": "Palladium (Model S refresh, 2021-present)",
+   "years": {
+    "start": 2021,
+    "end": 2027,
+    "note": "end year inferred (still listed for 2026; confirm for MY2027 via VIN)"
+   },
+   "dimensions_mm": {
+    "length": 5021,
+    "width_mirrors_folded": 1987,
+    "width_with_mirrors": 2189,
+    "height": 1430,
+    "wheelbase": 2960,
+    "track_front": 1690,
+    "track_rear": 1690,
+    "ground_clearance": 126,
+    "ground_clearance_lowest": 117,
+    "ground_clearance_highest": 159,
+    "height_highest": 1463,
+    "overhang_front": 961,
+    "overhang_rear": 1100,
+    "plaid_overrides": {
+     "length": 5046,
+     "overhang_front": 963,
+     "overhang_rear": 1123,
+     "ground_clearance_lowest": 109
+    },
+    "dimension_sources": {
+     "ground_clearance": "official: manual, medium suspension setting (matches 1430 mm height)"
+    }
+   },
+   "aero": {
+    "cd": 0.208,
+    "frontal_area_m2": 2.34,
+    "cda_m2": 0.4867,
+    "source": [
+     "https://teslanorth.com/2021/06/10/tesla-touts-model-s-plaid-drag-coefficient-lowest-of-any-production-car/",
+     "https://nogas.es/coches/tesla/tesla-model-s-gran-autonoma-2021-2022-170/aerodinamica-consumo"
+    ],
+    "confidence": "high for Cd (Tesla-stated, Plaid launch; applied to Dual Motor as inferred); frontal area inferred (2.34 m2 commonly cited)",
+    "frontal_area_basis": "inferred"
+   },
+   "trims": [
+    {
+     "id": "ms_pal_dm",
+     "name": "Dual Motor AWD (Long Range)",
+     "drivetrain": "AWD dual motor",
+     "curb_weight_kg": 2075,
+     "curb_weight_basis": "official: Tesla manual \"Model S\"",
+     "battery_chemistry": "NCA/NCM-type Li-ion (Tesla does not publish exact chemistry; inferred)",
+     "usable_kwh": 95,
+     "gross_kwh": 100,
+     "nominal_voltage_v": 450,
+     "pack_basis": "voltage official (manual via Electrek); kWh inferred from ev-database/MotorTrend",
+     "default_wheels": "19-inch Tempest (21-inch Arachnid optional)",
+     "tire_sizes": {
+      "19": "255/45R19 front / 285/40R19 rear (third-party, low confidence)",
+      "21": "265/35R21 front / 295/30R21 rear"
+     },
+     "source": [
+      "https://www.tesla.com/ownersmanual/models/en_us/GUID-91E5877F-3CD2-4B3B-B2B8-B5DB4A6C0A05.html",
+      "https://electrek.co/2021/06/17/tesla-reduced-energy-capacity-battery-pack-new-model-s/",
+      "https://ev-database.org/car/1405/Tesla-Model-S-Plaid",
+      "https://unpluggedperformance.com/tesla-model-s/wheel-and-tire-guide/"
+     ]
+    },
+    {
+     "id": "ms_pal_plaid",
+     "name": "Plaid (Tri-Motor AWD)",
+     "drivetrain": "AWD tri-motor (1 front + 2 rear)",
+     "curb_weight_kg": 2192,
+     "curb_weight_basis": "official: Tesla manual \"Model S Plaid\" (third-party lists 2183-2241)",
+     "battery_chemistry": "NCA/NCM-type Li-ion (inferred)",
+     "usable_kwh": 95,
+     "gross_kwh": 100,
+     "nominal_voltage_v": 450,
+     "pack_basis": "voltage official (manual via Electrek); kWh inferred from ev-database/MotorTrend",
+     "default_wheels": "21-inch Arachnid",
+     "tire_sizes": {
+      "19": "255/45R19 front / 285/40R19 rear (third-party, low confidence)",
+      "21": "265/35R21 front / 295/30R21 rear"
+     },
+     "source": [
+      "https://www.tesla.com/ownersmanual/models/en_us/GUID-91E5877F-3CD2-4B3B-B2B8-B5DB4A6C0A05.html",
+      "https://electrek.co/2021/06/17/tesla-reduced-energy-capacity-battery-pack-new-model-s/",
+      "https://ev-database.org/car/1405/Tesla-Model-S-Plaid",
+      "https://www.evspecifications.com/en/model/500c10a",
+      "https://unpluggedperformance.com/tesla-model-s/wheel-and-tire-guide/"
+     ]
+    }
+   ],
+   "geometry_ref": "svg_views (top level) / geometry_3d (top level)"
+  }
+ ],
+ "svg_views": {
+  "side": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model S Palladium side view, scale-true silhouette\"><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a8699\" stroke-width=\"0.6\" stroke-dasharray=\"3 2\"/><polygon points=\"44.35,101.4 45.59,108.49 49.95,119.13 63.03,120.46 106.61,120.02 293.39,120.02 338.53,119.13 350.98,115.59 355.65,101.4 355.65,87.22 350.98,74.8 338.53,69.04 318.29,62.39 293.39,52.2 262.26,42.44 231.13,39.78 206.23,39.34 187.55,40.67 173.54,46.43 156.42,58.85 137.74,71.26 122.17,75.69 91.04,80.12 66.14,87.22 52.13,92.54 44.35,101.4\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><polyline points=\"147.08,65.94 175.1,48.21 206.23,43.33 237.36,43.77 268.49,48.21 299.62,57.07 277.83,64.16 162.64,65.94\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\" stroke-opacity=\"0.8\"/><circle cx=\"103.93\" cy=\"105.93\" r=\"24.27\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><circle cx=\"103.93\" cy=\"105.93\" r=\"22.07\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"1\"/><circle cx=\"103.93\" cy=\"105.93\" r=\"12.14\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\"/><circle cx=\"287.45\" cy=\"105.93\" r=\"24.27\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><circle cx=\"287.45\" cy=\"105.93\" r=\"22.07\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"1\"/><circle cx=\"287.45\" cy=\"105.93\" r=\"12.14\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\"/><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"44.34899999999999\" y1=\"139\" x2=\"355.651\" y2=\"139\"/><line x1=\"44.34899999999999\" y1=\"136.5\" x2=\"44.34899999999999\" y2=\"141.5\"/><line x1=\"355.651\" y1=\"136.5\" x2=\"355.651\" y2=\"141.5\"/><text x=\"200\" y=\"136.5\" text-anchor=\"middle\">L 5021 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"103.93099999999998\" y1=\"152\" x2=\"287.451\" y2=\"152\"/><line x1=\"103.93099999999998\" y1=\"149.5\" x2=\"103.93099999999998\" y2=\"154.5\"/><line x1=\"287.451\" y1=\"149.5\" x2=\"287.451\" y2=\"154.5\"/><text x=\"195.691\" y=\"149.5\" text-anchor=\"middle\">wheelbase 2960 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"361.651\" y1=\"39.34\" x2=\"361.651\" y2=\"128\"/><line x1=\"359.151\" y1=\"39.34\" x2=\"364.151\" y2=\"39.34\"/><line x1=\"359.151\" y1=\"128\" x2=\"364.151\" y2=\"128\"/><text x=\"365.651\" y=\"86.17\" text-anchor=\"start\">H 1430</text></g></svg>",
+  "front": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model S Palladium front view, scale-true silhouette\"><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a8699\" stroke-width=\"0.6\" stroke-dasharray=\"3 2\"/><polygon points=\"200,120.19 256.67,120.19 260.37,108.87 261.6,87.85 261.29,73.3 259.13,66.83 251.74,58.74 243.12,44.19 236.96,39.34 163.04,39.34 156.88,44.19 148.26,58.74 140.87,66.83 138.71,73.3 138.4,87.85 139.63,108.87 143.33,120.19 200,120.19\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><rect x=\"140.01\" y=\"83.86\" width=\"15.19\" height=\"44.14\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.5\" stroke=\"#7a8699\" stroke-width=\"0.9\"/><rect x=\"132.14\" y=\"68.6\" width=\"9.3\" height=\"5.58\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><rect x=\"244.8\" y=\"83.86\" width=\"15.19\" height=\"44.14\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.5\" stroke=\"#7a8699\" stroke-width=\"0.9\"/><rect x=\"258.56\" y=\"68.6\" width=\"9.3\" height=\"5.58\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"132.14100000000002\" y1=\"139\" x2=\"267.859\" y2=\"139\"/><line x1=\"132.14100000000002\" y1=\"136.5\" x2=\"132.14100000000002\" y2=\"141.5\"/><line x1=\"267.859\" y1=\"136.5\" x2=\"267.859\" y2=\"141.5\"/><text x=\"200\" y=\"136.5\" text-anchor=\"middle\">W with mirrors 2189 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"138.403\" y1=\"151\" x2=\"261.597\" y2=\"151\"/><line x1=\"138.403\" y1=\"148.5\" x2=\"138.403\" y2=\"153.5\"/><line x1=\"261.597\" y1=\"148.5\" x2=\"261.597\" y2=\"153.5\"/><text x=\"200\" y=\"148.5\" text-anchor=\"middle\">W body 1987 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"275.859\" y1=\"39.34\" x2=\"275.859\" y2=\"128\"/><line x1=\"273.359\" y1=\"39.34\" x2=\"278.359\" y2=\"39.34\"/><line x1=\"273.359\" y1=\"128\" x2=\"278.359\" y2=\"128\"/><text x=\"279.859\" y=\"86.17\" text-anchor=\"start\">H 1430</text></g><text x=\"200\" y=\"164\" text-anchor=\"middle\" font-size=\"6.5\" font-family=\"sans-serif\" fill=\"#7a8699\">track F 1690 / R 1690 mm</text></svg>",
+  "top": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model S Palladium top view, scale-true silhouette\"><polygon points=\"44.35,59.36 47.46,45.81 56.8,33.49 75.48,26.1 106.61,23.33 153.3,22.4 277.83,22.4 324.52,24.25 344.76,28.56 354.09,38.42 355.65,50.12 355.65,117.88 354.09,129.58 344.76,139.44 324.52,143.75 277.83,145.6 153.3,145.6 106.61,144.67 75.48,141.9 56.8,134.51 47.46,122.19 44.35,108.64\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><polygon points=\"143.97,40.88 175.1,45.81 274.71,45.81 305.84,40.88 305.84,127.12 274.71,122.19 175.1,122.19 143.97,127.12\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\"/><rect x=\"132.16\" y=\"143.74\" width=\"11.16\" height=\"4.4\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><rect x=\"81.86\" y=\"143.83\" width=\"44.14\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><rect x=\"265.38\" y=\"143.83\" width=\"44.14\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><rect x=\"132.16\" y=\"19.86\" width=\"11.16\" height=\"4.4\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><rect x=\"81.86\" y=\"24.17\" width=\"44.14\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><rect x=\"265.38\" y=\"24.17\" width=\"44.14\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"44.34899999999999\" y1=\"170\" x2=\"355.651\" y2=\"170\"/><line x1=\"44.34899999999999\" y1=\"167.5\" x2=\"44.34899999999999\" y2=\"172.5\"/><line x1=\"355.651\" y1=\"167.5\" x2=\"355.651\" y2=\"172.5\"/><text x=\"200\" y=\"167.5\" text-anchor=\"middle\">L 5021 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"363.651\" y1=\"16.141000000000005\" x2=\"363.651\" y2=\"151.85899999999998\"/><line x1=\"361.151\" y1=\"16.141000000000005\" x2=\"366.151\" y2=\"16.141000000000005\"/><line x1=\"361.151\" y1=\"151.85899999999998\" x2=\"366.151\" y2=\"151.85899999999998\"/><text x=\"367.651\" y=\"86.5\" text-anchor=\"start\">W 2189</text></g></svg>",
+  "generation": "palladium",
+  "raven": {
+   "side": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model S Raven side view, scale-true silhouette\"><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a8699\" stroke-width=\"0.6\" stroke-dasharray=\"3 2\"/><polygon points=\"45.93,101.12 47.16,108.29 51.48,119.04 64.42,120.38 107.56,119.94 292.44,119.94 337.12,119.04 349.45,115.46 354.07,101.12 354.07,86.79 349.45,74.25 337.12,68.42 317.09,61.7 292.44,51.4 261.63,41.55 230.81,38.86 206.16,38.41 187.67,39.75 173.81,45.58 156.86,58.12 138.37,70.66 122.97,75.14 92.15,79.62 67.5,86.79 53.63,92.16 45.93,101.12\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><polyline points=\"147.62,65.29 175.35,47.37 206.16,42.44 236.98,42.89 267.79,47.37 298.6,56.33 277.03,63.5 163.02,65.29\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\" stroke-opacity=\"0.8\"/><circle cx=\"103.53\" cy=\"106.18\" r=\"24.02\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><circle cx=\"103.53\" cy=\"106.18\" r=\"21.82\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"1\"/><circle cx=\"103.53\" cy=\"106.18\" r=\"12\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\"/><circle cx=\"287.05\" cy=\"106.18\" r=\"24.02\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><circle cx=\"287.05\" cy=\"106.18\" r=\"21.82\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"1\"/><circle cx=\"287.05\" cy=\"106.18\" r=\"12\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\"/><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"45.93000000000001\" y1=\"139\" x2=\"354.07\" y2=\"139\"/><line x1=\"45.93000000000001\" y1=\"136.5\" x2=\"45.93000000000001\" y2=\"141.5\"/><line x1=\"354.07\" y1=\"136.5\" x2=\"354.07\" y2=\"141.5\"/><text x=\"200\" y=\"136.5\" text-anchor=\"middle\">L 4970 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"103.528\" y1=\"152\" x2=\"287.048\" y2=\"152\"/><line x1=\"103.528\" y1=\"149.5\" x2=\"103.528\" y2=\"154.5\"/><line x1=\"287.048\" y1=\"149.5\" x2=\"287.048\" y2=\"154.5\"/><text x=\"195.288\" y=\"149.5\" text-anchor=\"middle\">wheelbase 2960 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"360.07\" y1=\"38.41\" x2=\"360.07\" y2=\"128\"/><line x1=\"357.57\" y1=\"38.41\" x2=\"362.57\" y2=\"38.41\"/><line x1=\"357.57\" y1=\"128\" x2=\"362.57\" y2=\"128\"/><text x=\"364.07\" y=\"85.705\" text-anchor=\"start\">H 1445</text></g></svg>",
+   "front": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model S Raven front view, scale-true silhouette\"><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a8699\" stroke-width=\"0.6\" stroke-dasharray=\"3 2\"/><polygon points=\"200,119.44 256.01,119.44 259.67,108.1 260.88,87.03 260.58,72.44 258.45,65.96 251.14,57.86 242.62,43.27 236.53,38.41 163.47,38.41 157.38,43.27 148.86,57.86 141.55,65.96 139.42,72.44 139.12,87.03 140.33,108.1 143.99,119.44 200,119.44\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><rect x=\"140.88\" y=\"84.35\" width=\"15.19\" height=\"43.65\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.5\" stroke=\"#7a8699\" stroke-width=\"0.9\"/><rect x=\"132.14\" y=\"67.97\" width=\"9.3\" height=\"5.58\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><rect x=\"243.93\" y=\"84.35\" width=\"15.19\" height=\"43.65\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.5\" stroke=\"#7a8699\" stroke-width=\"0.9\"/><rect x=\"258.56\" y=\"67.97\" width=\"9.3\" height=\"5.58\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"132.14100000000002\" y1=\"139\" x2=\"267.859\" y2=\"139\"/><line x1=\"132.14100000000002\" y1=\"136.5\" x2=\"132.14100000000002\" y2=\"141.5\"/><line x1=\"267.859\" y1=\"136.5\" x2=\"267.859\" y2=\"141.5\"/><text x=\"200\" y=\"136.5\" text-anchor=\"middle\">W with mirrors 2189 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"139.11599999999999\" y1=\"151\" x2=\"260.884\" y2=\"151\"/><line x1=\"139.11599999999999\" y1=\"148.5\" x2=\"139.11599999999999\" y2=\"153.5\"/><line x1=\"260.884\" y1=\"148.5\" x2=\"260.884\" y2=\"153.5\"/><text x=\"200\" y=\"148.5\" text-anchor=\"middle\">W body 1964 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"275.859\" y1=\"38.41\" x2=\"275.859\" y2=\"128\"/><line x1=\"273.359\" y1=\"38.41\" x2=\"278.359\" y2=\"38.41\"/><line x1=\"273.359\" y1=\"128\" x2=\"278.359\" y2=\"128\"/><text x=\"279.859\" y=\"85.705\" text-anchor=\"start\">H 1445</text></g><text x=\"200\" y=\"164\" text-anchor=\"middle\" font-size=\"6.5\" font-family=\"sans-serif\" fill=\"#7a8699\">track F 1662 / R 1700 mm</text></svg>",
+   "top": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model S Raven top view, scale-true silhouette\"><polygon points=\"45.93,59.65 49.01,46.25 58.26,34.08 76.74,26.77 107.56,24.03 153.78,23.12 277.03,23.12 323.26,24.94 343.29,29.2 352.53,38.95 354.07,50.51 354.07,117.49 352.53,129.05 343.29,138.8 323.26,143.06 277.03,144.88 153.78,144.88 107.56,143.97 76.74,141.23 58.26,133.92 49.01,121.75 45.93,108.35\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/><polygon points=\"144.53,41.38 175.35,46.25 273.95,46.25 304.77,41.38 304.77,126.62 273.95,121.75 175.35,121.75 144.53,126.62\" fill=\"none\" stroke=\"#7a8699\" stroke-width=\"0.7\"/><rect x=\"132.79\" y=\"143.02\" width=\"11.16\" height=\"5.12\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><rect x=\"81.7\" y=\"142.96\" width=\"43.65\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><rect x=\"265.22\" y=\"144.14\" width=\"43.65\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><rect x=\"132.79\" y=\"19.86\" width=\"11.16\" height=\"5.11\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.22\" stroke=\"#7a8699\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/><rect x=\"81.7\" y=\"25.04\" width=\"43.65\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><rect x=\"265.22\" y=\"23.86\" width=\"43.65\" height=\"15.19\" rx=\"1.5\" fill=\"#7a8699\" fill-opacity=\"0.45\" stroke=\"#7a8699\" stroke-width=\"0.8\"/><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"45.93000000000001\" y1=\"170\" x2=\"354.07\" y2=\"170\"/><line x1=\"45.93000000000001\" y1=\"167.5\" x2=\"45.93000000000001\" y2=\"172.5\"/><line x1=\"354.07\" y1=\"167.5\" x2=\"354.07\" y2=\"172.5\"/><text x=\"200\" y=\"167.5\" text-anchor=\"middle\">L 4970 mm</text></g><g stroke=\"#7a8699\" stroke-width=\"0.6\" fill=\"#7a8699\" font-size=\"6.5\" font-family=\"sans-serif\"><line x1=\"362.07\" y1=\"16.141000000000005\" x2=\"362.07\" y2=\"151.85899999999998\"/><line x1=\"359.57\" y1=\"16.141000000000005\" x2=\"364.57\" y2=\"16.141000000000005\"/><line x1=\"359.57\" y1=\"151.85899999999998\" x2=\"364.57\" y2=\"151.85899999999998\"/><text x=\"366.07\" y=\"86.5\" text-anchor=\"start\">W 2189</text></g></svg>"
+  }
+ },
+ "geometry_3d": {
+  "units": "mm",
+  "axes": "x=forward from front bumper, y=left(+)/right(-) of centerline, z=up from ground",
+  "bounding_box": {
+   "length": 5021,
+   "width_body": 1987,
+   "width_with_mirrors": 2189,
+   "height": 1430,
+   "min": [
+    0,
+    -1094.5,
+    0
+   ],
+   "max": [
+    5021,
+    1094.5,
+    1430
+   ]
+  },
+  "wheelbase": 2960,
+  "overhang_front": 961,
+  "overhang_rear": 1100,
+  "wheel_radius_mm": 356,
+  "wheel_centers_xz": [
+   [
+    961,
+    356
+   ],
+   [
+    3921,
+    356
+   ]
+  ],
+  "track_front": 1690,
+  "track_rear": 1690,
+  "side_profile_xz": [
+   [
+    0,
+    429
+   ],
+   [
+    20.08,
+    314.6
+   ],
+   [
+    90.38,
+    143
+   ],
+   [
+    301.26,
+    121.55
+   ],
+   [
+    1004.2,
+    128.7
+   ],
+   [
+    4016.8,
+    128.7
+   ],
+   [
+    4744.84,
+    143
+   ],
+   [
+    4945.68,
+    200.2
+   ],
+   [
+    5021,
+    429
+   ],
+   [
+    5021,
+    657.8
+   ],
+   [
+    4945.68,
+    858
+   ],
+   [
+    4744.84,
+    950.95
+   ],
+   [
+    4418.48,
+    1058.2
+   ],
+   [
+    4016.8,
+    1222.65
+   ],
+   [
+    3514.7,
+    1379.95
+   ],
+   [
+    3012.6,
+    1422.85
+   ],
+   [
+    2610.92,
+    1430
+   ],
+   [
+    2309.66,
+    1408.55
+   ],
+   [
+    2083.71,
+    1315.6
+   ],
+   [
+    1807.56,
+    1115.4
+   ],
+   [
+    1506.3,
+    915.2
+   ],
+   [
+    1255.25,
+    843.7
+   ],
+   [
+    753.15,
+    772.2
+   ],
+   [
+    351.47,
+    657.8
+   ],
+   [
+    125.53,
+    572
+   ],
+   [
+    0,
+    429
+   ]
+  ],
+  "top_profile_xy": [
+   [
+    0,
+    397.4
+   ],
+   [
+    50.21,
+    615.97
+   ],
+   [
+    200.84,
+    814.67
+   ],
+   [
+    502.1,
+    933.89
+   ],
+   [
+    1004.2,
+    978.6
+   ],
+   [
+    1757.35,
+    993.5
+   ],
+   [
+    3765.75,
+    993.5
+   ],
+   [
+    4518.9,
+    963.7
+   ],
+   [
+    4845.26,
+    894.15
+   ],
+   [
+    4995.89,
+    735.19
+   ],
+   [
+    5021,
+    546.43
+   ],
+   [
+    5021,
+    -546.43
+   ],
+   [
+    4995.89,
+    -735.19
+   ],
+   [
+    4845.26,
+    -894.15
+   ],
+   [
+    4518.9,
+    -963.7
+   ],
+   [
+    3765.75,
+    -993.5
+   ],
+   [
+    1757.35,
+    -993.5
+   ],
+   [
+    1004.2,
+    -978.6
+   ],
+   [
+    502.1,
+    -933.89
+   ],
+   [
+    200.84,
+    -814.67
+   ],
+   [
+    50.21,
+    -615.97
+   ],
+   [
+    0,
+    -397.4
+   ]
+  ],
+  "front_profile_yz": [
+   [
+    0,
+    126
+   ],
+   [
+    914.02,
+    126
+   ],
+   [
+    973.63,
+    308.56
+   ],
+   [
+    993.5,
+    647.6
+   ],
+   [
+    988.53,
+    882.32
+   ],
+   [
+    953.76,
+    986.64
+   ],
+   [
+    834.54,
+    1117.04
+   ],
+   [
+    695.45,
+    1351.76
+   ],
+   [
+    596.1,
+    1430
+   ],
+   [
+    -596.1,
+    1430
+   ],
+   [
+    -695.45,
+    1351.76
+   ],
+   [
+    -834.54,
+    1117.04
+   ],
+   [
+    -953.76,
+    986.64
+   ],
+   [
+    -988.53,
+    882.32
+   ],
+   [
+    -993.5,
+    647.6
+   ],
+   [
+    -973.63,
+    308.56
+   ],
+   [
+    -914.02,
+    126
+   ],
+   [
+    0,
+    126
+   ]
+  ],
+  "basis": "parametric stylised silhouette: exact manual dimensions, hand-fit curve shape (inferred), not CAD",
+  "generation": "palladium",
+  "raven": {
+   "units": "mm",
+   "axes": "x=forward from front bumper, y=left(+)/right(-) of centerline, z=up from ground",
+   "bounding_box": {
+    "length": 4970,
+    "width_body": 1964,
+    "width_with_mirrors": 2189,
+    "height": 1445,
+    "min": [
+     0,
+     -1094.5,
+     0
+    ],
+    "max": [
+     4970,
+     1094.5,
+     1445
+    ]
+   },
+   "wheelbase": 2960,
+   "overhang_front": 929,
+   "overhang_rear": 1081,
+   "wheel_radius_mm": 352,
+   "wheel_centers_xz": [
+    [
+     929,
+     352
+    ],
+    [
+     3889,
+     352
+    ]
+   ],
+   "track_front": 1662,
+   "track_rear": 1700,
+   "side_profile_xz": [
+    [
+     0,
+     433.5
+    ],
+    [
+     19.88,
+     317.9
+    ],
+    [
+     89.46,
+     144.5
+    ],
+    [
+     298.2,
+     122.83
+    ],
+    [
+     994,
+     130.05
+    ],
+    [
+     3976,
+     130.05
+    ],
+    [
+     4696.65,
+     144.5
+    ],
+    [
+     4895.45,
+     202.3
+    ],
+    [
+     4970,
+     433.5
+    ],
+    [
+     4970,
+     664.7
+    ],
+    [
+     4895.45,
+     867
+    ],
+    [
+     4696.65,
+     960.93
+    ],
+    [
+     4373.6,
+     1069.3
+    ],
+    [
+     3976,
+     1235.47
+    ],
+    [
+     3479,
+     1394.43
+    ],
+    [
+     2982,
+     1437.78
+    ],
+    [
+     2584.4,
+     1445
+    ],
+    [
+     2286.2,
+     1423.33
+    ],
+    [
+     2062.55,
+     1329.4
+    ],
+    [
+     1789.2,
+     1127.1
+    ],
+    [
+     1491,
+     924.8
+    ],
+    [
+     1242.5,
+     852.55
+    ],
+    [
+     745.5,
+     780.3
+    ],
+    [
+     347.9,
+     664.7
+    ],
+    [
+     124.25,
+     578
+    ],
+    [
+     0,
+     433.5
+    ]
+   ],
+   "top_profile_xy": [
+    [
+     0,
+     392.8
+    ],
+    [
+     49.7,
+     608.84
+    ],
+    [
+     198.8,
+     805.24
+    ],
+    [
+     497,
+     923.08
+    ],
+    [
+     994,
+     967.27
+    ],
+    [
+     1739.5,
+     982
+    ],
+    [
+     3727.5,
+     982
+    ],
+    [
+     4473,
+     952.54
+    ],
+    [
+     4796.05,
+     883.8
+    ],
+    [
+     4945.15,
+     726.68
+    ],
+    [
+     4970,
+     540.1
+    ],
+    [
+     4970,
+     -540.1
+    ],
+    [
+     4945.15,
+     -726.68
+    ],
+    [
+     4796.05,
+     -883.8
+    ],
+    [
+     4473,
+     -952.54
+    ],
+    [
+     3727.5,
+     -982
+    ],
+    [
+     1739.5,
+     -982
+    ],
+    [
+     994,
+     -967.27
+    ],
+    [
+     497,
+     -923.08
+    ],
+    [
+     198.8,
+     -805.24
+    ],
+    [
+     49.7,
+     -608.84
+    ],
+    [
+     0,
+     -392.8
+    ]
+   ],
+   "front_profile_yz": [
+    [
+     0,
+     138
+    ],
+    [
+     903.44,
+     138
+    ],
+    [
+     962.36,
+     320.98
+    ],
+    [
+     982,
+     660.8
+    ],
+    [
+     977.09,
+     896.06
+    ],
+    [
+     942.72,
+     1000.62
+    ],
+    [
+     824.88,
+     1131.32
+    ],
+    [
+     687.4,
+     1366.58
+    ],
+    [
+     589.2,
+     1445
+    ],
+    [
+     -589.2,
+     1445
+    ],
+    [
+     -687.4,
+     1366.58
+    ],
+    [
+     -824.88,
+     1131.32
+    ],
+    [
+     -942.72,
+     1000.62
+    ],
+    [
+     -977.09,
+     896.06
+    ],
+    [
+     -982,
+     660.8
+    ],
+    [
+     -962.36,
+     320.98
+    ],
+    [
+     -903.44,
+     138
+    ],
+    [
+     0,
+     138
+    ]
+   ],
+   "basis": "parametric stylised silhouette: exact manual dimensions, hand-fit curve shape (inferred), not CAD"
+  }
+ },
+ "sources": [
+  "https://www.tesla.com/ownersmanual/models/en_us/GUID-91E5877F-3CD2-4B3B-B2B8-B5DB4A6C0A05.html",
+  "https://www.tesla.com/ownersmanual/2012_2020_models/en_us/GUID-5FB8FC1E-0B1D-4ECC-99D6-4EEE2B8FB725.html",
+  "https://www.tesla.cn/ownersmanual/2012_2020_models/en_cn/GUID-5FB8FC1E-0B1D-4ECC-99D6-4EEE2B8FB725.html",
+  "https://www.tesla.cn/ownersmanual/models/en_cn/GUID-91E5877F-3CD2-4B3B-B2B8-B5DB4A6C0A05.html",
+  "https://www.evspecifications.com/en/model/6178e1",
+  "https://www.evspecifications.com/en/model/7700e2",
+  "https://www.evspecifications.com/en/model/500c10a",
+  "https://ev-database.org/car/1323/Tesla-Model-S-Long-Range-Plus",
+  "https://ev-database.org/car/1405/Tesla-Model-S-Plaid",
+  "https://electrek.co/2021/06/17/tesla-reduced-energy-capacity-battery-pack-new-model-s/",
+  "https://teslanorth.com/2021/06/10/tesla-touts-model-s-plaid-drag-coefficient-lowest-of-any-production-car/",
+  "https://nogas.es/coches/tesla/tesla-model-s-gran-autonoma-2021-2022-170/aerodinamica-consumo",
+  "https://tirefitcheck.com/tesla/model-s/2012-2020/",
+  "https://unpluggedperformance.com/tesla-model-s/wheel-and-tire-guide/"
+ ],
+ "source_notes": {
+  "official": [
+   "https://www.tesla.com/ownersmanual/models/en_us/GUID-91E5877F-3CD2-4B3B-B2B8-B5DB4A6C0A05.html",
+   "https://www.tesla.com/ownersmanual/2012_2020_models/en_us/GUID-5FB8FC1E-0B1D-4ECC-99D6-4EEE2B8FB725.html",
+   "https://www.tesla.cn/ownersmanual/2012_2020_models/en_cn/GUID-5FB8FC1E-0B1D-4ECC-99D6-4EEE2B8FB725.html",
+   "https://www.tesla.cn/ownersmanual/models/en_cn/GUID-91E5877F-3CD2-4B3B-B2B8-B5DB4A6C0A05.html"
+  ],
+  "electrek": "quotes official manual voltage",
+  "third_party": [
+   "https://www.evspecifications.com/en/model/6178e1",
+   "https://www.evspecifications.com/en/model/7700e2",
+   "https://www.evspecifications.com/en/model/500c10a",
+   "https://ev-database.org/car/1323/Tesla-Model-S-Long-Range-Plus",
+   "https://ev-database.org/car/1405/Tesla-Model-S-Plaid",
+   "https://nogas.es/coches/tesla/tesla-model-s-gran-autonoma-2021-2022-170/aerodinamica-consumo",
+   "https://tirefitcheck.com/tesla/model-s/2012-2020/",
+   "https://unpluggedperformance.com/tesla-model-s/wheel-and-tire-guide/",
+   "https://teslanorth.com/2021/06/10/tesla-touts-model-s-plaid-drag-coefficient-lowest-of-any-production-car/"
+  ],
+  "inferred": [
+   "frontal_area_m2 (all)",
+   "Raven LR+/Performance curb weight",
+   "usable/gross kWh",
+   "Raven ground_clearance",
+   "Palladium Dual Motor Cd (Tesla stated 0.208 for Plaid)",
+   "Palladium 19-inch tire sizes",
+   "geometry_3d curve shapes",
+   "Palladium end year"
+  ]
+ }
+}

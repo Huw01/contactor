@@ -1,0 +1,11 @@
+*
+!engine/Cargo.toml
+!engine/Cargo.lock
+!engine/src
+!dashboard/cockpit/index.html
+!dashboard/consumer/index.html
+!dashboard/wiki/index.html
+!dashboard/api/schema.json
+!dashboard/api/replay-fixture.json
+!vehicles/registry.json
+!vehicles/vin-decoder.json

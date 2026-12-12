@@ -1,0 +1,1025 @@
+{
+ "family": "model-3",
+ "display_name": "Tesla Model 3",
+ "vin_char4": "3",
+ "wheel_options": [
+  {
+   "id": "18-aero",
+   "name": "18\" Aero (Legacy) / Photon (Highland)",
+   "size_in": 18,
+   "tire": "235/45R18",
+   "rolling_radius_mm": 334
+  },
+  {
+   "id": "19-sport",
+   "name": "19\" Sport / Nova",
+   "size_in": 19,
+   "tire": "235/40R19",
+   "rolling_radius_mm": 340
+  },
+  {
+   "id": "20-performance",
+   "name": "20\" Überturbine (Legacy) / Warp (Highland)",
+   "size_in": 20,
+   "tire": "235/35R20 (front), 275/30R20 (rear, Highland Performance)",
+   "rolling_radius_mm": 336
+  }
+ ],
+ "generations": [
+  {
+   "id": "legacy",
+   "name": "Model 3 (2017–2023)",
+   "years": [
+    2017,
+    2023
+   ],
+   "dimensions_mm": {
+    "length": 4694,
+    "width_mirrors_folded": 1933,
+    "width_with_mirrors": 2088,
+    "width_without_mirrors": 1850,
+    "height": 1443,
+    "wheelbase": 2875,
+    "track_front": 1580,
+    "track_rear": 1580,
+    "ground_clearance": 138,
+    "overhang_front": 841,
+    "overhang_rear": 978,
+    "source": "https://www.tesla.cn/ownersmanual/2017_2023_model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+    "confidence": "official"
+   },
+   "aero": {
+    "cd": 0.23,
+    "frontal_area_m2": 2.22,
+    "cda_m2": 0.511,
+    "cd_confidence": "official",
+    "frontal_area_confidence": "inferred",
+    "source": "Cd 0.23 per Tesla (as quoted by InsideEVs); 2.22 m² frontal area from clockwatts.com list; CdA = 0.23×2.22",
+    "confidence": "inferred"
+   },
+   "trims": [
+    {
+     "id": "legacy-rwd-lfp",
+     "name": "Standard Range Plus / RWD (LFP)",
+     "years": [
+      2021,
+      2023
+     ],
+     "drivetrain": "RWD",
+     "curb_weight_kg": 1751,
+     "curb_weight_source": "Owner's manual, China-built Standard Range LFP (front 844 / rear 907)",
+     "battery_chemistry": "LFP (CATL prismatic, 108s1p)",
+     "usable_kwh": 57.5,
+     "gross_kwh": 60,
+     "nominal_voltage_v": 345.6,
+     "voltage_note": "108 × 3.2 V computed; ev-database lists 340 V",
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18",
+      "235/40R19"
+     ],
+     "source": [
+      "https://www.tesla.cn/ownersmanual/2017_2023_model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+      "https://ev-database.org/imp/car/1555/Tesla-Model-3-RWD"
+     ],
+     "confidence": "official weight; usable kWh third-party"
+    },
+    {
+     "id": "legacy-sr-2170",
+     "name": "Standard Range Plus (NCA 2170, US early)",
+     "years": [
+      2018,
+      2020
+     ],
+     "drivetrain": "RWD",
+     "curb_weight_kg": 1617,
+     "battery_chemistry": "NCA (Panasonic 2170)",
+     "usable_kwh": 50,
+     "gross_kwh": 54,
+     "nominal_voltage_v": 350,
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18"
+     ],
+     "source": [
+      "https://www.tesla.cn/ownersmanual/2017_2023_model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html"
+     ],
+     "confidence": "curb weight official (US manual); pack figures inferred from memory of pack spec, not fetched"
+    },
+    {
+     "id": "legacy-lr-awd",
+     "name": "Long Range AWD",
+     "years": [
+      2017,
+      2023
+     ],
+     "drivetrain": "AWD (dual motor)",
+     "curb_weight_kg": 1900,
+     "curb_weight_source": "Owner's manual, US-built (front 948 / rear 952); China-built AWD 1834",
+     "battery_chemistry": "NCA (Panasonic 2170L, 96s46p, 4416 cells)",
+     "usable_kwh": 76,
+     "gross_kwh": 82,
+     "nominal_voltage_v": 357,
+     "note": "2021–23 pack figures; 2017–2020 Long Range packs were ~75 kWh gross (~72–73 usable) — inferred",
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18",
+      "235/40R19"
+     ],
+     "source": [
+      "https://www.tesla.cn/ownersmanual/2017_2023_model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+      "https://ev-database.org/car/1525/Tesla-Model-3-Long-Range-AWD"
+     ],
+     "confidence": "official weight; pack third-party"
+    },
+    {
+     "id": "legacy-performance",
+     "name": "Performance",
+     "years": [
+      2018,
+      2023
+     ],
+     "drivetrain": "AWD (dual motor)",
+     "curb_weight_kg": 1897,
+     "curb_weight_source": "Owner's manual, US-built (front 946 / rear 951)",
+     "battery_chemistry": "NCA (Panasonic 2170L, 96s46p)",
+     "usable_kwh": 76,
+     "gross_kwh": 82,
+     "nominal_voltage_v": 357,
+     "default_wheels": {
+      "id": "20-performance",
+      "name": "20\" Überturbine (Legacy) / Warp (Highland)",
+      "size_in": 20,
+      "tire": "235/35R20 (front), 275/30R20 (rear, Highland Performance)",
+      "rolling_radius_mm": 336
+     },
+     "tire_sizes": [
+      "235/35R20"
+     ],
+     "source": [
+      "https://www.tesla.cn/ownersmanual/2017_2023_model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+      "https://ev-database.org/car/1525/Tesla-Model-3-Long-Range-AWD"
+     ],
+     "confidence": "official weight; pack third-party, shared with LR AWD (inferred)"
+    }
+   ]
+  },
+  {
+   "id": "highland",
+   "name": "Model 3 Highland (2024+)",
+   "years": [
+    2024,
+    2027
+   ],
+   "dimensions_mm": {
+    "length": 4720,
+    "width_mirrors_folded": 1933,
+    "width_with_mirrors": 2089,
+    "width_without_mirrors": 1848,
+    "height": 1442,
+    "wheelbase": 2875,
+    "track_front": 1584,
+    "track_rear": 1584,
+    "ground_clearance": 138,
+    "overhang_front": 868,
+    "overhang_rear": 977,
+    "source": "https://www.tesla.cn/ownersmanual/model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+    "confidence": "official",
+    "performance_override": {
+     "length": 4724,
+     "height": 1430,
+     "track_front": 1582,
+     "track_rear": 1560,
+     "ground_clearance": 128,
+     "overhang_front": 872,
+     "overhang_rear": 977
+    }
+   },
+   "aero": {
+    "cd": 0.219,
+    "frontal_area_m2": 2.22,
+    "cda_m2": 0.486,
+    "cd_confidence": "official",
+    "frontal_area_confidence": "inferred",
+    "source": "Cd 0.219 from Tesla Highland launch slide ('lowest absolute drag of any Tesla'); frontal area assumed equal to legacy 2.22 m² (same width/height within 2 mm) — not published; CdA = 0.219×2.22",
+    "confidence": "inferred"
+   },
+   "trims": [
+    {
+     "id": "highland-rwd-lfp",
+     "name": "RWD (LFP)",
+     "years": [
+      2024,
+      2025
+     ],
+     "drivetrain": "RWD",
+     "curb_weight_kg": 1760,
+     "curb_weight_source": "Owner's manual 2024+ (front 856 / rear 904)",
+     "battery_chemistry": "LFP (CATL 108s1p)",
+     "usable_kwh": 57.5,
+     "gross_kwh": 60,
+     "nominal_voltage_v": 345.6,
+     "voltage_note": "108 × 3.2 V computed; ev-database lists 340 V",
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18",
+      "235/40R19"
+     ],
+     "source": [
+      "https://www.tesla.cn/ownersmanual/model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+      "https://ev-database.org/car/1991/Tesla-Model-3-RWD"
+     ],
+     "confidence": "official weight; pack third-party"
+    },
+    {
+     "id": "highland-lr-rwd",
+     "name": "Long Range RWD",
+     "years": [
+      2025,
+      2025
+     ],
+     "drivetrain": "RWD",
+     "curb_weight_kg": 1823,
+     "curb_weight_source": "evspecifications.com (not the manual; manual lists only RWD 1760/AWD 1823/Perf 1851)",
+     "battery_chemistry": "NMC (cylindrical)",
+     "usable_kwh": 79,
+     "gross_kwh": 82,
+     "nominal_voltage_v": 357,
+     "note": "usable per ev-database EU listing; gross and voltage inferred (marketing 82 kWh, same 96s cell layout)",
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18",
+      "235/40R19"
+     ],
+     "source": [
+      "https://ev-database.org/car/3330/Tesla-Model-3-Long-Range-RWD",
+      "https://www.evspecifications.com/en/model/056c3da"
+     ],
+     "confidence": "inferred"
+    },
+    {
+     "id": "highland-lr-awd",
+     "name": "Long Range AWD",
+     "years": [
+      2024,
+      2027
+     ],
+     "drivetrain": "AWD (dual motor)",
+     "curb_weight_kg": 1823,
+     "curb_weight_source": "Owner's manual 2024+ (front 921 / rear 902)",
+     "battery_chemistry": "NMC (LG 5L cylindrical, 96s46p, 4416 cells)",
+     "usable_kwh": 75,
+     "gross_kwh": 78.1,
+     "nominal_voltage_v": 357,
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18",
+      "235/40R19"
+     ],
+     "source": [
+      "https://www.tesla.cn/ownersmanual/model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+      "https://ev-database.org/car/1992/Tesla-Model-3-Long-Range-AWD"
+     ],
+     "confidence": "official weight; pack third-party"
+    },
+    {
+     "id": "highland-performance",
+     "name": "Performance",
+     "years": [
+      2024,
+      2027
+     ],
+     "drivetrain": "AWD (dual motor)",
+     "curb_weight_kg": 1851,
+     "curb_weight_source": "Owner's manual 2024+ (front 932 / rear 919); evstats lists 1,929 kg",
+     "battery_chemistry": "NMC (96s46p)",
+     "usable_kwh": 75,
+     "gross_kwh": 78.1,
+     "nominal_voltage_v": 357,
+     "default_wheels": {
+      "id": "20-performance",
+      "name": "20\" Überturbine (Legacy) / Warp (Highland)",
+      "size_in": 20,
+      "tire": "235/35R20 (front), 275/30R20 (rear, Highland Performance)",
+      "rolling_radius_mm": 336
+     },
+     "tire_sizes": [
+      "235/35R20 front / 275/30R20 rear"
+     ],
+     "dimensions_override_mm": {
+      "length": 4724,
+      "height": 1430,
+      "track_front": 1582,
+      "track_rear": 1560,
+      "ground_clearance": 128
+     },
+     "source": [
+      "https://www.tesla.cn/ownersmanual/model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+      "https://evstats.org/car/tesla-model-3-performance-highland-2188",
+      "https://rimlist.com/guides/tesla/model-3/highland/tires-20"
+     ],
+     "confidence": "official weight/dims; pack third-party"
+    },
+    {
+     "id": "highland-standard-rwd-2026",
+     "name": "Standard RWD (2026 US)",
+     "years": [
+      2026,
+      2027
+     ],
+     "drivetrain": "RWD",
+     "curb_weight_kg": 1705,
+     "curb_weight_source": "tesla.com US 3,759 lb via model3.info",
+     "battery_chemistry": "unknown (not verified)",
+     "usable_kwh": 69.5,
+     "gross_kwh": null,
+     "nominal_voltage_v": null,
+     "note": "gross kWh, chemistry and voltage not found in a trustworthy source — do not use for electrical modelling until verified (e.g. read from the car's firmware/telemetry)",
+     "default_wheels": {
+      "id": "18-aero",
+      "name": "18\" Aero (Legacy) / Photon (Highland)",
+      "size_in": 18,
+      "tire": "235/45R18",
+      "rolling_radius_mm": 334
+     },
+     "tire_sizes": [
+      "235/45R18"
+     ],
+     "source": [
+      "https://bev-database.com/cars-list-usa/tesla-model-3-standard-rwd-2026",
+      "https://www.model3.info/dimensions"
+     ],
+     "confidence": "inferred"
+    }
+   ]
+  }
+ ],
+ "svg_views": {
+  "generation": "highland",
+  "side": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model 3 (Highland 2024+) side view (front at left)\"><title>Tesla Model 3 (Highland 2024+) side view (front at left)</title><text x=\"8\" y=\"12\" font-family=\"sans-serif\" font-size=\"9\" fill=\"#8a909a\">Tesla Model 3 (Highland 2024+) — side (front ←)</text><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a828e\" stroke-width=\"0.8\" stroke-dasharray=\"3 3\"/><polygon points=\"34.1,116.0 30.6,107.3 30.0,96.8 32.0,89.6 43.6,83.4 81.0,76.1 121.7,67.8 133.7,63.6 152.3,44.9 176.2,27.8 193.2,24.2 227.1,24.7 254.3,31.4 281.5,44.9 301.9,53.8 335.9,54.8 361.3,56.4 368.1,63.6 369.8,81.3 368.1,102.0 361.3,116.0 329.1,118.1 70.8,118.1\" fill=\"#7a828e\" fill-opacity=\"0.18\" stroke=\"#7a828e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><circle cx=\"92.5\" cy=\"104.0\" r=\"24.0\" fill=\"#7a828e\" fill-opacity=\"0.35\" stroke=\"#7a828e\" stroke-width=\"1.2\"/><circle cx=\"92.5\" cy=\"104.0\" r=\"10.8\" fill=\"none\" stroke=\"#7a828e\" stroke-width=\"0.8\"/><circle cx=\"299.5\" cy=\"104.0\" r=\"24.0\" fill=\"#7a828e\" fill-opacity=\"0.35\" stroke=\"#7a828e\" stroke-width=\"1.2\"/><circle cx=\"299.5\" cy=\"104.0\" r=\"10.8\" fill=\"none\" stroke=\"#7a828e\" stroke-width=\"0.8\"/><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"92.5\" y1=\"140\" x2=\"299.5\" y2=\"140\"/><line x1=\"92.5\" y1=\"137\" x2=\"92.5\" y2=\"143\"/><line x1=\"299.5\" y1=\"137\" x2=\"299.5\" y2=\"143\"/></g><text x=\"196.0\" y=\"137\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">wheelbase 2875</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"30.0\" y1=\"155\" x2=\"369.8\" y2=\"155\"/><line x1=\"30.0\" y1=\"152\" x2=\"30.0\" y2=\"158\"/><line x1=\"369.8\" y1=\"152\" x2=\"369.8\" y2=\"158\"/></g><text x=\"199.9\" y=\"152\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">length 4720 mm</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"377.84\" y1=\"24.2\" x2=\"377.84\" y2=\"128.0\"/><line x1=\"374.84\" y1=\"24.2\" x2=\"380.84\" y2=\"24.2\"/><line x1=\"374.84\" y1=\"128.0\" x2=\"380.84\" y2=\"128.0\"/></g><text x=\"386.8\" y=\"79.1\" transform=\"rotate(-90 386.8 79.1)\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">H 1442</text></svg>",
+  "front": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model 3 (Highland 2024+) front view\"><title>Tesla Model 3 (Highland 2024+) front view</title><text x=\"8\" y=\"12\" font-family=\"sans-serif\" font-size=\"9\" fill=\"#8a909a\">Tesla Model 3 (Highland 2024+) — front</text><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a828e\" stroke-width=\"0.8\" stroke-dasharray=\"3 3\"/><polygon points=\"257.2,118.1 264.5,112.4 266.5,86.5 265.9,70.9 258.5,44.9 245.2,27.8 233.3,24.2 166.7,24.2 154.8,27.8 141.5,44.9 134.1,70.9 133.5,86.5 135.5,112.4 142.8,118.1\" fill=\"#7a828e\" fill-opacity=\"0.18\" stroke=\"#7a828e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><rect x=\"134.5\" y=\"79.9\" width=\"16.9\" height=\"48.1\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"248.6\" y=\"79.9\" width=\"16.9\" height=\"48.1\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"133.5\" y1=\"140\" x2=\"266.5\" y2=\"140\"/><line x1=\"133.5\" y1=\"137\" x2=\"133.5\" y2=\"143\"/><line x1=\"266.5\" y1=\"137\" x2=\"266.5\" y2=\"143\"/></g><text x=\"200.0\" y=\"137\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">width 1848 mm (mirrors folded body)</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"143.0\" y1=\"155\" x2=\"257.0\" y2=\"155\"/><line x1=\"143.0\" y1=\"152\" x2=\"143.0\" y2=\"158\"/><line x1=\"257.0\" y1=\"152\" x2=\"257.0\" y2=\"158\"/></g><text x=\"200.0\" y=\"152\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">track 1584</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"278.528\" y1=\"24.2\" x2=\"278.528\" y2=\"128.0\"/><line x1=\"275.528\" y1=\"24.2\" x2=\"281.528\" y2=\"24.2\"/><line x1=\"275.528\" y1=\"128.0\" x2=\"281.528\" y2=\"128.0\"/></g><text x=\"287.5\" y=\"79.1\" transform=\"rotate(-90 287.5 79.1)\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">H 1442</text></svg>",
+  "top": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model 3 (Highland 2024+) top view (front at left)\"><title>Tesla Model 3 (Highland 2024+) top view (front at left)</title><text x=\"8\" y=\"12\" font-family=\"sans-serif\" font-size=\"9\" fill=\"#8a909a\">Tesla Model 3 (Highland 2024+) — top (front ←)</text><line x1=\"30\" y1=\"82\" x2=\"369.84\" y2=\"82\" stroke=\"#7a828e\" stroke-width=\"0.6\" stroke-dasharray=\"2 3\"/><polygon points=\"30.0,119.2 34.1,135.2 47.0,144.6 81.0,148.5 132.0,148.5 199.9,148.5 267.9,148.5 318.9,147.9 352.8,143.2 366.5,131.2 369.8,117.9 369.8,46.1 366.5,32.8 352.8,20.8 318.9,16.1 267.9,15.5 199.9,15.5 132.0,15.5 81.0,15.5 47.0,19.4 34.1,28.8 30.0,44.8\" fill=\"#7a828e\" fill-opacity=\"0.18\" stroke=\"#7a828e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><rect x=\"68.4\" y=\"8.1\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"68.4\" y=\"139.0\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"275.4\" y=\"8.1\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"275.4\" y=\"139.0\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"30.0\" y1=\"170.528\" x2=\"369.8\" y2=\"170.528\"/><line x1=\"30.0\" y1=\"167.528\" x2=\"30.0\" y2=\"173.528\"/><line x1=\"369.8\" y1=\"167.528\" x2=\"369.8\" y2=\"173.528\"/></g><text x=\"199.9\" y=\"167.528\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">length 4720 mm</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"377.84\" y1=\"15.5\" x2=\"377.84\" y2=\"148.5\"/><line x1=\"374.84\" y1=\"15.5\" x2=\"380.84\" y2=\"15.5\"/><line x1=\"374.84\" y1=\"148.5\" x2=\"380.84\" y2=\"148.5\"/></g><text x=\"386.8\" y=\"85.0\" transform=\"rotate(-90 386.8 85.0)\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">W 1848</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"92.5\" y1=\"158.528\" x2=\"299.5\" y2=\"158.528\"/><line x1=\"92.5\" y1=\"155.528\" x2=\"92.5\" y2=\"161.528\"/><line x1=\"299.5\" y1=\"155.528\" x2=\"299.5\" y2=\"161.528\"/></g><text x=\"196.0\" y=\"155.528\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">wheelbase 2875</text></svg>"
+ },
+ "geometry_3d": {
+  "generation": "highland",
+  "units": "mm",
+  "bounding_box": {
+   "length": 4720,
+   "width": 1848,
+   "height": 1442,
+   "width_with_mirrors": 2089
+  },
+  "wheelbase": 2875,
+  "overhang_front": 868,
+  "overhang_rear": 977,
+  "wheel_radius_mm": 334,
+  "tire_width_mm": 235,
+  "track_front": 1584,
+  "track_rear": 1584,
+  "ground_clearance": 138,
+  "axes": "x: front bumper (0) to rear (+length); y: left(-)/right(+) of centreline; z: ground (0) up. Wheel centres at x=overhang_front and overhang_front+wheelbase, z=wheel_radius_mm.",
+  "side_profile_xz": [
+   [
+    57,
+    166
+   ],
+   [
+    9,
+    288
+   ],
+   [
+    0,
+    433
+   ],
+   [
+    28,
+    534
+   ],
+   [
+    189,
+    620
+   ],
+   [
+    708,
+    721
+   ],
+   [
+    1274,
+    836
+   ],
+   [
+    1440,
+    894
+   ],
+   [
+    1699,
+    1154
+   ],
+   [
+    2030,
+    1392
+   ],
+   [
+    2266,
+    1442
+   ],
+   [
+    2738,
+    1435
+   ],
+   [
+    3115,
+    1341
+   ],
+   [
+    3493,
+    1154
+   ],
+   [
+    3776,
+    1031
+   ],
+   [
+    4248,
+    1017
+   ],
+   [
+    4602,
+    995
+   ],
+   [
+    4696,
+    894
+   ],
+   [
+    4720,
+    649
+   ],
+   [
+    4696,
+    361
+   ],
+   [
+    4602,
+    166
+   ],
+   [
+    4154,
+    137
+   ],
+   [
+    566,
+    137
+   ]
+  ],
+  "top_profile_xy": [
+   [
+    0,
+    517
+   ],
+   [
+    57,
+    739
+   ],
+   [
+    236,
+    869
+   ],
+   [
+    708,
+    924
+   ],
+   [
+    1416,
+    924
+   ],
+   [
+    2360,
+    924
+   ],
+   [
+    3304,
+    924
+   ],
+   [
+    4012,
+    915
+   ],
+   [
+    4484,
+    850
+   ],
+   [
+    4673,
+    684
+   ],
+   [
+    4720,
+    499
+   ],
+   [
+    4720,
+    -499
+   ],
+   [
+    4673,
+    -684
+   ],
+   [
+    4484,
+    -850
+   ],
+   [
+    4012,
+    -915
+   ],
+   [
+    3304,
+    -924
+   ],
+   [
+    2360,
+    -924
+   ],
+   [
+    1416,
+    -924
+   ],
+   [
+    708,
+    -924
+   ],
+   [
+    236,
+    -869
+   ],
+   [
+    57,
+    -739
+   ],
+   [
+    0,
+    -517
+   ]
+  ],
+  "front_profile_yz": [
+   [
+    795,
+    137
+   ],
+   [
+    896,
+    216
+   ],
+   [
+    924,
+    577
+   ],
+   [
+    915,
+    793
+   ],
+   [
+    813,
+    1154
+   ],
+   [
+    628,
+    1392
+   ],
+   [
+    462,
+    1442
+   ],
+   [
+    -462,
+    1442
+   ],
+   [
+    -628,
+    1392
+   ],
+   [
+    -813,
+    1154
+   ],
+   [
+    -915,
+    793
+   ],
+   [
+    -924,
+    577
+   ],
+   [
+    -896,
+    216
+   ],
+   [
+    -795,
+    137
+   ]
+  ],
+  "wheel_centers_xz": [
+   [
+    868,
+    334
+   ],
+   [
+    3743,
+    334
+   ]
+  ],
+  "confidence": "inferred",
+  "notes": "Outline traced from official overall length/width/height/wheelbase/overhangs; intermediate silhouette points are an approximate hand-fit to published profile views, not CAD data."
+ },
+ "legacy_variants": {
+  "svg_views": {
+   "generation": "legacy",
+   "side": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model 3 (Legacy 2017–2023) side view (front at left)\"><title>Tesla Model 3 (Legacy 2017–2023) side view (front at left)</title><text x=\"8\" y=\"12\" font-family=\"sans-serif\" font-size=\"9\" fill=\"#8a909a\">Tesla Model 3 (Legacy 2017–2023) — side (front ←)</text><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a828e\" stroke-width=\"0.8\" stroke-dasharray=\"3 3\"/><polygon points=\"34.0,116.0 30.6,107.2 30.0,96.8 32.0,89.6 43.5,83.4 80.7,76.0 121.2,67.7 133.1,63.6 151.7,44.9 175.3,27.8 192.2,24.1 226.1,24.6 253.1,31.4 280.1,44.9 300.4,53.7 334.2,54.8 359.5,56.3 366.3,63.6 368.0,81.3 366.3,102.0 359.5,116.0 327.4,118.1 70.5,118.1\" fill=\"#7a828e\" fill-opacity=\"0.18\" stroke=\"#7a828e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><circle cx=\"90.6\" cy=\"104.0\" r=\"24.0\" fill=\"#7a828e\" fill-opacity=\"0.35\" stroke=\"#7a828e\" stroke-width=\"1.2\"/><circle cx=\"90.6\" cy=\"104.0\" r=\"10.8\" fill=\"none\" stroke=\"#7a828e\" stroke-width=\"0.8\"/><circle cx=\"297.6\" cy=\"104.0\" r=\"24.0\" fill=\"#7a828e\" fill-opacity=\"0.35\" stroke=\"#7a828e\" stroke-width=\"1.2\"/><circle cx=\"297.6\" cy=\"104.0\" r=\"10.8\" fill=\"none\" stroke=\"#7a828e\" stroke-width=\"0.8\"/><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"90.6\" y1=\"140\" x2=\"297.6\" y2=\"140\"/><line x1=\"90.6\" y1=\"137\" x2=\"90.6\" y2=\"143\"/><line x1=\"297.6\" y1=\"137\" x2=\"297.6\" y2=\"143\"/></g><text x=\"194.1\" y=\"137\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">wheelbase 2875</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"30.0\" y1=\"155\" x2=\"368.0\" y2=\"155\"/><line x1=\"30.0\" y1=\"152\" x2=\"30.0\" y2=\"158\"/><line x1=\"368.0\" y1=\"152\" x2=\"368.0\" y2=\"158\"/></g><text x=\"199.0\" y=\"152\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">length 4694 mm</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"375.96799999999996\" y1=\"24.1\" x2=\"375.96799999999996\" y2=\"128.0\"/><line x1=\"372.96799999999996\" y1=\"24.1\" x2=\"378.96799999999996\" y2=\"24.1\"/><line x1=\"372.96799999999996\" y1=\"128.0\" x2=\"378.96799999999996\" y2=\"128.0\"/></g><text x=\"385.0\" y=\"79.1\" transform=\"rotate(-90 385.0 79.1)\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">H 1443</text></svg>",
+   "front": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model 3 (Legacy 2017–2023) front view\"><title>Tesla Model 3 (Legacy 2017–2023) front view</title><text x=\"8\" y=\"12\" font-family=\"sans-serif\" font-size=\"9\" fill=\"#8a909a\">Tesla Model 3 (Legacy 2017–2023) — front</text><line x1=\"10\" y1=\"128\" x2=\"390\" y2=\"128\" stroke=\"#7a828e\" stroke-width=\"0.8\" stroke-dasharray=\"3 3\"/><polygon points=\"257.3,118.1 264.6,112.4 266.6,86.5 266.0,70.8 258.6,44.9 245.3,27.8 233.3,24.1 166.7,24.1 154.7,27.8 141.4,44.9 134.0,70.8 133.4,86.5 135.4,112.4 142.7,118.1\" fill=\"#7a828e\" fill-opacity=\"0.18\" stroke=\"#7a828e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><rect x=\"134.7\" y=\"79.9\" width=\"16.9\" height=\"48.1\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"248.4\" y=\"79.9\" width=\"16.9\" height=\"48.1\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"133.4\" y1=\"140\" x2=\"266.6\" y2=\"140\"/><line x1=\"133.4\" y1=\"137\" x2=\"133.4\" y2=\"143\"/><line x1=\"266.6\" y1=\"137\" x2=\"266.6\" y2=\"143\"/></g><text x=\"200.0\" y=\"137\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">width 1850 mm (mirrors folded body)</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"143.1\" y1=\"155\" x2=\"256.9\" y2=\"155\"/><line x1=\"143.1\" y1=\"152\" x2=\"143.1\" y2=\"158\"/><line x1=\"256.9\" y1=\"152\" x2=\"256.9\" y2=\"158\"/></g><text x=\"200.0\" y=\"152\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">track 1580</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"278.6\" y1=\"24.1\" x2=\"278.6\" y2=\"128.0\"/><line x1=\"275.6\" y1=\"24.1\" x2=\"281.6\" y2=\"24.1\"/><line x1=\"275.6\" y1=\"128.0\" x2=\"281.6\" y2=\"128.0\"/></g><text x=\"287.6\" y=\"79.1\" transform=\"rotate(-90 287.6 79.1)\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">H 1443</text></svg>",
+   "top": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Tesla Model 3 (Legacy 2017–2023) top view (front at left)\"><title>Tesla Model 3 (Legacy 2017–2023) top view (front at left)</title><text x=\"8\" y=\"12\" font-family=\"sans-serif\" font-size=\"9\" fill=\"#8a909a\">Tesla Model 3 (Legacy 2017–2023) — top (front ←)</text><line x1=\"30\" y1=\"82\" x2=\"367.96799999999996\" y2=\"82\" stroke=\"#7a828e\" stroke-width=\"0.6\" stroke-dasharray=\"2 3\"/><polygon points=\"30.0,119.3 34.0,135.3 46.9,144.6 80.7,148.6 131.4,148.6 199.0,148.6 266.6,148.6 317.3,148.0 351.0,143.3 364.6,131.3 368.0,118.0 368.0,46.0 364.6,32.7 351.0,20.7 317.3,16.0 266.6,15.4 199.0,15.4 131.4,15.4 80.7,15.4 46.9,19.4 34.0,28.7 30.0,44.7\" fill=\"#7a828e\" fill-opacity=\"0.18\" stroke=\"#7a828e\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><rect x=\"66.5\" y=\"8.2\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"66.5\" y=\"138.9\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"273.5\" y=\"8.2\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><rect x=\"273.5\" y=\"138.9\" width=\"48.1\" height=\"16.9\" rx=\"1.5\" fill=\"#7a828e\" fill-opacity=\"0.45\" stroke=\"#7a828e\" stroke-width=\"1\"/><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"30.0\" y1=\"170.6\" x2=\"368.0\" y2=\"170.6\"/><line x1=\"30.0\" y1=\"167.6\" x2=\"30.0\" y2=\"173.6\"/><line x1=\"368.0\" y1=\"167.6\" x2=\"368.0\" y2=\"173.6\"/></g><text x=\"199.0\" y=\"167.6\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">length 4694 mm</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"375.96799999999996\" y1=\"15.4\" x2=\"375.96799999999996\" y2=\"148.6\"/><line x1=\"372.96799999999996\" y1=\"15.4\" x2=\"378.96799999999996\" y2=\"15.4\"/><line x1=\"372.96799999999996\" y1=\"148.6\" x2=\"378.96799999999996\" y2=\"148.6\"/></g><text x=\"385.0\" y=\"85.0\" transform=\"rotate(-90 385.0 85.0)\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">W 1850</text><g stroke=\"#3b82f6\" stroke-width=\"0.8\" fill=\"none\"><line x1=\"90.6\" y1=\"158.6\" x2=\"297.6\" y2=\"158.6\"/><line x1=\"90.6\" y1=\"155.6\" x2=\"90.6\" y2=\"161.6\"/><line x1=\"297.6\" y1=\"155.6\" x2=\"297.6\" y2=\"161.6\"/></g><text x=\"194.1\" y=\"155.6\" font-family=\"sans-serif\" font-size=\"8\" text-anchor=\"middle\" fill=\"#8a909a\">wheelbase 2875</text></svg>"
+  },
+  "geometry_3d": {
+   "generation": "legacy",
+   "units": "mm",
+   "bounding_box": {
+    "length": 4694,
+    "width": 1850,
+    "height": 1443,
+    "width_with_mirrors": 2088
+   },
+   "wheelbase": 2875,
+   "overhang_front": 841,
+   "overhang_rear": 978,
+   "wheel_radius_mm": 334,
+   "tire_width_mm": 235,
+   "track_front": 1580,
+   "track_rear": 1580,
+   "ground_clearance": 138,
+   "axes": "x: front bumper (0) to rear (+length); y: left(-)/right(+) of centreline; z: ground (0) up. Wheel centres at x=overhang_front and overhang_front+wheelbase, z=wheel_radius_mm.",
+   "side_profile_xz": [
+    [
+     56,
+     166
+    ],
+    [
+     9,
+     289
+    ],
+    [
+     0,
+     433
+    ],
+    [
+     28,
+     534
+    ],
+    [
+     188,
+     620
+    ],
+    [
+     704,
+     722
+    ],
+    [
+     1267,
+     837
+    ],
+    [
+     1432,
+     895
+    ],
+    [
+     1690,
+     1154
+    ],
+    [
+     2018,
+     1392
+    ],
+    [
+     2253,
+     1443
+    ],
+    [
+     2723,
+     1436
+    ],
+    [
+     3098,
+     1342
+    ],
+    [
+     3474,
+     1154
+    ],
+    [
+     3755,
+     1032
+    ],
+    [
+     4225,
+     1017
+    ],
+    [
+     4577,
+     996
+    ],
+    [
+     4671,
+     895
+    ],
+    [
+     4694,
+     649
+    ],
+    [
+     4671,
+     361
+    ],
+    [
+     4577,
+     166
+    ],
+    [
+     4131,
+     137
+    ],
+    [
+     563,
+     137
+    ]
+   ],
+   "top_profile_xy": [
+    [
+     0,
+     518
+    ],
+    [
+     56,
+     740
+    ],
+    [
+     235,
+     870
+    ],
+    [
+     704,
+     925
+    ],
+    [
+     1408,
+     925
+    ],
+    [
+     2347,
+     925
+    ],
+    [
+     3286,
+     925
+    ],
+    [
+     3990,
+     916
+    ],
+    [
+     4459,
+     851
+    ],
+    [
+     4647,
+     685
+    ],
+    [
+     4694,
+     500
+    ],
+    [
+     4694,
+     -500
+    ],
+    [
+     4647,
+     -685
+    ],
+    [
+     4459,
+     -851
+    ],
+    [
+     3990,
+     -916
+    ],
+    [
+     3286,
+     -925
+    ],
+    [
+     2347,
+     -925
+    ],
+    [
+     1408,
+     -925
+    ],
+    [
+     704,
+     -925
+    ],
+    [
+     235,
+     -870
+    ],
+    [
+     56,
+     -740
+    ],
+    [
+     0,
+     -518
+    ]
+   ],
+   "front_profile_yz": [
+    [
+     796,
+     137
+    ],
+    [
+     897,
+     216
+    ],
+    [
+     925,
+     577
+    ],
+    [
+     916,
+     794
+    ],
+    [
+     814,
+     1154
+    ],
+    [
+     629,
+     1392
+    ],
+    [
+     463,
+     1443
+    ],
+    [
+     -463,
+     1443
+    ],
+    [
+     -629,
+     1392
+    ],
+    [
+     -814,
+     1154
+    ],
+    [
+     -916,
+     794
+    ],
+    [
+     -925,
+     577
+    ],
+    [
+     -897,
+     216
+    ],
+    [
+     -796,
+     137
+    ]
+   ],
+   "wheel_centers_xz": [
+    [
+     841,
+     334
+    ],
+    [
+     3716,
+     334
+    ]
+   ],
+   "confidence": "inferred",
+   "notes": "Outline traced from official overall length/width/height/wheelbase/overhangs; intermediate silhouette points are an approximate hand-fit to published profile views, not CAD data."
+  }
+ },
+ "sources": [
+  {
+   "url": "https://www.tesla.cn/ownersmanual/2017_2023_model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+   "label": "Tesla Model 3 Owner's Manual 2017–2023, Dimensions and Weights (tesla.cn mirror; tesla.com returned 403)",
+   "confidence": "official"
+  },
+  {
+   "url": "https://www.tesla.cn/ownersmanual/model3/en_cn/GUID-56562137-FC31-4110-A13C-9A9FC6657BF0.html",
+   "label": "Tesla Model 3 Owner's Manual 2024+, Dimensions and Weights (tesla.cn mirror)",
+   "confidence": "official"
+  },
+  {
+   "url": "https://www.model3.info/dimensions",
+   "label": "Dimensions/curb weight by year, citing tesla.com US pages (incl. 2026 Standard RWD 3,759 lb)",
+   "confidence": "third-party citing official"
+  },
+  {
+   "url": "https://insideevs.com/news/684644/new-model-3-is-tesla-most-aerodynamic-car-ever-cd-0-219/",
+   "label": "Highland Cd 0.219 from Tesla launch slide; legacy Cd 0.23",
+   "confidence": "official (via press)"
+  },
+  {
+   "url": "https://www.clockwatts.com/Car-listing/",
+   "label": "Model 3 Cd 0.23, frontal area 2.22 m²",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://ev-database.org/car/1525/Tesla-Model-3-Long-Range-AWD",
+   "label": "2021 LR AWD pack: 82.0 nominal / 76.0 usable, 96s46p NCA, 357 V",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://ev-database.org/car/1992/Tesla-Model-3-Long-Range-AWD",
+   "label": "Highland LR AWD: 78.1 nominal / 75.0 usable, 96s46p NMC, 357 V",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://ev-database.org/imp/car/1555/Tesla-Model-3-RWD",
+   "label": "RWD LFP CATL: 60 nominal / 57 usable, 108s1p, 340 V",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://www.reddit.com/r/TeslaModel3/comments/1eqopp3/collection_of_my_research_into_rwd_lfp_battery/",
+   "label": "108 × 172.5 Ah × 3.2 V = 59.6 kWh LFP pack; usable ≈57.5 (Nyland)",
+   "confidence": "community"
+  },
+  {
+   "url": "https://evstats.org/car/tesla-model-3-performance-highland-2188",
+   "label": "Highland Performance 357 V, 75 kWh usable, 1,929 kg listed (differs from manual 1,851)",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://rimlist.com/guides/tesla/model-3/highland/tires-20",
+   "label": "Highland Performance 20\" tire 235/35R20 front, 275/30R20 rear",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://bev-database.com/cars-list-usa/tesla-model-3-standard-rwd-2026",
+   "label": "2026 Model 3 Standard RWD usable 69.5 kWh",
+   "confidence": "third-party"
+  },
+  {
+   "url": "https://www.evspecifications.com/en/model/056c3da",
+   "label": "2025 LR RWD / LR AWD curb weights",
+   "confidence": "third-party"
+  }
+ ],
+ "notes": [
+  "Dimensions/weights marked official come from Tesla's Owner's Manual (tesla.cn mirror; tesla.com blocked automated fetch with 403).",
+  "Silhouette geometry is an approximation anchored to official L/W/H/wheelbase/overhangs/track, not CAD.",
+  "Model year 2027 Highland assumed to share 2024+ dimensions; no 2027-specific manual verified."
+ ]
+}

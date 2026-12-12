@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Blocks the push if the tracked tree, any commit identity/message, or any line ever added to history leaks.
+root=$(git rev-parse --show-toplevel) || exit 2
+exec "$root/scripts/privacy-guard.sh" --all --history

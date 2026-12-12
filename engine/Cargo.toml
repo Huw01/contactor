@@ -1,0 +1,30 @@
+[package]
+name = "contactor"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Contactor: one binary for Tesla Fleet Telemetry. Engine (server.log -> SQLite + Neo4j episodes), read-only dashboard server, VIN decoder"
+publish = false
+
+[[bin]]
+name = "contactor"
+path = "src/main.rs"
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+ureq = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused = { level = "deny", priority = -1 }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+strip = true
+lto = "thin"

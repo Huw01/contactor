@@ -1,0 +1,54 @@
+# Contactor on Docker. Run from the repo root:  make up   (needs CONTACTOR_DATA_DIR, outside this checkout)
+#   make up                          dashboard only (replay demo until a database exists)
+#   COMPOSE_PROFILES=live make up    + Neo4j + the engine following $CONTACTOR_DATA_DIR/logs/server.log
+# Ports are published on loopback only. Do not change 127.0.0.1 to 0.0.0.0.
+name: contactor
+
+services:
+  dashboard:
+    build: { context: .., dockerfile: deploy/docker/Dockerfile }
+    image: contactor:local
+    command: ["serve", "--host", "0.0.0.0", "--mode", "auto", "--port", "8767"]
+    environment:
+      CONTACTOR_IN_CONTAINER: "1"
+      DASHBOARD_HOST: 0.0.0.0
+      CONTACTOR_DATA_DIR: /data
+    volumes:
+      # rw mount because SQLite WAL readers must touch the -shm file; contactor serve opens the DB read-only.
+      - "${CONTACTOR_DATA_DIR:?set CONTACTOR_DATA_DIR (outside the git checkout)}:/data"
+    ports: ["127.0.0.1:8767:8767"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  neo4j:
+    profiles: ["live"]
+    image: neo4j:5
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in your shell or a compose .env OUTSIDE the repo}"
+    volumes:
+      - "${CONTACTOR_DATA_DIR:?}/neo4j:/data"
+    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
+    restart: unless-stopped
+
+  engine:
+    profiles: ["live"]
+    build: { context: .., dockerfile: deploy/docker/Dockerfile }
+    image: contactor:local
+    depends_on: [neo4j]
+    # Share Neo4j's network namespace so the engine still sees it on 127.0.0.1 (the engine refuses any other host).
+    network_mode: "service:neo4j"
+    environment:
+      CONTACTOR_DATA_DIR: /data
+      # 1 = never call Open-Meteo (no coordinates ever leave your machine)
+      CONTACTOR_OFFLINE: "${CONTACTOR_OFFLINE:-0}"
+    volumes:
+      - "${CONTACTOR_DATA_DIR:?}:/data"
+    command: ["--follow"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

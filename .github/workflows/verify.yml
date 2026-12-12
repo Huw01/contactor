@@ -1,0 +1,20 @@
+name: verify
+on: [push, pull_request]
+jobs:
+  formal-and-insights:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Get TLC (pin a release tag here once green, for reproducibility)
+        run: mkdir -p tools && curl -fL -o tools/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: contactor binary (engine + dashboard server + VIN decoder)
+        run: cd engine && cargo test --locked && cargo run --locked --quiet -- --self-test && cargo build --release --locked
+      - run: python3 scripts/check-api-schema.py
+      - run: scripts/lint-invariants.sh
+      - run: scripts/verify-tla.sh --full
+      - run: scripts/verify-insights.sh

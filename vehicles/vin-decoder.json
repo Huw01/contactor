@@ -1,0 +1,544 @@
+{
+ "schema_version": 1,
+ "generated": "2026-12-12",
+ "purpose": "Tesla VIN position decoder tables for Contactor (TL-23). Single source of truth for contactor decode-vin (engine/src/vin.rs).",
+ "confidence_legend": {
+  "official": "stated in a Tesla service manual or an NHTSA 49 CFR Part 565 filing fetched on 2026-12-12",
+  "third_party": "stated by a non-official site only",
+  "unverified": "requested by the user or seen in community sources but NOT found in any official filing - decoder labels it unverified"
+ },
+ "sources": {
+  "tesla-sm-modely": {
+   "url": "https://service.tesla.com/docs/ModelY/ServiceManual/en-us/GUID-0C797294-574D-4EE4-8017-C339A7D58411.html",
+   "kind": "official",
+   "title": "Tesla Model Y Service Manual - VIN"
+  },
+  "tesla-sm-model3": {
+   "url": "https://service.tesla.com/docs/Model3/ServiceManual/en-us/GUID-0C797294-574D-4EE4-8017-C339A7D58411.html",
+   "kind": "official",
+   "title": "Tesla Model 3 Service Manual - VIN"
+  },
+  "tesla-sm-cybertruck": {
+   "url": "https://service.tesla.com/docs/Cybertruck/ServiceManual/en-us/GUID-54943431-2184-4BBC-9E1E-B02363DEF429.html",
+   "kind": "official",
+   "title": "Tesla Cybertruck Service Manual - VIN"
+  },
+  "tesla-sm-modelx": {
+   "url": "https://service.tesla.com/docs/ModelX/ServiceManual/Palladium/en-us/GUID-C79EB66B-D6DB-4439-BFC4-6AB53FB19E2C.html",
+   "kind": "official",
+   "title": "Tesla Model X (2021+) Service Manual - VIN"
+  },
+  "nhtsa-my2026-s3xy-ct": {
+   "url": "https://vpic.nhtsa.dot.gov/mid/home/displayfile/ef945db7-686f-4f3d-980b-23bd8849c48b",
+   "kind": "official",
+   "title": "NHTSA vPIC 49 CFR 565 filing: Tesla MY2026 VIN decoder (S/3/X/Y + Cybertruck)"
+  },
+  "nhtsa-my2026-y-7sa": {
+   "url": "https://vpic.nhtsa.dot.gov/mid/home/displayfile/99dd379c-c019-4015-9104-7444e78d3b10",
+   "kind": "official",
+   "title": "NHTSA vPIC 565 filing: Tesla MY2026 Model Y (7SA)"
+  },
+  "nhtsa-my2026-s3xy-b": {
+   "url": "https://vpic.nhtsa.dot.gov/mid/home/displayfile/69747cc5-b1b6-47a1-a24e-3bf50d4ce897",
+   "kind": "official",
+   "title": "NHTSA vPIC 565 filing: Tesla MY2026 S/3/X/Y (revision with motor 5/6/A/B/T/D/E)"
+  },
+  "nhtsa-my2027-3y-cybercab-ct-semi": {
+   "url": "https://vpic.nhtsa.dot.gov/mid/home/displayfile/b2c73e26-f4fe-4dd1-8fe7-87b216c2227d",
+   "kind": "official",
+   "title": "NHTSA vPIC 565 filing: Tesla MY2027 Model 3, Y, Cybercab + Cybertruck/Semi"
+  },
+  "teslavin-modely": {
+   "url": "https://teslavin.com/tesla-model-y-vin-decoder",
+   "kind": "third_party",
+   "title": "TeslaVin Model Y decoder (hairpin J/K/L labels)"
+  },
+  "teslamodelarchive": {
+   "url": "https://teslamodelarchive.com/tesla-vin-decoder.html",
+   "kind": "third_party_rejected",
+   "title": "Tesla Model Archive decoder (claims pos7 H/S/R and pos8 '6'; contradicts official filings, NOT used)"
+  }
+ },
+ "positions": {
+  "9": {
+   "name": "Check digit",
+   "note": "ISO 3779 / 49 CFR 565.15 mod-11 check digit. Required for North America (5YJ/7SA/7G2); not mandated for EU (XP7) or China (LRW) so mismatches there are informational.",
+   "weights": [
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2,
+    10,
+    0,
+    9,
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2
+   ],
+   "translit": {
+    "A": 1,
+    "B": 2,
+    "C": 3,
+    "D": 4,
+    "E": 5,
+    "F": 6,
+    "G": 7,
+    "H": 8,
+    "J": 1,
+    "K": 2,
+    "L": 3,
+    "M": 4,
+    "N": 5,
+    "P": 7,
+    "R": 9,
+    "S": 2,
+    "T": 3,
+    "U": 4,
+    "V": 5,
+    "W": 6,
+    "X": 7,
+    "Y": 8,
+    "Z": 9
+   }
+  },
+  "10": {
+   "name": "Model year / build year",
+   "table": {
+    "1": 2031,
+    "2": 2032,
+    "3": 2033,
+    "4": 2034,
+    "5": 2035,
+    "6": 2036,
+    "7": 2037,
+    "8": 2038,
+    "9": 2039,
+    "A": 2010,
+    "B": 2011,
+    "C": 2012,
+    "D": 2013,
+    "E": 2014,
+    "F": 2015,
+    "G": 2016,
+    "H": 2017,
+    "J": 2018,
+    "K": 2019,
+    "L": 2020,
+    "M": 2021,
+    "N": 2022,
+    "P": 2023,
+    "R": 2024,
+    "S": 2025,
+    "T": 2026,
+    "V": 2027,
+    "W": 2028,
+    "X": 2029,
+    "Y": 2030
+   },
+   "rule": "ISO 3779 30-year cycle; Tesla pos 7 is a letter so the 2010-2039 block applies. Tesla service manual: for Fremont and Austin it is the Model Year; for Giga Shanghai and Giga Berlin it is the calendar year the vehicle was built, so a Berlin car built in Nov-Dec 2026 can carry T even if marketed as MY2027.",
+   "source": [
+    "tesla-sm-modely",
+    "nhtsa-my2026-s3xy-ct",
+    "nhtsa-my2027-3y-cybercab-ct-semi"
+   ],
+   "confidence": "official",
+   "official_codes_seen": {
+    "M": 2021,
+    "N": 2022,
+    "P": 2023,
+    "R": 2024,
+    "S": 2025,
+    "T": 2026,
+    "V": 2027
+   }
+  },
+  "11": {
+   "name": "Plant",
+   "table": {
+    "F": {
+     "plant": "Fremont, CA, USA",
+     "confidence": "official",
+     "source": [
+      "tesla-sm-modely",
+      "nhtsa-my2026-s3xy-ct"
+     ]
+    },
+    "A": {
+     "plant": "Giga Texas, Austin, TX, USA",
+     "confidence": "official",
+     "source": [
+      "tesla-sm-modely",
+      "nhtsa-my2026-s3xy-ct"
+     ]
+    },
+    "B": {
+     "plant": "Giga Berlin-Brandenburg, Gruenheide, Germany",
+     "confidence": "official",
+     "source": [
+      "tesla-sm-modely"
+     ]
+    },
+    "C": {
+     "plant": "Giga Shanghai, China",
+     "confidence": "official",
+     "source": [
+      "tesla-sm-modely",
+      "tesla-sm-model3"
+     ]
+    },
+    "N": {
+     "plant": "Reno, NV, USA (Semi)",
+     "confidence": "official",
+     "source": [
+      "nhtsa-my2027-3y-cybercab-ct-semi"
+     ]
+    },
+    "P": {
+     "plant": "Palo Alto, CA, USA",
+     "confidence": "unverified",
+     "note": "requested; not found in any fetched Tesla/NHTSA filing"
+    },
+    "R": {
+     "plant": "Research / prototype",
+     "confidence": "unverified",
+     "note": "requested; not found in any fetched Tesla/NHTSA filing"
+    }
+   }
+  },
+  "1-3": {
+   "name": "WMI",
+   "note": "7SA covers Fremont AND Austin from Model Year N (2022) on, so use pos 11 for the plant."
+  }
+ },
+ "wmi": {
+  "5YJ": {
+   "maker": "Tesla, Inc. (USA)",
+   "type": "passenger car / early MPV",
+   "plants": [
+    "F",
+    "A"
+   ],
+   "confidence": "official",
+   "note": "NHTSA MY2026/27: Model S and Model 3 (and Cybercab). Model Y and Model X also carried 5YJ before Model Year N (2022).",
+   "source": [
+    "nhtsa-my2026-s3xy-ct",
+    "nhtsa-my2027-3y-cybercab-ct-semi",
+    "tesla-sm-modely"
+   ]
+  },
+  "7SA": {
+   "maker": "Tesla, Inc. (USA)",
+   "type": "MPV",
+   "plants": [
+    "F",
+    "A"
+   ],
+   "confidence": "official",
+   "note": "Model Y and Model X from Model Year N (2022) onward; Fremont and Austin both use it.",
+   "source": [
+    "nhtsa-my2026-y-7sa",
+    "tesla-sm-modely",
+    "tesla-sm-modelx"
+   ]
+  },
+  "7G2": {
+   "maker": "Tesla, Inc. (USA)",
+   "type": "truck",
+   "plants": [
+    "A",
+    "N"
+   ],
+   "confidence": "official",
+   "note": "Cybertruck and Semi per NHTSA 565 filings. The Cybertruck service manual lists 5YJ/7SA instead; treated as a manual discrepancy.",
+   "source": [
+    "nhtsa-my2026-s3xy-ct",
+    "nhtsa-my2027-3y-cybercab-ct-semi",
+    "tesla-sm-cybertruck"
+   ]
+  },
+  "LRW": {
+   "maker": "Tesla (Shanghai) Co.",
+   "type": "passenger car / MPV",
+   "plants": [
+    "C"
+   ],
+   "confidence": "official",
+   "source": [
+    "tesla-sm-modely",
+    "tesla-sm-model3"
+   ]
+  },
+  "XP7": {
+   "maker": "Tesla Manufacturing Brandenburg SE",
+   "type": "MPV",
+   "plants": [
+    "B"
+   ],
+   "confidence": "official",
+   "note": "Giga Berlin; Model Y only so far.",
+   "source": [
+    "tesla-sm-modely"
+   ]
+  }
+ },
+ "pos4_line": {
+  "3": "Model 3",
+  "S": "Model S",
+  "X": "Model X",
+  "Y": "Model Y",
+  "C": "Cybertruck",
+  "T": "Semi",
+  "A": "Cybercab (MY2027 filing)"
+ },
+ "pos7_fuel_battery": {
+  "E": {
+   "meaning": "Electric (Fremont/Austin/Reno: pack chemistry not encoded). On Shanghai/Berlin-built cars: ternary Li-ion (NMC).",
+   "chemistry_hint": "NMC/NCA (non-LFP)",
+   "confidence": "official",
+   "source": [
+    "tesla-sm-modely",
+    "tesla-sm-model3",
+    "nhtsa-my2026-s3xy-ct"
+   ]
+  },
+  "F": {
+   "meaning": "Lithium Iron Phosphate battery. Tesla manual says Shanghai-built only; Berlin-built RWD LFP cars are not covered by that wording, so treat F on XP7 as LFP with medium confidence.",
+   "chemistry_hint": "LFP",
+   "confidence": "official",
+   "source": [
+    "tesla-sm-modely",
+    "tesla-sm-model3"
+   ]
+  },
+  "H": {
+   "meaning": "NOT in any Tesla service manual or NHTSA 565 filing fetched. Third-party claim only ('high-capacity LFP').",
+   "chemistry_hint": null,
+   "confidence": "unverified"
+  },
+  "S": {
+   "meaning": "NOT in official filings (Standard Range claim is third-party).",
+   "chemistry_hint": null,
+   "confidence": "unverified"
+  },
+  "V": {
+   "meaning": "NOT in official filings.",
+   "chemistry_hint": null,
+   "confidence": "unverified"
+  }
+ },
+ "models": {
+  "3": {
+   "name": "Model 3",
+   "wmi": [
+    "5YJ",
+    "LRW"
+   ],
+   "pos5": {
+    "E": "Sedan 4 DR / LHD",
+    "F": "Sedan 4 DR / RHD",
+    "J": "Hatchback 2 DR / LHD (MY2027 filing, Cybercab-adjacent)"
+   },
+   "pos6": {
+    "1": "Type 2 manual seatbelts (FR, SR*3), front airbags, PODS, side inflatable, knee airbags",
+    "7": "Type 2 manual seatbelts (FR, SR*3), front airbags, side inflatable (no knee airbags)"
+   },
+   "pos8": {
+    "A": "Single Motor",
+    "B": "Dual Motor (non-performance)",
+    "C": "Dual Motor Performance (service manual, legacy)",
+    "T": "Dual Motor Performance (NHTSA MY2026+)",
+    "R": "Single Motor (3DU 600A)",
+    "S": "Single Motor (DUB 600A)"
+   },
+   "plants": [
+    "F",
+    "A",
+    "C"
+   ],
+   "source": [
+    "tesla-sm-model3",
+    "nhtsa-my2026-s3xy-ct",
+    "nhtsa-my2027-3y-cybercab-ct-semi"
+   ]
+  },
+  "S": {
+   "name": "Model S",
+   "wmi": [
+    "5YJ"
+   ],
+   "pos5": {
+    "A": "Hatchback 5 DR / LHD"
+   },
+   "pos6": {
+    "1": "Type 2 manual seatbelts (FR, SR*3), front airbags, PODS, side inflatable, knee airbags"
+   },
+   "pos8": {
+    "5": "Dual Motor (P2)",
+    "6": "Tri Motor (P2, Plaid)"
+   },
+   "plants": [
+    "F"
+   ],
+   "source": [
+    "nhtsa-my2026-s3xy-ct"
+   ]
+  },
+  "X": {
+   "name": "Model X",
+   "wmi": [
+    "5YJ",
+    "7SA"
+   ],
+   "pos5": {
+    "C": "MPV 5 DR / LHD",
+    "D": "MPV 5 DR / RHD"
+   },
+   "pos6": {
+    "A": "Type 2 manual seatbelts (FR, SR*3, TR*2), airbags incl. knee",
+    "B": "Type 2 manual seatbelts (FR, SR*2, TR*2), airbags incl. knee",
+    "C": "Type 2 manual seatbelts, front airbags, PODS, side inflatable (no knee)",
+    "D": "Type 2 manual seatbelts (FR, SR*3), airbags incl. knee"
+   },
+   "pos8": {
+    "5": "Dual Motor",
+    "6": "Triple Motor (Plaid)"
+   },
+   "plants": [
+    "F"
+   ],
+   "source": [
+    "tesla-sm-modelx",
+    "nhtsa-my2026-s3xy-ct"
+   ]
+  },
+  "Y": {
+   "name": "Model Y",
+   "wmi": [
+    "5YJ",
+    "7SA",
+    "LRW",
+    "XP7"
+   ],
+   "pos5": {
+    "G": "MPV 5 DR / LHD",
+    "H": "MPV 5 DR / RHD"
+   },
+   "pos6": {
+    "A": "Type 2 manual seatbelts (FR, SR*3, TR*2), airbags incl. knee (7-seat)",
+    "B": "Type 2 manual seatbelts (FR, SR*2, TR*2), airbags incl. knee (6-seat)",
+    "C": "Type 2 manual seatbelts, front airbags, PODS, side inflatable (Shanghai/Berlin)",
+    "D": "Type 2 manual seatbelts (FR, SR*3), airbags incl. knee (5-seat)"
+   },
+   "pos8": {
+    "D": "Single Motor (wire-wound), RWD",
+    "E": "Dual Motor (wire-wound), AWD",
+    "F": "Dual Motor Performance (3DU 800A)",
+    "J": "Single Motor (hairpin), RWD",
+    "K": "Dual Motor (hairpin), AWD",
+    "L": "Dual Motor Performance (hairpin)",
+    "R": "Single Motor (3DU 600A)",
+    "S": "Single Motor (DUB 600A)",
+    "T": "Dual Motor Performance (NHTSA MY2026+, Fremont/Austin)"
+   },
+   "pos8_notes": "D/E/T are the NHTSA 565 codes for Fremont/Austin MY2026-27. D,E,F,J,K,L,R,S are Tesla's service-manual codes spanning Fremont/Austin/Shanghai/Berlin; the manual does not split them per plant, and the wire-wound vs hairpin split is from the third-party teslavin.com (manual only says 'Single/Dual Motor').",
+   "plants": [
+    "F",
+    "A",
+    "C",
+    "B"
+   ],
+   "source": [
+    "tesla-sm-modely",
+    "nhtsa-my2026-y-7sa",
+    "nhtsa-my2027-3y-cybercab-ct-semi",
+    "teslavin-modely"
+   ]
+  },
+  "C": {
+   "name": "Cybertruck",
+   "wmi": [
+    "7G2",
+    "5YJ",
+    "7SA"
+   ],
+   "pos5": {
+    "E": "Truck, Type 2 manual seatbelts (FR, SR*3), airbags incl. knee / LHD (Class 2H pickup)"
+   },
+   "pos6": {
+    "G": "GVWR Class G (3629-4082 kg)",
+    "H": "GVWR Class H (4082-4536 kg)"
+   },
+   "pos8": {
+    "C": "Single Motor (NHTSA)",
+    "D": "Dual Motor",
+    "E": "Triple Motor (Cyberbeast)"
+   },
+   "plants": [
+    "A",
+    "F"
+   ],
+   "source": [
+    "nhtsa-my2026-s3xy-ct",
+    "nhtsa-my2027-3y-cybercab-ct-semi",
+    "tesla-sm-cybertruck"
+   ]
+  },
+  "T": {
+   "name": "Semi",
+   "wmi": [
+    "7G2"
+   ],
+   "pos5": {
+    "B": "Day cab",
+    "E": "Truck"
+   },
+   "pos6": {
+    "E": "GVWR Class 8 (>14968 kg)"
+   },
+   "pos8": {
+    "B": "Dual Drive Rear Axle, air brakes"
+   },
+   "plants": [
+    "N"
+   ],
+   "source": [
+    "nhtsa-my2027-3y-cybercab-ct-semi"
+   ]
+  },
+  "A": {
+   "name": "Cybercab",
+   "wmi": [
+    "5YJ"
+   ],
+   "pos5": {
+    "J": "Hatchback 2 DR / LHD"
+   },
+   "pos6": {
+    "E": "Type 2 manual seatbelts, airbags incl. knee"
+   },
+   "pos8": {
+    "U": "Single Motor"
+   },
+   "plants": [
+    "F",
+    "A"
+   ],
+   "source": [
+    "nhtsa-my2027-3y-cybercab-ct-semi"
+   ]
+  }
+ },
+ "known_gaps": [
+  "Pack kWh and exact trim are NOT encoded in the VIN; use vehicle_data / car_version or the registry.",
+  "Pos 7 H/S/V requested by the task were not found in any official filing and are marked unverified.",
+  "Pos 11 P and R (Palo Alto / Research) were requested but not found in fetched filings; marked unverified.",
+  "Model S Plaid vs Dual Motor is pos 8 = 6 vs 5."
+ ]
+}

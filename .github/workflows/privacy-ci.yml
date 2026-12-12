@@ -1,0 +1,28 @@
+name: privacy-ci
+on:
+  push:
+  pull_request:          # never pull_request_target: it would hand secrets to fork code
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so identities + every added line are scanned
+      - name: Forbidden files (independent of the guard script)
+        run: |
+          bad=$(git ls-files | grep -Ei '(^|/)\.env($|\.)|\.(db|db-wal|db-shm|sqlite3?|pem|key|p12|pfx|pcap|har)$' | grep -v '\.env\.example$' || true)
+          if [ -n "$bad" ]; then echo "::error::forbidden files tracked:"; echo "$bad"; exit 1; fi
+      - name: privacy-guard (full tree + history)
+        env:
+          PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}   # personal terms; repo secret, never in git
+        run: |
+          chmod +x scripts/privacy-guard.sh
+          if [ -z "$PRIVACY_DENYLIST" ]; then
+            echo "::warning::PRIVACY_DENYLIST secret not available (fork PR or unset): running without personal terms"
+            scripts/privacy-guard.sh --all --history --no-personal
+          else
+            scripts/privacy-guard.sh --all --history
+          fi
