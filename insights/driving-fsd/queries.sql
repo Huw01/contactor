@@ -21,7 +21,7 @@
 -- ===================================== SETUP =====================================
 DROP TABLE IF EXISTS temp.qp;
 CREATE TEMP TABLE qp AS SELECT
-  1.0      AS discharge_sign,     -- guess: PackCurrent > 0 = discharge. Verify with [C0a] on the first drive, then flip to -1.0 if needed.
+  -1.0     AS discharge_sign,     -- measured on the first logged drive: PackCurrent < 0 = discharge, > 0 = regen.
   200.0    AS min_bus_v,          -- measured: MIN_PACK_VOLTAGE_V in domain.rs
   1.609344 AS mph_to_kmh,         -- measured: engine.rs MI (VehicleSpeed and Odometer are stored in mph / miles)
   1.0      AS stopped_kmh,        -- guess: MovementKinematics.tla Stopped < 1 km/h
@@ -138,8 +138,8 @@ WHERE a.gated_s >= 0.8 * (a.ts - a.ts_prev);   -- GATE: >= 80% of the segment pa
 SELECT COUNT(*) AS n_steps,
        ROUND(SUM(i_pack * dt_s) / SUM(dt_s), 2) AS mean_pack_current_a_at_cruise,
        CASE WHEN COUNT(*) = 0 THEN 'no data yet'
-            WHEN SUM(i_pack * dt_s) > 0 THEN 'positive = discharge: keep discharge_sign = 1'
-            ELSE 'negative = discharge: set discharge_sign = -1 in qp' END AS inferred_convention
+            WHEN SUM(i_pack * dt_s) > 0 THEN 'positive = discharge: contradicts the measured convention, check the data'
+            ELSE 'negative = discharge: matches the measured convention (discharge_sign = -1)' END AS inferred_convention
 FROM v_step WHERE vin = :vin AND spd_kmh >= 60;
 
 -- =================================================================================

@@ -91,7 +91,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `config/` | Templates only: `vehicle-fields.example.json` (58 Fleet Telemetry fields), `contactor.env.example`. |
 | `deploy/` | Docker Compose and macOS launchd files. |
 | `scripts/` | Privacy guard, schema check, TLA tool fetcher. |
-| `docs/` | Self-hosting guide and screenshots. |
+| `docs/` | Self-hosting guide, [ADR-0001 canonical energy counter](docs/ADR-0001-canonical-energy-counter.md), and screenshots. |
 
 Decode a VIN: `contactor decode-vin <VIN>` (JSON out; `--self-test` runs the 16 synthetic cases).
 

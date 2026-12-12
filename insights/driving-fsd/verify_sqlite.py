@@ -33,7 +33,7 @@ def simulate(t_start, profile, fsd_until, regen_cap_fn, out_c, ms0, sd0):
             if p < 0:
                 p = p * regen_cap_fn((t - t_start) / 60.0)
             volt = 345.0 - 0.01 * p / 10.0
-            amp = p / volt
+            amp = -p / volt
             put(t, "PackVoltage", round(volt, 1)); put(t, "PackCurrent", round(amp, 1))
             put(t, "VehicleSpeed", round(v / MI, 1))
             used_wh += p * 5 / 3600.0
@@ -63,11 +63,11 @@ for k in range(3):
 for k in range(3):
     t = simulate(t + 3600, smooth, fsd_until=0, regen_cap_fn=warm, out_c=-2.0 + 3 * k, ms0=ms, sd0=sd); ms += 10
 rt = t + 3600
-put(rt, "Gear", txt="ShiftStateD"); put(rt + 5, "PackVoltage", 350.0); put(rt + 5, "PackCurrent", 30.0); put(rt + 5, "VehicleSpeed", 3.0)
-put(rt + 20, "Gear", txt="ShiftStateR"); put(rt + 25, "PackVoltage", 350.0); put(rt + 25, "PackCurrent", 40.0); put(rt + 25, "VehicleSpeed", 5.0)
+put(rt, "Gear", txt="ShiftStateD"); put(rt + 5, "PackVoltage", 350.0); put(rt + 5, "PackCurrent", -30.0); put(rt + 5, "VehicleSpeed", 3.0)
+put(rt + 20, "Gear", txt="ShiftStateR"); put(rt + 25, "PackVoltage", 350.0); put(rt + 25, "PackCurrent", -40.0); put(rt + 25, "VehicleSpeed", 5.0)
 put(rt + 60, "Gear", txt="ShiftStateP")
 t_c = rt + 100
-put(t_c + 3600, "Gear", txt="ShiftStateD"); put(t_c + 3605, "VehicleSpeed", 30.0); put(t_c + 3605, "PackVoltage", 60.4); put(t_c + 3605, "PackCurrent", 2.0)
+put(t_c + 3600, "Gear", txt="ShiftStateD"); put(t_c + 3605, "VehicleSpeed", 30.0); put(t_c + 3605, "PackVoltage", 60.4); put(t_c + 3605, "PackCurrent", -2.0)
 put(t_c + 4000, "Gear", txt="ShiftStateP")
 if "--perf" in sys.argv:
     for k in range(150):
@@ -103,7 +103,7 @@ for s in stmts:
         print("FAIL", ids, e); print(s[:300]); sys.exit(1)
 print(f"SQLITE PASS: {n_sel} SELECT queries + {len(stmts) - n_sel} setup statements, DB opened read-only, sqlite {sqlite3.sqlite_version}")
 def rows(q): return results[q][1]
-assert rows("C0a")[0][0] > 0 and "positive" in rows("C0a")[0][2]
+assert rows("C0a")[0][0] > 0 and rows("C0a")[0][1] < 0 and "matches the measured" in rows("C0a")[0][2]
 assert len(rows("C0b")) >= 8 and all(0.8 < r[5] < 1.2 for r in rows("C0b")), rows("C0b")
 assert len(rows("I4a")) >= 8, len(rows("I4a"))
 cap = {(r[0], r[1]): r[6] for r in rows("I5a")}

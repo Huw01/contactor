@@ -249,6 +249,7 @@ pub struct TripMeta {
     pub last_arrival_energy_pct: Option<f64>,
     pub planned_distance_km: Option<f64>,
     pub planned_duration_min: Option<f64>,
+    pub energy: crate::energy::EnergyVerdict,
 }
 
 #[derive(Clone, Debug)]
@@ -269,7 +270,7 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
     let (dec, dist) = decompose(&tr, &hv);
     let (pts, fit) = pv_and_fit(&tr);
     let (t, v, p) = (&tr.t, &tr.v, &tr.p);
-    let e_kwh = if n > 1 { Some(fsum((1..n).map(|i| (p[i] + p[i - 1]) / 2.0 * (t[i] - t[i - 1]))) / 3.6e6) } else { None };
+    let e_kwh = meta.energy.kwh;
     let dur = if n > 1 { (t[n - 1] - t[0]) / 60.0 } else { 0.0 };
     let mut track = Vec::new();
     let mut last: Option<(f64, f64)> = None;
@@ -288,7 +289,7 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
     let heading = heading_dir(a, b);
     let dest = meta.destination_name.as_deref();
     let ended = t0 as f64 + t.last().copied().unwrap_or(0.0);
-    let trip = json!({
+    let mut trip = json!({
         "trip_id": trip_id, "started_ts": t0, "ended_ts": ended as i64, "distance_km": rnd(dist, 2), "duration_min": rnd(dur, 1),
         "start_soc": rnd_opt(soc_first, 1), "end_soc": rnd_opt(soc_last, 1),
         "energy_used_kwh": rnd_opt(e_kwh, 3), "wh_per_km": if dist >= 1.0 { rnd_opt(e_kwh.map(|e| e * 1000.0 / dist), 1) } else { None },
@@ -311,6 +312,9 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
             "lon": tr.lon.iter().map(|x| rnd(*x, 5)).collect::<Vec<_>>(),
         },
     });
+    if let Some(m) = trip.as_object_mut() {
+        meta.energy.insert_into(m);
+    }
     let mut cum = vec![0.0];
     for i in 1..n {
         let prev = cum[i - 1];
@@ -493,7 +497,7 @@ pub fn resistance_bands(rows: &[(f64, f64, Option<f64>)]) -> Vec<Value> {
             continue;
         }
         let band = BANDS.iter().position(|&(a, b)| a as f64 <= t1 && t1 < b as f64).unwrap_or(4);
-        by.entry(band).or_default().push(-(v1 - v0) / (i1 - i0) * 1000.0);
+        by.entry(band).or_default().push((v1 - v0) / (i1 - i0) * 1000.0);
     }
     BANDS
         .iter()
@@ -610,7 +614,7 @@ mod tests {
 
     #[test]
     fn resistance_uses_the_median_of_each_pack_temperature_band() {
-        let rows = [(360.0, 10.0, Some(-5.0)), (358.0, 50.0, Some(-5.0)), (356.0, 90.0, Some(-5.0))];
+        let rows = [(360.0, -10.0, Some(-5.0)), (358.0, -50.0, Some(-5.0)), (356.0, -90.0, Some(-5.0))];
         let out = resistance_bands(&rows);
         assert_eq!(out[1]["n"], 2);
         assert_eq!(out[1]["mohm"], 50.0);

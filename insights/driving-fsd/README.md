@@ -55,7 +55,7 @@ freshness     = PackVoltage / PackCurrent / VehicleSpeed looked up only inside [
 
 ## Field gaps
 Not in the 47 configured fields (`config/vehicle-fields.example.json`): `BrakePedal`, `BrakePedalPos`, `PedalPosition`, `LateralAcceleration`, `LongitudinalAcceleration`, `SteeringAngle`, `AutopilotState`, `BMSState`, `LifetimeEnergyGainedRegen`, `ModuleTempMin`, `HvacPower`. Streamed but not on the Trip node: `ExpectedEnergyPercentAtTripArrival`, `MilesToArrival`, `MinutesToArrival`, `DestinationName`, `RouteLine`.
-Also (guess): `PackCurrent` sign convention is unverified; run C0a on the first real drive.
+`PackCurrent` sign convention is measured: negative = discharge, positive = regen (first logged drive); the canonical trip energy counter is the BMS `EnergyRemaining` delta (see docs/ADR-0001-canonical-energy-counter.md).
 
 ## Verification (measured)
 See `verify_sqlite.log` and `verify/lint_cypher.log`. Cypher is not executed anywhere.

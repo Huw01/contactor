@@ -55,11 +55,11 @@ frame(T0, er=60, soc=100, nom=62.8, RatedRange=250)
 frame(T0 + 10*D, er=50, soc=80, nom=62.4, RatedRange=200)
 frame(T0 + 20*D, er=50, soc=80, nom=62.0, RatedRange=198)
 frame(T0 + 21*D, er=10, soc=15, v=60.4, nom=99.0)
-for i, (mx, mn, a) in enumerate([(3.300, 3.298, 0.5), (3.320, 3.310, 120.0), (3.31, 3.309, -80.0)]):
+for i, (mx, mn, a) in enumerate([(3.300, 3.298, 0.5), (3.320, 3.310, -120.0), (3.31, 3.309, 80.0)]):
     ts = T0 + 30*D + i*30
     frame(ts, soc=55, BrickVoltageMax=mx, BrickVoltageMin=mn, PackCurrent=a)
-frame(T0 + 30*D + 200, soc=55, PackCurrent=10.0)
-frame(T0 + 30*D + 210, soc=55, PackCurrent=110.0, v=352.0)
+frame(T0 + 30*D + 200, soc=55, PackCurrent=-10.0)
+frame(T0 + 30*D + 210, soc=55, PackCurrent=-110.0, v=352.0)
 T1 = T0 + 40*D
 def soak(name, er0, er1, extra=None, pre=None):
     CUR[0] = "SOAK-" + name

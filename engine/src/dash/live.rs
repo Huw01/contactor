@@ -1,4 +1,5 @@
 use super::physics::{self, Raw, Trace, TripMeta};
+use crate::energy;
 use super::statechart::{self, Observed};
 use super::util::*;
 use crate::pyjson::float_repr;
@@ -358,6 +359,7 @@ impl LiveSource {
         let mtmin = self.num(c, vin, "ModuleTempMin", t0, t1, 3600)?;
         let loc = self.loc_ser(c, vin, t0, t1, 900)?;
         let er = self.num(c, vin, "EnergyRemaining", t0, t1, 600)?;
+        let life = self.num(c, vin, "LifetimeEnergyUsed", t0, t1, 600)?;
         let wx = self.weather_obs(c, t0, t1);
         let mut x = Trace::default();
         let mut pts: Vec<Option<f64>> = Vec::new();
@@ -371,7 +373,7 @@ impl LiveSource {
             x.t.push((t - t0) as f64);
             x.v.push(v_ms);
             x.p.push(match (pv, pi) {
-                (Some(a), Some(b)) => a * b,
+                (Some(a), Some(b)) => energy::pack_power_w(a, b),
                 _ => f64::NAN,
             });
             if let (Some(p), Some(g)) = (prev_v, grd.f(t, Some(300))) {
@@ -414,12 +416,13 @@ impl LiveSource {
         let out = if n < 3 || !have_p {
             None
         } else {
-            let e_int = fsum((1..n).map(|i| (x.p[i] + x.p[i - 1]) / 2.0 * (x.t[i] - x.t[i - 1]))) / 3.6e6;
-            if let (Some(a), Some(b)) = (e0, e1) {
-                if a - b > 0.3 && e_int < 0.0 {
-                    x.p.iter_mut().for_each(|p| *p = -*p);
-                }
-            }
+            let volts: Vec<(i64, f64)> = vol.rows(t0, t1).into_iter().map(|(t, v)| (t, *v)).collect();
+            let amps: Vec<(i64, f64)> = cur.rows(t0, t1).into_iter().map(|(t, v)| (t, *v)).collect();
+            let energy = energy::resolve(energy::EnergyReadings {
+                remaining: e0.zip(e1).map(|(a, b)| a - b),
+                lifetime: life.f(t0, Some(600)).zip(life.f(t1, Some(600))).map(|(a, b)| b - a),
+                integral: energy::pack_integral_kwh(&volts, &amps),
+            });
             let nav = |nm: &str| -> DR<Vec<(i64, f64)>> {
                 Ok(self.num(c, vin, nm, t0 - 300, t1, 0)?.rows(t0 - 300, t1).into_iter().map(|(t, v)| (t, *v)).collect())
             };
@@ -440,6 +443,7 @@ impl LiveSource {
                 last_arrival_energy_pct: ne.last().map(|r| rnd(r.1, 2)),
                 planned_distance_km: nmiles.first().map(|r| rnd(r.1 * MI, 2)),
                 planned_duration_min: nmin.first().map(|r| rnd(r.1, 1)),
+                energy,
             };
             x.pack_temp = pts.iter().any(Option::is_some).then_some(pts);
             Some(physics::build_physics_trip(&tr.id, t0, x, &meta))
@@ -1221,7 +1225,8 @@ impl LiveSource {
                         a.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max)
                     });
                     json!({"trip_id": e.id, "status": status, "distance_km": g("distance_km"), "duration_min": g("duration_min"), "start_soc": g("start_soc"), "end_soc": g("end_soc"),
-                           "energy_used_kwh": g("energy_used_kwh"), "wh_per_km": g("wh_per_km"), "avg_speed_kmh": g("avg_speed_kmh"), "max_speed_kmh": max_speed,
+                           "energy_used_kwh": g("energy_used_kwh"), "energy_source": g("energy_source"), "energy_canonical": t.get("energy_canonical").cloned().unwrap_or(json!(false)),
+                           "energy_counters_kwh": g("energy_counters_kwh"), "energy_counter_divergence": g("energy_counter_divergence"), "wh_per_km": g("wh_per_km"), "avg_speed_kmh": g("avg_speed_kmh"), "max_speed_kmh": max_speed,
                            "avg_temp_c": g("avg_temp_c"), "avg_headwind_kmh": g("avg_headwind_kmh"), "avg_crosswind_kmh": null, "planned_arrival_energy_pct": g("planned_arrival_energy_pct"),
                            "last_arrival_energy_pct": g("last_arrival_energy_pct"), "planned_distance_km": g("planned_distance_km"), "planned_duration_min": g("planned_duration_min"),
                            "destination_name": g("destination_name"), "route_line": null, "weather_obs_count": t.get("weather_obs_count").cloned().unwrap_or(json!(0)),
@@ -1310,8 +1315,8 @@ impl LiveSource {
         let phys = json!({
             "model": {"mass_kg": physics::MASS, "g": physics::GRAV, "rho_ref_kg_m3": physics::RHO_REF, "drivetrain_eff": physics::ETA, "base_aux_kw": physics::BASE_AUX_W / 1000.0,
                       "fit_method": "least squares on steady gated ticks: P_pack/v = Crr*m*g/eta + 0.5*rho*CdA/eta * v_air^2 (clean = HvacPower Off and BatteryHeaterOn off)",
-                      "current_sign": "positive_discharge_assumed",
-                      "notes": "PackCurrent sign is unverified until the first real drive (auto-oriented from EnergyRemaining when possible). HvacPower is an enum: aux watts are estimates (guess), not measurements."},
+                      "current_sign": energy::CURRENT_SIGN_LABEL,
+                      "notes": "PackCurrent sign is verified on a real drive: negative is discharge, positive is regen. Trip energy is the BMS EnergyRemaining delta; other counters only back it up and trigger the energy_counter_divergence flag. HvacPower is an enum: aux watts are estimates (guess), not measurements."},
             "trips": trips, "repeat_cells": cells, "winter_stack": (-20..25).step_by(5).map(|t| physics::model_stack_wh_km(t as f64)).collect::<Vec<_>>(),
         });
         let basename = self.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();

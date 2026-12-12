@@ -1,4 +1,5 @@
 use crate::domain::*;
+use crate::energy;
 use crate::pyjson::dumps;
 use crate::sink::{GraphSink, Params, Rows, is_transient};
 use crate::store::{self, Val, opt_json};
@@ -584,7 +585,9 @@ impl<S: GraphSink> Engine<S> {
         let dur_s = (ts - t0).max(1);
         let used = both(self.num(vin, "EnergyRemaining", t0)?, self.num(vin, "EnergyRemaining", ts)?).map(|(a, b)| a - b);
         let used_life = both(self.num(vin, "LifetimeEnergyUsed", t0)?, self.num(vin, "LifetimeEnergyUsed", ts)?).map(|(a, b)| b - a);
-        let e_kwh = used.or(used_life);
+        let integral = energy::pack_integral_kwh(&self.nums(vin, "PackVoltage", t0, ts)?, &self.nums(vin, "PackCurrent", t0, ts)?);
+        let verdict = energy::resolve(energy::EnergyReadings { remaining: used, lifetime: used_life, integral });
+        let e_kwh = verdict.kwh;
         let (soc0, soc1) = (self.val(vin, "Soc", t0)?, self.val(vin, "Soc", ts)?);
         let speeds: Vec<f64> = self.nums(vin, "VehicleSpeed", t0, ts)?.into_iter().map(|(_, v)| v * MI).collect();
         let (sd0, sd1) = (self.num(vin, "SelfDrivingMilesSinceReset", t0)?, self.num(vin, "SelfDrivingMilesSinceReset", ts)?);
@@ -612,7 +615,6 @@ impl<S: GraphSink> Engine<S> {
         let mut props = obj(json!({
             "status": "closed", "distance_km": py_round(dist_km, 2), "duration_min": py_round(dur_s as f64 / 60.0, 1),
             "start_soc": opt_json(&soc0), "end_soc": opt_json(&soc1),
-            "energy_used_kwh": e_kwh.map(r(3)),
             "lifetime_energy_used_delta_kwh": used_life.map(r(3)),
             "wh_per_km": e_kwh.filter(|_| dist_km >= 1.0).map(|e| py_round(e * 1000.0 / dist_km, 1)),
             "avg_speed_kmh": py_round(dist_km / (dur_s as f64 / 3600.0), 1),
@@ -622,6 +624,7 @@ impl<S: GraphSink> Engine<S> {
             "avg_temp_c": avg(&temps).map(r(1)),
             "micro": dur_s < MIN_TRIP_S && dist_km < MIN_TRIP_KM, "partial_end": false,
         }));
+        verdict.insert_into(&mut props);
         let mut track: Vec<(f64, f64)> = Vec::new();
         let mut last: Option<(f64, f64)> = None;
         for &p in &locs {

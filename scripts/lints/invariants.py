@@ -1,4 +1,4 @@
-import glob, http.client, os, re, socket, subprocess, sys, tempfile, time
+import glob, http.client, json, os, re, socket, subprocess, sys, tempfile, time
 
 REPO = os.environ["REPO"]
 PREFIXES = ("DASHBOARD_", "SQLITE_", "PRIVACY_", "CONTACTOR_")
@@ -133,10 +133,61 @@ def python_runtime_is_gone():
     check("no Python runtime: dashboard and VIN decoder live in the contactor binary", not left, repr(left))
 
 
+def energy_counter_is_canonical_and_tagged():
+    engine = os.path.join(REPO, "engine")
+    src = open(os.path.join(engine, "src", "energy.rs"), encoding="utf-8").read()
+    pins = {
+        "divergence threshold is 0.25": r"pub const DIVERGENCE_THRESHOLD: f64 = 0\.25;",
+        "noise floor is 0.25 kWh": r"pub const NOISE_FLOOR_KWH: f64 = 0\.25;",
+        "PackCurrent negative is discharge": r"pub const PACK_CURRENT_DISCHARGE_SIGN: f64 = -1\.0;",
+        "canonical counter is EnergyRemaining": r"pub const CANONICAL: EnergySource = EnergySource::EnergyRemaining;",
+        "fallback order is EnergyRemaining, LifetimeEnergyUsed, PackIntegral": r"PRIORITY: \[EnergySource; 3\] = \[EnergySource::EnergyRemaining, EnergySource::LifetimeEnergyUsed, EnergySource::PackIntegral\];",
+    }
+    for name, pat in pins.items():
+        check("energy: " + name, re.search(pat, src) is not None)
+    silent = []
+    assumed = []
+    for root, _, files in os.walk(os.path.join(engine, "src")):
+        for f in files:
+            text = open(os.path.join(root, f), encoding="utf-8").read()
+            if re.search(r"\bused(_life)?\s*\.or\(|\.or\(used", text):
+                silent.append(f)
+            if "positive_discharge_assumed" in text:
+                assumed.append(f)
+    check("energy: no silent counter fallback outside energy::resolve", not silent, repr(silent))
+    check("energy: engine never assumes positive-discharge PackCurrent", not assumed, repr(assumed))
+    schema = json.load(open(os.path.join(REPO, "dashboard", "api", "schema.json"), encoding="utf-8"))
+    bad = []
+    seen = []
+
+    def walk(n, path):
+        if isinstance(n, dict):
+            props = n.get("properties", {})
+            if "energy_used_kwh" in props and "wh_per_km" in props:
+                seen.append(path)
+                for k in ("energy_source", "energy_canonical", "energy_counters_kwh", "energy_counter_divergence"):
+                    if k not in props:
+                        bad.append(path + ":" + k)
+                if '"const": 25' not in json.dumps(props.get("energy_counter_divergence", {})):
+                    bad.append(path + ":threshold_pct const 25")
+            for k, v in n.items():
+                walk(v, path + "/" + k)
+        elif isinstance(n, list):
+            for i, v in enumerate(n):
+                walk(v, path + "/" + str(i))
+
+    walk(schema, "")
+    check("energy: every API object carrying energy_used_kwh also carries its source tag and divergence flag", len(seen) >= 2 and not bad, repr(bad or seen))
+    for label, args in (("unit tests", ["--lib", "energy::"]), ("trip-level tests", ["--test", "energy"])):
+        r = subprocess.run(["cargo", "test", "--locked", "-q", *args], cwd=engine, capture_output=True, text=True)
+        check("energy: " + label + " pass", r.returncode == 0 and re.search(r"test result: ok\. [1-9]", r.stdout) is not None, (r.stdout + r.stderr)[-300:])
+
+
 checkout_env_file_is_never_read()
 bind_rules()
 compose_publishes_loopback_only()
 host_origin_guard_blocks_rebinding()
 error_handler_leaks_nothing()
 python_runtime_is_gone()
+energy_counter_is_canonical_and_tagged()
 sys.exit(1 if failures else 0)

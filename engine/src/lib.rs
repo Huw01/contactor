@@ -1,5 +1,6 @@
 pub mod dash;
 pub mod domain;
+pub mod energy;
 pub mod engine;
 pub mod paths;
 pub mod pyjson;

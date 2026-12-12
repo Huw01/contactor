@@ -94,10 +94,10 @@ GROUP BY soc_band_floor, outside_temp_band, regime
 ORDER BY soc_band_floor, outside_temp_band, regime;
 
 -- @query S3
--- 3. Pack internal-resistance proxy from current steps: R = -dV/dI between two PackCurrent samples <= 20 s apart with |dI| >= 40 A.
+-- 3. Pack internal-resistance proxy from current steps: R = dV/dI (PackCurrent is negative on discharge) between two PackCurrent samples <= 20 s apart with |dI| >= 40 A.
 -- Hidden insight: LFP resistance climbs hard in the cold, so this is the sag you feel (and lose regen to) in a cold-climate winter.
--- Gate: G-BUS on both voltage reads (<= 10 s old). Sign convention of PackCurrent is unverified (physics/pitot/README says verify on first drive),
--- so wrong-sign pairs are counted, not silently dropped. Min data: ~20 steps per band.
+-- Gate: G-BUS on both voltage reads (<= 10 s old). PackCurrent sign is measured: negative = discharge, positive = regen (first logged drive),
+-- so wrong-sign pairs are still counted, not silently dropped. Min data: ~20 steps per band.
 WITH c AS (
   SELECT ts AS t_cur, num AS amps,
          LAG(ts)  OVER (ORDER BY ts) AS t_prev,
@@ -110,7 +110,7 @@ WITH c AS (
   FROM c
   WHERE t_prev IS NOT NULL AND t_cur - t_prev <= 20 AND ABS(amps - a_prev) >= 40
 ), r AS (
-  SELECT *, -((v1 - v0) / (amps - a_prev)) * 1000.0 AS r_mohm
+  SELECT *, ((v1 - v0) / (amps - a_prev)) * 1000.0 AS r_mohm
   FROM d WHERE COALESCE(v1, 0) >= 200 AND COALESCE(v0, 0) >= 200
 )
 SELECT CASE WHEN soc IS NULL THEN NULL ELSE CAST(soc/20.0 AS INTEGER)*20 END AS soc_band_floor,

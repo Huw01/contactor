@@ -36,7 +36,7 @@ pub fn synth_lines(vin: &str, now: i64) -> Vec<String> {
         let heading = if i < 12 { ((i * 5) % 360) as f64 } else { 200.0 };
         rec(td + i * 100, json!({"VehicleSpeed": 55.0 + (i % 5) as f64, "GpsHeading": heading,
             "Location": {"latitude": 45.48 + fi * 0.004, "longitude": -73.60 + fi * 0.003}, "Odometer": 1000.0 + fi * 0.9,
-            "EnergyRemaining": 60.0 - fi * 0.22, "Soc": 80.0 - fi * 0.24, "PackCurrent": 95.0, "PackVoltage": 392.0,
+            "EnergyRemaining": 60.0 - fi * 0.22, "Soc": 80.0 - fi * 0.24, "PackCurrent": -95.0, "PackVoltage": 392.0,
             "LifetimeEnergyUsed": 800.0 + fi * 0.2, "SelfDrivingMilesSinceReset": 10.0 + fi * 0.7, "MilesSinceReset": 100.0 + fi * 0.9,
             "OutsideTemp": -2.0, "InsideTemp": 20.0}));
     }
@@ -95,7 +95,7 @@ pub fn run() -> Vec<Check> {
     let num = |p: &Map<String, Value>, k: &str| p.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
     let t_ok = trips.len() == 1 && {
         let t = trips[0];
-        (35.0..=37.0).contains(&num(t, "distance_km")) && (140.0..165.0).contains(&num(t, "wh_per_km")) && (0.7..0.8).contains(&num(t, "fsd_share")) && t["micro"] == false
+        (35.0..=37.0).contains(&num(t, "distance_km")) && (140.0..165.0).contains(&num(t, "wh_per_km")) && (0.7..0.8).contains(&num(t, "fsd_share")) && t["micro"] == false && t["energy_source"] == "energy_remaining" && t["energy_canonical"] == true
     };
     check("1 closed Trip with sane aggregates", t_ok, trips.first().map(|t| Value::Object((*t).clone()).to_string()).unwrap_or_default().chars().take(300).collect());
     check("signed headwind computed from GpsHeading", trips.first().is_some_and(|t| t.get("avg_headwind_kmh").is_some()), String::new());

@@ -1716,7 +1716,8 @@
          "type": "string",
          "enum": [
           "positive_discharge_assumed",
-          "verified"
+          "verified",
+          "negative_discharge_verified"
          ]
         },
         "notes": {
@@ -2097,6 +2098,109 @@
            "lon"
           ],
           "additionalProperties": false
+         },
+         "energy_source": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "enum": [
+           "energy_remaining",
+           "lifetime_energy_used",
+           "pack_integral",
+           null
+          ]
+         },
+         "energy_canonical": {
+          "type": "boolean"
+         },
+         "energy_counters_kwh": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "properties": {
+           "energy_remaining": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "lifetime_energy_used": {
+            "type": [
+             "number",
+             "null"
+            ]
+           },
+           "pack_integral": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          },
+          "required": [
+           "energy_remaining",
+           "lifetime_energy_used",
+           "pack_integral"
+          ],
+          "additionalProperties": false
+         },
+         "energy_counter_divergence": {
+          "oneOf": [
+           {
+            "type": "null"
+           },
+           {
+            "type": "object",
+            "properties": {
+             "max_pct": {
+              "type": "number",
+              "minimum": 25
+             },
+             "threshold_pct": {
+              "type": "number",
+              "const": 25
+             },
+             "low_source": {
+              "type": "string",
+              "enum": [
+               "energy_remaining",
+               "lifetime_energy_used",
+               "pack_integral"
+              ]
+             },
+             "high_source": {
+              "type": "string",
+              "enum": [
+               "energy_remaining",
+               "lifetime_energy_used",
+               "pack_integral"
+              ]
+             },
+             "canonical_source": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "enum": [
+               "energy_remaining",
+               "lifetime_energy_used",
+               "pack_integral",
+               null
+              ]
+             }
+            },
+            "required": [
+             "max_pct",
+             "threshold_pct",
+             "low_source",
+             "high_source",
+             "canonical_source"
+            ],
+            "additionalProperties": false
+           }
+          ]
          }
         },
         "required": [
@@ -3546,6 +3650,109 @@
               "type": [
                "boolean",
                "null"
+              ]
+             },
+             "energy_source": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "enum": [
+               "energy_remaining",
+               "lifetime_energy_used",
+               "pack_integral",
+               null
+              ]
+             },
+             "energy_canonical": {
+              "type": "boolean"
+             },
+             "energy_counters_kwh": {
+              "type": [
+               "object",
+               "null"
+              ],
+              "properties": {
+               "energy_remaining": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               },
+               "lifetime_energy_used": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               },
+               "pack_integral": {
+                "type": [
+                 "number",
+                 "null"
+                ]
+               }
+              },
+              "required": [
+               "energy_remaining",
+               "lifetime_energy_used",
+               "pack_integral"
+              ],
+              "additionalProperties": false
+             },
+             "energy_counter_divergence": {
+              "oneOf": [
+               {
+                "type": "null"
+               },
+               {
+                "type": "object",
+                "properties": {
+                 "max_pct": {
+                  "type": "number",
+                  "minimum": 25
+                 },
+                 "threshold_pct": {
+                  "type": "number",
+                  "const": 25
+                 },
+                 "low_source": {
+                  "type": "string",
+                  "enum": [
+                   "energy_remaining",
+                   "lifetime_energy_used",
+                   "pack_integral"
+                  ]
+                 },
+                 "high_source": {
+                  "type": "string",
+                  "enum": [
+                   "energy_remaining",
+                   "lifetime_energy_used",
+                   "pack_integral"
+                  ]
+                 },
+                 "canonical_source": {
+                  "type": [
+                   "string",
+                   "null"
+                  ],
+                  "enum": [
+                   "energy_remaining",
+                   "lifetime_energy_used",
+                   "pack_integral",
+                   null
+                  ]
+                 }
+                },
+                "required": [
+                 "max_pct",
+                 "threshold_pct",
+                 "low_source",
+                 "high_source",
+                 "canonical_source"
+                ],
+                "additionalProperties": false
+               }
               ]
              }
             },

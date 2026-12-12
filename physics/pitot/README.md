@@ -109,7 +109,7 @@ phi     = atan(GradeEstimatePercent / 100)
 P_roll  = Crr * m * g * cos(phi) * v_g               Crr from RollingResistanceCoefficient
 P_grade = m * g * sin(phi) * v_g
 P_inert = m_eff * a * v_g,  m_eff ≈ 1.04 m           (guess)
-P_elec  = V_pack * I_pack                             (sign convention: verify on the first logged drive)
+P_elec  = -V_pack * I_pack                            (PackCurrent: negative = discharge, positive = regen; measured on the first logged drive)
 Trip:   P_elec = (P_aero + P_roll + P_grade + P_inert) / eta_dt + P_hvac + P_aux   (x eta_regen when < 0)
 CdA     = 2 (eta_dt (P_elec - P_hvac - P_aux) - P_roll - P_grade - P_inert) / (rho v_air^2 v_g)
           fit by least squares over steady segments: |a| small, |grade| small, no brake, low gusts, dry
