@@ -7,6 +7,7 @@ mod ode;
 mod privacy;
 mod replay;
 mod thermal;
+mod uncertainty;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_api;
@@ -22,6 +23,10 @@ pub use ode::{accel, dash_accel, f_aero, rk4, DriveStep, Vehicle};
 pub use privacy::{relative_track_from_degrees, strip_local, LocalMeters};
 pub use replay::{replay_json, Replay};
 pub use thermal::{r_int_milliohm, Pack};
+pub use uncertainty::{
+    inverse_normal, inverse_normal_moro, matern52_discrete, matern_smooth, qmc_propagate, solve_uncertainty_json, DiscreteStep,
+    Interval, MaternConfig, MaternMeasure, MaternSmooth, QmcReport, QmcSpec, NIS_CHI2_1_P99, QMC_DIMENSIONS, QMC_MAX_N,
+};
 
 #[cfg(test)]
 mod champion {
