@@ -29,7 +29,25 @@ pub const SIG_TAU_W: f64 = 250.0;
 pub const SIG_AUX_W: f64 = 150.0;
 pub const SIGMA_TOTAL_PRIOR: f64 = 0.15;
 pub const GLO30_SIGMA_PRIOR: f64 = 0.01;
-pub const FRAME_STRIDE: usize = 26;
+pub const MU_COLD: f64 = 0.35;
+pub const SPEED_CAP_MS: f64 = 25.0;
+pub const IRON_DENSITY_KG_M3: f64 = 7150.0;
+pub const IRON_CP_J_PER_KG_K: f64 = 500.0;
+pub const ROTOR_VENT_FILL: f64 = 0.70;
+pub const ROTOR_SKIN_M: f64 = 0.001;
+pub const ROTOR_FRONT_OD_M: f64 = 0.355;
+pub const ROTOR_FRONT_ID_M: f64 = 0.180;
+pub const ROTOR_FRONT_THICK_M: f64 = 0.028;
+pub const ROTOR_REAR_OD_M: f64 = 0.335;
+pub const ROTOR_REAR_ID_M: f64 = 0.170;
+pub const ROTOR_REAR_THICK_M: f64 = 0.020;
+pub const ROTOR_FRONT_BIAS: f64 = 0.70;
+pub const ROTOR_INTO_DISC: f64 = 0.90;
+pub const ROTOR_TAU_BULK_S: f64 = 15.0;
+pub const ROTOR_H0_W_M2K: f64 = 25.0;
+pub const ROTOR_HV_W_M2K_PER_MS: f64 = 4.0;
+pub const STOP_V_MS: f64 = 0.4;
+pub const FRAME_STRIDE: usize = 28;
 
 pub const FIELDS: [&str; FRAME_STRIDE] = [
     "t_s",
@@ -58,6 +76,8 @@ pub const FIELDS: [&str; FRAME_STRIDE] = [
     "ghost_east_m",
     "ghost_north_m",
     "ghost_up_m",
+    "rotor_front_dt_c",
+    "rotor_rear_dt_c",
 ];
 
 pub fn sig_car_fraction() -> f64 {

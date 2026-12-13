@@ -11,5 +11,10 @@
   "ground_clearance_mm": 167,
   "track_mm": 1636,
   "tire_od_mm": 712,
-  "cd": 0.22
+  "cd": 0.22,
+  "pack_height_mm": 140,
+  "rotor_front_od_mm": 355,
+  "rotor_rear_od_mm": 335,
+  "rotor_front_thick_mm": 28,
+  "rotor_rear_thick_mm": 20
 }

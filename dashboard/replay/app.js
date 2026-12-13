@@ -1,5 +1,6 @@
 import * as THREE from "/replay/three.module.js";
 import init, { replay } from "/replay/contactor_physics.js";
+import { attachCounterfactuals, loadLegalPreset } from "/replay/counterfactual.js";
 
 const canvas = document.getElementById("view");
 const card = document.getElementById("card");
@@ -38,6 +39,7 @@ let stride = 0;
 let count = 0;
 let realCar = null;
 let ghostCar = null;
+let cf = null;
 let road = null;
 let trail = null;
 let t0 = performance.now();
@@ -111,8 +113,38 @@ function bodyRows(H, W, gc) {
   ];
 }
 
-function makeCar(ghost) {
-  const L = mm(spec.length_mm);
+function rotorMat() {
+  return new THREE.MeshStandardMaterial({
+    color: 0x2a2624,
+    emissive: 0x1a120e,
+    emissiveIntensity: 0.05,
+    metalness: 0.72,
+    roughness: 0.48,
+  });
+}
+
+function addRotors(group) {
+  const mats = { front: rotorMat(), rear: rotorMat() };
+  const rims = { front: rotorMat(), rear: rotorMat() };
+  group.userData.wheels.forEach((w) => {
+    const front = w.position.x > 0;
+    const od = mm(front ? spec.rotor_front_od_mm : spec.rotor_rear_od_mm);
+    const th = mm(front ? spec.rotor_front_thick_mm : spec.rotor_rear_thick_mm);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(od / 2, od / 2, th, 32), front ? mats.front : mats.rear);
+    disc.geometry.rotateX(Math.PI / 2);
+    disc.position.z = (Math.sign(w.position.z) || 1) * (0.15 + th / 2);
+    w.add(disc);
+    const cap = w.children[1];
+    if (cap) cap.material = front ? rims.front : rims.rear;
+  });
+  group.userData.rotorFront = mats.front;
+  group.userData.rotorRear = mats.rear;
+  group.userData.rimFront = rims.front;
+  group.userData.rimRear = rims.rear;
+}
+
+function makeCar(ghost, wireColor) {
+  const wire = Number.isFinite(wireColor);
   const H = mm(spec.height_mm);
   const W = mm(spec.width_excl_mirrors_mm);
   const wb = mm(spec.wheelbase_mm);
@@ -121,24 +153,31 @@ function makeCar(ghost) {
   const gc = mm(spec.ground_clearance_mm);
   const track = mm(spec.track_mm);
   const tireR = mm(spec.tire_od_mm) / 2;
+  const packH = mm(spec.pack_height_mm);
   const x0 = -(wb / 2 + orr);
   const x1 = wb / 2 + of;
   const group = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({
-    color: ghost ? 0x9ec4de : 0xc5ced6,
-    metalness: ghost ? 0.2 : 0.62,
-    roughness: ghost ? 0.55 : 0.32,
-    transparent: ghost,
-    opacity: ghost ? 0.28 : 1,
-    depthWrite: !ghost,
+    color: wire ? wireColor : ghost ? 0x9ec4de : 0xc5ced6,
+    emissive: wire ? wireColor : 0x000000,
+    emissiveIntensity: wire ? 0.8 : 0,
+    metalness: wire ? 0.08 : ghost ? 0.2 : 0.62,
+    roughness: wire ? 0.42 : ghost ? 0.55 : 0.32,
+    transparent: ghost || wire,
+    opacity: wire ? 0.72 : ghost ? 0.28 : 1,
+    depthWrite: !ghost && !wire,
+    wireframe: wire,
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x1b242c,
+    color: wire ? wireColor : 0x1b242c,
+    emissive: wire ? wireColor : 0x000000,
+    emissiveIntensity: wire ? 0.25 : 0,
     metalness: 0.05,
     roughness: 0.08,
     transparent: true,
-    opacity: ghost ? 0.18 : 0.55,
+    opacity: wire ? 0.22 : ghost ? 0.18 : 0.55,
     depthWrite: false,
+    wireframe: wire,
   });
   group.add(new THREE.Mesh(loft(x0, x1, bodyRows(H, W, gc), 28, 1), paint));
   const glassRows = [
@@ -148,8 +187,8 @@ function makeCar(ghost) {
     [0.7, 1.05, 1.35, (W / 2) * 0.7],
   ];
   group.add(new THREE.Mesh(loft(x0, x1, glassRows, 18, 1.01), glassMat));
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff6e8, emissive: 0xfff1d2, emissiveIntensity: ghost ? 0.4 : 2.2, transparent: ghost, opacity: ghost ? 0.4 : 1 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff2c2c, emissive: 0xff1c1c, emissiveIntensity: ghost ? 0.4 : 2.4, transparent: ghost, opacity: ghost ? 0.4 : 1 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: wire ? wireColor : 0xfff6e8, emissive: wire ? wireColor : 0xfff1d2, emissiveIntensity: wire ? 0.9 : ghost ? 0.4 : 2.2, transparent: ghost || wire, opacity: wire ? 0.55 : ghost ? 0.4 : 1, wireframe: wire, depthWrite: !wire });
+  const tailMat = new THREE.MeshStandardMaterial({ color: wire ? wireColor : 0xff2c2c, emissive: wire ? wireColor : 0xff1c1c, emissiveIntensity: wire ? 0.7 : ghost ? 0.4 : 2.4, transparent: ghost || wire, opacity: wire ? 0.55 : ghost ? 0.4 : 1, wireframe: wire, depthWrite: !wire });
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.028, 1.55), lampMat);
   bar.position.set(x1 - 0.06, 0.78, 0);
   group.add(bar);
@@ -162,14 +201,14 @@ function makeCar(ghost) {
   tail.position.set(x0 + 0.08, 0.9, 0);
   group.add(tail);
   const ext = mm(spec.width_mirrors_out_mm - spec.width_excl_mirrors_mm) / 2;
-  const mirrorMat = new THREE.MeshStandardMaterial({ color: 0x2a3036, roughness: 0.4, metalness: 0.4, transparent: ghost, opacity: ghost ? 0.34 : 1 });
+  const mirrorMat = new THREE.MeshStandardMaterial({ color: wire ? wireColor : 0x2a3036, roughness: 0.4, metalness: 0.4, transparent: ghost || wire, opacity: wire ? 0.45 : ghost ? 0.34 : 1, wireframe: wire, depthWrite: !wire });
   [-1, 1].forEach((s) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, ext), mirrorMat);
     m.position.set(0.35, 1.08, s * (W / 2 + ext / 2));
     group.add(m);
   });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.92, transparent: ghost, opacity: ghost ? 0.34 : 1 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0x3c4046, metalness: 0.85, roughness: 0.28, transparent: ghost, opacity: ghost ? 0.34 : 1 });
+  const rubber = new THREE.MeshStandardMaterial({ color: wire ? wireColor : 0x141414, roughness: 0.92, transparent: ghost || wire, opacity: wire ? 0.4 : ghost ? 0.34 : 1, wireframe: wire, depthWrite: !wire });
+  const rim = new THREE.MeshStandardMaterial({ color: wire ? wireColor : 0x3c4046, metalness: 0.85, roughness: 0.28, transparent: ghost || wire, opacity: wire ? 0.45 : ghost ? 0.34 : 1, wireframe: wire, depthWrite: !wire });
   const wheels = [];
   [[wb / 2, track / 2], [wb / 2, -track / 2], [-wb / 2, track / 2], [-wb / 2, -track / 2]].forEach(([x, z]) => {
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(tireR, tireR, 0.255, 28), rubber);
@@ -184,15 +223,24 @@ function makeCar(ghost) {
     wheels.push(w);
   });
   const belly = new THREE.Mesh(
-    new THREE.BoxGeometry(wb * 0.8, 0.04, W * 0.7),
-    new THREE.MeshStandardMaterial({ color: 0x22262c, emissive: 0x1a3a55, emissiveIntensity: ghost ? 0 : 0.8, transparent: ghost, opacity: ghost ? 0.2 : 1 })
+    new THREE.BoxGeometry(wb * 0.86, packH, W * 0.78),
+    new THREE.MeshStandardMaterial({
+      color: wire ? wireColor : 0x22262c,
+      emissive: wire ? wireColor : 0x1a3a55,
+      emissiveIntensity: wire ? 0.35 : ghost ? 0 : 0.8,
+      wireframe: wire,
+      transparent: ghost || wire,
+      opacity: wire ? 0.35 : ghost ? 0.2 : 1,
+      depthWrite: !ghost && !wire,
+    })
   );
-  belly.position.set(0, gc * 0.45, 0);
+  belly.position.set(0, gc + 0.008 + packH / 2, 0);
   group.add(belly);
   group.userData.wheels = wheels;
   group.userData.belly = belly;
   group.userData.tireR = tireR;
-  if (ghost) group.scale.setScalar(1.04);
+  if (!ghost && !wire) addRotors(group);
+  if (ghost && !wire) group.scale.setScalar(1.04);
   return group;
 }
 
@@ -366,6 +414,7 @@ function apply(text) {
   const out = replay(text);
   const summary = JSON.parse(out.summary());
   if (!summary.ok) {
+    if (cf) cf.clear();
     showCard(summary.error || "unreadable");
     return;
   }
@@ -375,9 +424,11 @@ function apply(text) {
   summary.fields.forEach((name, i) => { fields[name] = i; });
   count = pack.length / stride;
   if (count < 2) {
+    if (cf) cf.clear();
     showCard("track too short");
     return;
   }
+  if (cf) cf.ingest(summary, (i, name) => at(i, name));
   buildPath();
   t0 = performance.now();
   fadeCard();
@@ -425,26 +476,30 @@ function tick(now) {
     spin += v * dt / realCar.userData.tireR;
     realCar.userData.wheels.forEach((w) => { w.rotation.z = spin; });
     paintBelly(realCar, mix(i, u, "tf_c"));
+    if (cf) cf.pose(i, u);
     const look = new THREE.Vector3(
       realCar.position.x + Math.sin(yaw) * 4,
       realCar.position.y + 0.9,
       realCar.position.z - Math.cos(yaw) * 4
     );
-    const desired = new THREE.Vector3(
-      realCar.position.x - Math.sin(yaw) * 8.2 + Math.cos(yaw) * 3.4,
-      realCar.position.y + 2.2,
-      realCar.position.z + Math.cos(yaw) * 8.2 + Math.sin(yaw) * 3.4
-    );
+    const desired = cf
+      ? cf.camera(realCar.position, yaw)
+      : new THREE.Vector3(
+        realCar.position.x - Math.sin(yaw) * 8.2 + Math.cos(yaw) * 3.4,
+        realCar.position.y + 2.2,
+        realCar.position.z + Math.cos(yaw) * 8.2 + Math.sin(yaw) * 3.4
+      );
     camera.position.lerp(desired, 0.08);
     camera.lookAt(look);
   }
+  if (cf) cf.hud({ paused, bench: bench.classList.contains("open") });
   renderer.render(scene, camera);
 }
 
 const boot = async () => {
   await init();
   spec = await fetch("/replay/juniper.json").then((r) => r.json());
-  if (spec.overhang_front_mm + spec.wheelbase_mm + spec.overhang_rear_mm !== spec.length_mm) {
+  if (spec.overhang_front_mm + spec.wheelbase_mm + spec.overhang_rear_mm !== spec.length_mm || spec.pack_height_mm !== 140) {
     showCard("spec");
     return;
   }
@@ -452,7 +507,15 @@ const boot = async () => {
   ghostCar = makeCar(true);
   scene.add(realCar);
   scene.add(ghostCar);
-  const demo = await fetch("/replay/fixture.json").then((r) => r.text());
+  cf = attachCounterfactuals({
+    THREE,
+    scene,
+    realCar,
+    makeWire: (color) => makeCar(true, color),
+    place,
+    button: document.getElementById("cf"),
+  });
+  const demo = await loadLegalPreset().catch(() => fetch("/replay/fixture.json").then((r) => r.text()));
   apply(demo);
   requestAnimationFrame(tick);
 };
