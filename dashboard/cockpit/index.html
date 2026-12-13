@@ -791,7 +791,7 @@ function fitTrip(t, withHeater) {
   return { a: o.a, b: o.b, n: o.n, r2: o.r2, cda: 2 * o.b * eta / rho, crr: o.a * eta / (m.mass_kg * m.g) };
 }
 var WF = [['rolling', 'Rolling', 'Crr·m·g', '#22d3ee'], ['aero_still_air_ref', 'Aero ref', 'still air', '#38bdf8'], ['aero_air_density_delta', 'ρ Δ', 'dense air', '#60a5fa'], ['aero_headwind_delta', 'Wind Δ', 'headwind', '#818cf8'],
-  ['hvac_pack_heat', 'HVAC+heat', 'cabin/pack', '#f59e0b'], ['grade_kinetic_net', 'Grade+kin', 'hills/accel', '#10b981'], ['drivetrain_regen_loss', 'Drv+regen', 'losses', '#a78bfa'], ['residual_wh_km', 'Residual', 'unexplained', '#64748b']];
+  ['hvac_pack_heat', 'HVAC est.', 'not measured', '#f59e0b'], ['grade_kinetic_net', 'Grade+kin', 'hills/accel', '#10b981'], ['drivetrain_regen_loss', 'Drv+regen', 'losses', '#a78bfa'], ['residual_wh_km', 'Residual', 'unexplained', '#64748b']];
 function waterfallSvg(t) {
   var d = t.decomposition, W = 640, rowH = 30, Lx = 150, n = WF.length, axY = (n + 1) * rowH + 4, H = axY + 52, cum = 0, lo = 0, hi = 0, rows = [];
   WF.forEach(function (w) { var v = d[w[0]] || 0, a = cum; cum += v; rows.push({ k: w, v: v, a: a, b: cum }); lo = Math.min(lo, a, cum); hi = Math.max(hi, a, cum); });
@@ -848,7 +848,7 @@ function fitPanelHtml(t) {
   var h = '<div class="fitbox"><div class="tile"><div class="k">CdA ' + (S.heaterIncl ? 'w/ heater' : 'clean') + '</div><div class="x" id="fitCda">' + f(act && act.cda, 3) + ' m²</div><div class="u">' + (S.heaterIncl ? 'Δ ' + sg(dCda, 1) + '% vs clean' : 'n=' + (act ? act.n : 0) + ' · R² ' + f(act && act.r2, 3)) + '</div></div>' +
     '<div class="tile"><div class="k">Crr ' + (S.heaterIncl ? 'w/ heater' : 'clean') + '</div><div class="x" id="fitCrr" style="color:' + (S.heaterIncl ? 'var(--am)' : 'var(--cy)') + '">' + f(act && act.crr, 5) + '</div><div class="u">' + (S.heaterIncl ? 'fake bias ' + sg(dCrr, 1) + '% (heater blamed on tires)' : 'n=' + (act ? act.n : 0) + ' clean ticks') + '</div></div>' +
     '<div class="tile"><div class="k">Engine cross-check</div><div class="x" style="font-size:13px;color:' + (match ? 'var(--em)' : 'var(--mu)') + '">' + (match ? '✓ matches contactor' : (S.xAir ? '✗ differs' : 'n/a for ground v²')) + '</div><div class="u">engine ' + f(eng.cda_m2, 3) + ' / ' + f(eng.crr, 5) + ' · all ' + f(eng.all_points_cda_m2, 3) + ' / ' + f(eng.all_points_crr, 5) + ' · ' + E(eng.quality) + '</div></div></div>';
-  h += '<div class="note">P/v = <code>Crr·m·g/η</code> + <code>½·ρ·CdA/η · v²</code>. An unmeasured heater adds <code>P_hvac/v</code>, which lifts the intercept (fake Crr) and, being larger at low speed, flattens the slope (CdA). <code>HvacPower</code> is an enum, so it gates ticks rather than subtracting watts.</div>';
+  h += '<div class="note">P/v = <code>Crr·m·g/η</code> + <code>½·ρ·CdA/η · v²</code>. An unmeasured heater adds <code>P_hvac/v</code>, which lifts the intercept (fake Crr) and, being larger at low speed, flattens the slope (CdA). <code>HvacPower</code> is an enum, so it gates ticks rather than subtracting watts. Waterfall HVAC watts are estimates (1.8 kW On, 3.5 kW Precondition, 2.5 kW pack heater, plus 0.35 kW base aux).</div>';
   return h;
 }
 function stripSvg(t) {
@@ -901,7 +901,7 @@ function cellsTable(t) {
 }
 function winterSvg(t) {
   var ws = S.D.physics_trips.winter_stack, W = 1400, H = 270, x0 = 44, x1 = W - 190, bot = 226, top = 18, mx = Math.max.apply(null, ws.map(function (w) { return w.total_wh_km; }).concat(trips().map(function (q) { return q.wh_per_km || 0; }))) * 1.12, y = sc(0, mx, bot, top), bw = (x1 - x0) / ws.length;
-  var parts = [['rolling_wh_km', '#22d3ee', 'rolling'], ['aero_wh_km', '#60a5fa', 'aero'], ['hvac_pack_heat_wh_km', '#f59e0b', 'HVAC + pack heat'], ['drivetrain_regen_loss_wh_km', '#a78bfa', 'drivetrain + regen']];
+  var parts = [['rolling_wh_km', '#22d3ee', 'rolling'], ['aero_wh_km', '#60a5fa', 'aero'], ['hvac_pack_heat_wh_km', '#f59e0b', 'HVAC + pack heat (est.)'], ['drivetrain_regen_loss_wh_km', '#a78bfa', 'drivetrain + regen']];
   var s = '<svg class="full" id="winterSvg" data-winter="' + ws.length + '" viewBox="0 0 ' + W + ' ' + H + '">' + SVG_STYLE + axisY(y, 0, mx, x0, x1, 5, function (v) { return v.toFixed(0); });
   var cx = {};
   ws.forEach(function (w, i) {
@@ -1122,7 +1122,7 @@ function nodeDeep(n, ix) {
   if (n.type === 'Trip') {
     var ti = trips().map(function (q) { return q.trip_id; }).indexOf(n.id); ph = ti >= 0 ? trips()[ti] : null;
     h += '<div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + mtile('Distance', f(p.distance_km, 1) + ' km', f(p.duration_min, 0) + ' min · ' + f(p.avg_speed_kmh, 0) + ' km/h avg') + mtile('Energy', f(p.wh_per_km, 0) + ' Wh/km', f(p.energy_used_kwh, 2) + ' kWh') + mtile('SoC', f(p.start_soc, 1) + '→' + f(p.end_soc, 1) + '%', 'planned arrival ' + f(p.planned_arrival_energy_pct, 1) + '%') + mtile('Weather', sg(p.avg_temp_c, 1) + '°C', 'headwind ' + f(p.avg_headwind_kmh, 1) + ' km/h') + '</div>';
-    if (ph) { h += '<div class="sec">physics (this trip)</div><dl class="kv"><dt>CdA clean</dt><dd>' + f(ph.fit.cda_m2, 3) + ' m²</dd><dt>Crr clean</dt><dd>' + f(ph.fit.crr, 5) + '</dd><dt>heater bias</dt><dd>' + sg(ph.fit.heater_bias_pct_crr, 1) + '% on Crr</dd><dt>HVAC + heat</dt><dd>' + f(ph.decomposition.hvac_pack_heat, 1) + ' Wh/km</dd><dt>route</dt><dd>' + E(ph.destination_name) + ' · ' + E(ph.rush_bucket) + '</dd></dl>'; jumps += jumpBtn('→ Winter Physics', 'physics:' + ti); }
+    if (ph) { h += '<div class="sec">physics (this trip)</div><dl class="kv"><dt>CdA clean</dt><dd>' + f(ph.fit.cda_m2, 3) + ' m²</dd><dt>Crr clean</dt><dd>' + f(ph.fit.crr, 5) + '</dd><dt>heater bias</dt><dd>' + sg(ph.fit.heater_bias_pct_crr, 1) + '% on Crr</dd><dt>HVAC + heat (est.)</dt><dd>' + f(ph.decomposition.hvac_pack_heat, 1) + ' Wh/km</dd><dt>route</dt><dd>' + E(ph.destination_name) + ' · ' + E(ph.rush_bucket) + '</dd></dl>'; jumps += jumpBtn('→ Winter Physics', 'physics:' + ti); }
   } else if (n.type === 'ChargeSession') {
     var cs = ((S.D.charge_sessions || {}).sessions || []).filter(function (q) { return q.session_id === n.id; })[0] || {};
     h += '<div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + mtile('Added', f(p.energy_added_kwh, 1) + ' kWh', f(p.start_soc, 1) + '→' + f(p.end_soc, 1) + '% · ' + E(p.charger_kind)) + mtile('Power', f(p.peak_kw, 1) + ' kW peak', 'clean avg ' + f(cs.avg_kw_clean, 1) + ' · raw ' + f(cs.avg_kw_raw, 1)) + mtile('Preheat', f(cs.preheat_minutes, 0) + ' min', f(cs.preheat_kwh, 2) + ' kWh shaded off the curve') + mtile('LFP taper', f(cs.taper_knee_soc, 1) + '%', cs.reached_100 ? 'reached 100% (calibration mark)' : 'did not reach 100%') + '</div>';

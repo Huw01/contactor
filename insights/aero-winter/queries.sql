@@ -41,7 +41,7 @@ INSERT OR IGNORE INTO qp(k,v,note) VALUES
   ('mass_kg',2000,'car + occupants (guess, pitot README)'),
   ('m_eff_k',1.04,'rotational mass factor (guess, pitot README)'),
   ('eta_dt',0.9,'battery-to-wheel efficiency (guess)'),
-  ('p_aux_w',500,'HVAC + 12 V loads. No HvacPower field yet, so this is a flat guess'),
+  ('p_aux_w',350,'clean-row base aux, same watts as engine/src/dash/physics.rs BASE_AUX_W. HVAC On/Precondition/pack-heater watts are estimates (1800/3500/2500) and are excluded by heater_on, not subtracted. The old 500 W value was a flat HVAC+aux guess.'),
   ('cur_sign',1,'+1 if PackCurrent > 0 means discharge. UNVERIFIED sign: run Q0b on the first logged drive (pitot README)'),
   ('crr_default',0.01,'used when RollingResistanceCoefficient has no frame yet (guess)'),
   ('vair_k',0.75,'10 m wind to car-height scale (guess, pitot README 0.7-0.8)'),
@@ -128,7 +128,9 @@ SELECT k.vin, k.t0, k.t,
   (SELECT s.num FROM samples s WHERE s.vin=k.vin AND s.name='GradeEstimatePercent' AND s.ts<=k.t AND s.ts>=k.t-(SELECT grade_max_age_s FROM temp.p) ORDER BY s.ts DESC LIMIT 1) AS grade,
   (SELECT s.ts FROM samples s WHERE s.vin=k.vin AND s.name='GradeEstimatePercent' AND s.ts<=k.t AND s.ts>=k.t-(SELECT grade_max_age_s FROM temp.p) ORDER BY s.ts DESC LIMIT 1) AS grade_ts,
   (SELECT s.lat FROM samples s WHERE s.vin=k.vin AND s.name='Location' AND s.ts<=k.t AND s.ts>=k.t-(SELECT loc_max_age_s FROM temp.p) AND s.lat IS NOT NULL ORDER BY s.ts DESC LIMIT 1) AS lat,
-  (SELECT s.lon FROM samples s WHERE s.vin=k.vin AND s.name='Location' AND s.ts<=k.t AND s.ts>=k.t-(SELECT loc_max_age_s FROM temp.p) AND s.lat IS NOT NULL ORDER BY s.ts DESC LIMIT 1) AS lon
+  (SELECT s.lon FROM samples s WHERE s.vin=k.vin AND s.name='Location' AND s.ts<=k.t AND s.ts>=k.t-(SELECT loc_max_age_s FROM temp.p) AND s.lat IS NOT NULL ORDER BY s.ts DESC LIMIT 1) AS lon,
+  (SELECT s.txt FROM samples s WHERE s.vin=k.vin AND s.name='HvacPower' AND s.ts<=k.t ORDER BY s.ts DESC LIMIT 1) AS hvac_txt,
+  (SELECT s.num FROM samples s WHERE s.vin=k.vin AND s.name='BatteryHeaterOn' AND s.ts<=k.t ORDER BY s.ts DESC LIMIT 1) AS batt_heat
 FROM temp.tick k;
 
 -- 1d. Weather: the engine caches one Open-Meteo row per (0.1 degree cell, UTC hour) under obs_id 'OBS-<lat>_<lon>-<hour iso>'.
@@ -173,7 +175,16 @@ SELECT c.*,
   (c.grade/100.0)/SQRT(1.0+(c.grade/100.0)*(c.grade/100.0)) AS sin_phi,
   1.0/SQRT(1.0+(c.grade/100.0)*(c.grade/100.0)) AS cos_phi,
   (LEAD(c.v_ms) OVER w - LAG(c.v_ms) OVER w) / NULLIF(LEAD(c.t) OVER w - LAG(c.t) OVER w, 0) AS a_ms2,
-  LAG(c.gear) OVER w AS gear_prev, LEAD(c.gear) OVER w AS gear_next
+  LAG(c.gear) OVER w AS gear_prev, LEAD(c.gear) OVER w AS gear_next,
+  -- heater_on matches dash/util.rs on_txt: Off, *StateOff and unknown are off; NULL HvacPower is off. BatteryHeaterOn num<>0 is on. Last sample at or before the tick is carried forward (HvacPower arrives on change). HVAC watts are estimates and are not subtracted here.
+  CASE
+    WHEN COALESCE(c.batt_heat, 0) <> 0 THEN 1
+    WHEN c.hvac_txt IS NULL OR trim(c.hvac_txt) = '' THEN 0
+    WHEN lower(trim(c.hvac_txt)) IN ('off','false','0','none','unknown') THEN 0
+    WHEN lower(trim(c.hvac_txt)) LIKE '%stateoff' THEN 0
+    WHEN lower(trim(c.hvac_txt)) LIKE '%unknown' THEN 0
+    ELSE 1
+  END AS heater_on
 FROM temp.tf_c c, temp.p p
 WINDOW w AS (PARTITION BY c.vin, c.t0 ORDER BY c.t);
 
@@ -187,7 +198,8 @@ SELECT COUNT(*) AS ticks_in_trips,
   SUM(gate_aero) AS and_wx_fresh_AEROGATE,
   SUM(gate_aero AND g_imu) AS and_imu_ready,
   SUM(gate_aero AND g_imu AND p_w IS NOT NULL) AS and_power_known,
-  ROUND(100.0*SUM(gate_aero AND g_imu AND p_w IS NOT NULL)/NULLIF(COUNT(*),0),1) AS pct_usable
+  SUM(gate_aero AND g_imu AND p_w IS NOT NULL AND heater_on=0) AS and_heater_off,
+  ROUND(100.0*SUM(gate_aero AND g_imu AND p_w IS NOT NULL AND heater_on=0)/NULLIF(COUNT(*),0),1) AS pct_usable
 FROM temp.tf;
 
 -- ===== Q0b. PackCurrent SIGN CALIBRATION (run on the first logged drive, then set cur_sign) ====
@@ -203,8 +215,8 @@ FROM temp.trip_win w JOIN temp.tf t ON t.vin=w.vin AND t.t0=w.t0 AND t.g_bus=1
 GROUP BY w.vin, w.t0 HAVING COUNT(*) >= 30 ORDER BY w.t0;
 
 -- ===== Q3. SPEED-BAND AERO DRAG KNEE + WEATHER-NORMALIZED Wh/km (City vs Highway) ========
--- Insight: how much of each Wh/km is air density, wind, grade and inertia vs everything else (HVAC, tyres, battery cold). Status Ready Today.
--- Reads: samples (VehicleSpeed, PackVoltage, PackCurrent, GradeEstimatePercent, GpsHeading, Location, Gear), weather_cache.
+-- Insight: how much of each Wh/km is air density, wind, grade and inertia vs everything else (tyres, battery cold). HVAC watts are estimates; heater_on rows are excluded and a band with no clean ticks is 'insufficient clean data' rather than a fit.
+-- Reads: samples (VehicleSpeed, PackVoltage, PackCurrent, GradeEstimatePercent, GpsHeading, Location, Gear, HvacPower, BatteryHeaterOn), weather_cache.
 -- TLC: AeroGate AND gear=D AND KinImuReady AND power known AND quasi-steady. Aero terms use the CdA PRIOR (cda_prior, guess) only to subtract a known physics term,
 -- never to fit CdA. wh_km_normalized = still air at rho_ref, flat road, steady speed. Compare t_band rows at the same speed band to see the true winter penalty.
 -- Q3a: per temperature band and speed band
@@ -212,6 +224,7 @@ WITH e AS (
   SELECT
     CASE WHEN t.v_kmh < 80 THEN 'City' ELSE 'Highway' END AS band,
     CASE WHEN t.wx_temp IS NULL THEN 'unknown' WHEN t.wx_temp <= -15 THEN '1: <=-15C' WHEN t.wx_temp <= -5 THEN '2: -15..-5C' WHEN t.wx_temp <= 5 THEN '3: -5..5C' WHEN t.wx_temp <= 15 THEN '4: 5..15C' ELSE '5: >15C' END AS t_band,
+    t.heater_on AS heater_on,
     t.p_w*p.tick_s/3600.0 AS e_wh,
     t.v_ms*p.tick_s/1000.0 AS d_km,
     0.5*t.wx_rho*p.cda_prior*t.v_air_ms*t.v_air_ms*t.v_ms*p.tick_s/3600.0/p.eta_dt AS e_aero_wh,
@@ -222,47 +235,66 @@ WITH e AS (
     t.wx_rho, t.head_kmh, t.cross_kmh
   FROM temp.tf t, temp.p p
   WHERE t.gate_aero AND t.gear='D' AND t.g_imu AND t.p_w IS NOT NULL AND t.a_ms2 IS NOT NULL AND ABS(t.a_ms2) <= p.a_max_ms2)
-SELECT t_band, band, COUNT(*) AS n_ticks, ROUND(SUM(d_km),2) AS km,
-  ROUND(SUM(e_wh)/SUM(d_km),1) AS wh_km_raw,
-  ROUND((SUM(e_wh)-SUM(e_grade_wh)-SUM(e_inert_wh))/SUM(d_km),1) AS wh_km_flat_steady,
-  ROUND((SUM(e_wh)-SUM(e_grade_wh)-SUM(e_inert_wh)-SUM(e_aero_wh)+SUM(e_aero_ref_wh))/SUM(d_km),1) AS wh_km_normalized,
-  ROUND((SUM(e_aero_wh)-SUM(e_aero_still_wh))/SUM(d_km),1) AS wind_effect_wh_km,
-  ROUND((SUM(e_aero_still_wh)-SUM(e_aero_ref_wh))/SUM(d_km),1) AS density_effect_wh_km,
-  ROUND(SUM(e_aero_ref_wh)/SUM(d_km),1) AS aero_ref_wh_km,
-  ROUND(AVG(wx_rho),4) AS mean_rho, ROUND(AVG(head_kmh),1) AS mean_headwind_kmh, ROUND(AVG(cross_kmh),1) AS mean_crosswind_kmh
+SELECT t_band, band,
+  SUM(CASE WHEN heater_on=0 THEN 1 ELSE 0 END) AS n_ticks,
+  SUM(heater_on) AS n_heater_excluded,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN 1 ELSE 0 END)=0 THEN 'insufficient clean data' ELSE 'ok' END AS reliability,
+  ROUND(SUM(CASE WHEN heater_on=0 THEN d_km END),2) AS km,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN d_km END)>0 THEN ROUND(SUM(CASE WHEN heater_on=0 THEN e_wh END)/SUM(CASE WHEN heater_on=0 THEN d_km END),1) END AS wh_km_raw,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN d_km END)>0 THEN ROUND((SUM(CASE WHEN heater_on=0 THEN e_wh END)-SUM(CASE WHEN heater_on=0 THEN e_grade_wh END)-SUM(CASE WHEN heater_on=0 THEN e_inert_wh END))/SUM(CASE WHEN heater_on=0 THEN d_km END),1) END AS wh_km_flat_steady,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN d_km END)>0 THEN ROUND((SUM(CASE WHEN heater_on=0 THEN e_wh END)-SUM(CASE WHEN heater_on=0 THEN e_grade_wh END)-SUM(CASE WHEN heater_on=0 THEN e_inert_wh END)-SUM(CASE WHEN heater_on=0 THEN e_aero_wh END)+SUM(CASE WHEN heater_on=0 THEN e_aero_ref_wh END))/SUM(CASE WHEN heater_on=0 THEN d_km END),1) END AS wh_km_normalized,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN d_km END)>0 THEN ROUND((SUM(CASE WHEN heater_on=0 THEN e_aero_wh END)-SUM(CASE WHEN heater_on=0 THEN e_aero_still_wh END))/SUM(CASE WHEN heater_on=0 THEN d_km END),1) END AS wind_effect_wh_km,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN d_km END)>0 THEN ROUND((SUM(CASE WHEN heater_on=0 THEN e_aero_still_wh END)-SUM(CASE WHEN heater_on=0 THEN e_aero_ref_wh END))/SUM(CASE WHEN heater_on=0 THEN d_km END),1) END AS density_effect_wh_km,
+  CASE WHEN SUM(CASE WHEN heater_on=0 THEN d_km END)>0 THEN ROUND(SUM(CASE WHEN heater_on=0 THEN e_aero_ref_wh END)/SUM(CASE WHEN heater_on=0 THEN d_km END),1) END AS aero_ref_wh_km,
+  ROUND(AVG(CASE WHEN heater_on=0 THEN wx_rho END),4) AS mean_rho, ROUND(AVG(CASE WHEN heater_on=0 THEN head_kmh END),1) AS mean_headwind_kmh, ROUND(AVG(CASE WHEN heater_on=0 THEN cross_kmh END),1) AS mean_crosswind_kmh
 FROM e GROUP BY t_band, band ORDER BY t_band, band;
 
--- Q3b: drag knee, flat-steady Wh/km (flat p_aux_w removed, guess) against v_air^2 in 10 km/h bins (dry, low gust only)
+-- Q3b: drag knee, flat-steady Wh/km (base aux p_aux_w removed; HVAC watts are estimates and heater_on rows are excluded) against v_air^2 in 10 km/h bins (dry, low gust only)
 WITH e AS (
-  SELECT CAST(t.v_kmh/10 AS INTEGER)*10 AS v_bin,
+  SELECT CAST(t.v_kmh/10 AS INTEGER)*10 AS v_bin, t.heater_on AS heater_on,
     t.v_air_ms*t.v_air_ms AS x,
     ((t.p_w-p.p_aux_w)*p.tick_s/3600.0 - p.mass_kg*9.80665*t.sin_phi*t.v_ms*p.tick_s/3600.0/p.eta_dt - p.mass_kg*p.m_eff_k*t.a_ms2*t.v_ms*p.tick_s/3600.0/p.eta_dt) / (t.v_ms*p.tick_s/1000.0) AS y
   FROM temp.tf t, temp.p p
   WHERE t.gate_aero AND t.gear='D' AND t.g_imu AND t.p_w IS NOT NULL AND t.a_ms2 IS NOT NULL AND ABS(t.a_ms2) <= p.a_max_ms2
     AND COALESCE(t.wx_precip,0)=0 AND COALESCE(t.wx_snow,0)=0 AND COALESCE(t.wx_gust,0) <= p.gust_max_kmh)
-SELECT v_bin AS v_kmh_bin, COUNT(*) AS n, ROUND(AVG(x),1) AS mean_vair2_m2s2, ROUND(AVG(y),1) AS wh_km_flat_steady
-FROM e GROUP BY v_bin HAVING COUNT(*) >= 5 ORDER BY v_bin;
+SELECT v_bin AS v_kmh_bin, COUNT(*) AS n, ROUND(AVG(x),1) AS mean_vair2_m2s2, ROUND(AVG(y),1) AS wh_km_flat_steady, 'ok' AS reliability
+FROM e WHERE heater_on=0 GROUP BY v_bin HAVING COUNT(*) >= 5
+UNION ALL
+SELECT NULL, 0, NULL, NULL, 'insufficient clean data' WHERE (SELECT COUNT(*) FROM e WHERE heater_on=0)=0 AND (SELECT COUNT(*) FROM e)>0
+ORDER BY v_kmh_bin;
 
--- Q3c: two-segment OLS of Wh/km on v_air^2. slope = 0.5*rho*CdA/(3.6*eta) so implied_cda = slope*7.2*eta/rho. A City slope far from the Highway slope IS the knee.
+-- Q3c: two-segment OLS of Wh/km on v_air^2, clean rows only. slope = 0.5*rho*CdA/(3.6*eta) so implied_cda = slope*7.2*eta/rho. HVAC watts are estimates; heater_on rows are excluded, never folded back in. n_clean < 10 is 'insufficient clean data' with a NULL fit.
 WITH e AS (
-  SELECT CASE WHEN t.v_kmh < 80 THEN 'City' ELSE 'Highway' END AS band, t.wx_rho AS rho,
+  SELECT CASE WHEN t.v_kmh < 80 THEN 'City' ELSE 'Highway' END AS band, t.heater_on AS heater_on, t.wx_rho AS rho,
     t.v_air_ms*t.v_air_ms AS x,
     ((t.p_w-p.p_aux_w)*p.tick_s/3600.0 - p.mass_kg*9.80665*t.sin_phi*t.v_ms*p.tick_s/3600.0/p.eta_dt - p.mass_kg*p.m_eff_k*t.a_ms2*t.v_ms*p.tick_s/3600.0/p.eta_dt) / (t.v_ms*p.tick_s/1000.0) AS y
   FROM temp.tf t, temp.p p
   WHERE t.gate_aero AND t.gear='D' AND t.g_imu AND t.p_w IS NOT NULL AND t.a_ms2 IS NOT NULL AND ABS(t.a_ms2) <= p.a_max_ms2
     AND COALESCE(t.wx_precip,0)=0 AND COALESCE(t.wx_snow,0)=0 AND COALESCE(t.wx_gust,0) <= p.gust_max_kmh),
-s AS (SELECT band, COUNT(*) AS n, SUM(x) AS sx, SUM(y) AS sy, SUM(x*y) AS sxy, SUM(x*x) AS sxx, SUM(y*y) AS syy, AVG(rho) AS rho, MAX(x)-MIN(x) AS x_range FROM e GROUP BY band)
-SELECT band, n,
-  ROUND((n*sxy-sx*sy)/NULLIF(n*sxx-sx*sx,0),4) AS slope_wh_km_per_m2s2,
-  ROUND((sy-(n*sxy-sx*sy)/NULLIF(n*sxx-sx*sx,0)*sx)/n,1) AS intercept_wh_km_non_aero,
-  ROUND((n*sxy-sx*sy)*(n*sxy-sx*sy)/NULLIF((n*sxx-sx*sx)*(n*syy-sy*sy),0),3) AS r2,
-  ROUND((n*sxy-sx*sy)/NULLIF(n*sxx-sx*sx,0)*7.2*(SELECT eta_dt FROM temp.p)/rho,3) AS implied_cda_m2_if_eta,
-  ROUND(x_range,0) AS vair2_range, CASE WHEN x_range >= 400 AND n >= 30 THEN 'ok' ELSE 'weak: speed range too narrow or too few ticks' END AS reliability
-FROM s WHERE n >= 10;
+s AS (
+  SELECT band,
+    SUM(CASE WHEN heater_on=0 THEN 1 ELSE 0 END) AS n,
+    SUM(heater_on) AS n_heater_excluded,
+    SUM(CASE WHEN heater_on=0 THEN x END) AS sx,
+    SUM(CASE WHEN heater_on=0 THEN y END) AS sy,
+    SUM(CASE WHEN heater_on=0 THEN x*y END) AS sxy,
+    SUM(CASE WHEN heater_on=0 THEN x*x END) AS sxx,
+    SUM(CASE WHEN heater_on=0 THEN y*y END) AS syy,
+    AVG(CASE WHEN heater_on=0 THEN rho END) AS rho,
+    MAX(CASE WHEN heater_on=0 THEN x END)-MIN(CASE WHEN heater_on=0 THEN x END) AS x_range
+  FROM e GROUP BY band)
+SELECT band, n AS n_clean, n_heater_excluded,
+  CASE WHEN n>=10 THEN ROUND((n*sxy-sx*sy)/NULLIF(n*sxx-sx*sx,0),4) END AS slope_wh_km_per_m2s2,
+  CASE WHEN n>=10 THEN ROUND((sy-(n*sxy-sx*sy)/NULLIF(n*sxx-sx*sx,0)*sx)/n,1) END AS intercept_wh_km_non_aero,
+  CASE WHEN n>=10 THEN ROUND((n*sxy-sx*sy)*(n*sxy-sx*sy)/NULLIF((n*sxx-sx*sx)*(n*syy-sy*sy),0),3) END AS r2,
+  CASE WHEN n>=10 THEN ROUND((n*sxy-sx*sy)/NULLIF(n*sxx-sx*sx,0)*7.2*(SELECT eta_dt FROM temp.p)/rho,3) END AS implied_cda_m2_if_eta,
+  ROUND(x_range,0) AS vair2_range,
+  CASE WHEN n<10 THEN 'insufficient clean data' WHEN x_range >= 400 AND n >= 30 THEN 'ok' ELSE 'weak: speed range too narrow or too few ticks' END AS reliability
+FROM s;
 
 -- ===== Q5. STEADY-SPEED WINDOW FINDER + GRADE-ADJUSTED CdA / Crr FIT ======================
--- Insight: clean 60 s cruise windows, each with its own CdA, plus a joint (CdA, Crr) least-squares per temperature band. Status Ready Today for the finder,
--- accuracy needs PackCurrent minimum_delta lowered (see README, 5 A quantum is about 1.7 kW) and HvacPower (p_aux_w is a flat guess).
+-- Insight: clean 60 s cruise windows, each with its own CdA, plus a joint (CdA, Crr) least-squares per temperature band. Heater-on rows (HvacPower not Off-equivalent, or BatteryHeaterOn num<>0) are excluded. HVAC watts are estimates. A band with too few clean windows is 'insufficient clean data' and is not fit on the excluded rows.
+-- accuracy still needs PackCurrent minimum_delta lowered (see README, 5 A quantum is about 1.7 kW). p_aux_w is the clean-row base aux (BASE_AUX_W), not an HVAC guess.
 -- TLC: AeroGate AND gear=D AND KinImuReady AND v >= cda_floor AND quasi-steady AND |grade|<=grade_max AND dry AND gust<=gust_max. >=80 percent of ticks in the window must pass.
 -- Force balance: eta*(P-Paux)/v - m g sin(phi) = 0.5*rho*v_air^2*CdA + Crr*m*g*cos(phi).
 DROP TABLE IF EXISTS temp.steady_win;
@@ -274,7 +306,8 @@ FROM (SELECT tf.*, (tf.t-tf.t0)/CAST(p.win_s AS INTEGER) AS wi
       FROM temp.tf tf, temp.p p
       WHERE tf.gate_aero AND tf.gear='D' AND tf.g_imu AND tf.p_w IS NOT NULL AND tf.v_kmh >= p.cda_floor_kmh
         AND ABS(tf.a_ms2) <= p.a_max_ms2 AND ABS(tf.grade) <= p.grade_max_pct
-        AND COALESCE(tf.wx_precip,0)=0 AND COALESCE(tf.wx_snow,0)=0 AND COALESCE(tf.wx_gust,0) <= p.gust_max_kmh) x
+        AND COALESCE(tf.wx_precip,0)=0 AND COALESCE(tf.wx_snow,0)=0 AND COALESCE(tf.wx_gust,0) <= p.gust_max_kmh
+        AND tf.heater_on=0) x
 GROUP BY x.vin, x.t0, x.wi
 HAVING COUNT(*) >= (SELECT 0.8*win_s/tick_s FROM temp.p)
    AND (MAX(x.v_kmh)-MIN(x.v_kmh)) <= (SELECT steady_dv_kmh FROM temp.p);
@@ -294,17 +327,29 @@ SELECT datetime(t_start,'unixepoch') AS window_utc, n AS ticks, ROUND(v_ms*3.6,1
   t_band, ROUND(crr_used,4) AS crr_used, ROUND((y - crr_used*x2)/x1,3) AS cda_m2_window
 FROM temp.steady_xy ORDER BY ABS(grade), t_start LIMIT 200;
 
--- Q5b: joint 2x2 least squares (CdA, Crr) per temperature band, and ALL. Solved only when the normal matrix is well conditioned (cond >= 0.02, guess), else NULL.
--- Winter Crr drift (rubber stiffening) shows up as Crr rising as the band gets colder.
-WITH g AS (
+-- Q5b: joint 2x2 least squares (CdA, Crr) per temperature band, and ALL, on heater-off windows only. cond < 0.02 or fewer than 6 clean windows => NULL fit and 'insufficient clean data'. Heater ticks are counted and not used.
+WITH elig AS (
+  SELECT CASE WHEN tf.wx_temp IS NULL THEN 'unknown' WHEN tf.wx_temp <= -15 THEN '1: <=-15C' WHEN tf.wx_temp <= -5 THEN '2: -15..-5C' WHEN tf.wx_temp <= 5 THEN '3: -5..5C' WHEN tf.wx_temp <= 15 THEN '4: 5..15C' ELSE '5: >15C' END AS t_band,
+         tf.heater_on AS heater_on
+  FROM temp.tf tf, temp.p p
+  WHERE tf.gate_aero AND tf.gear='D' AND tf.g_imu AND tf.p_w IS NOT NULL AND tf.v_kmh >= p.cda_floor_kmh
+    AND tf.a_ms2 IS NOT NULL AND ABS(tf.a_ms2) <= p.a_max_ms2 AND ABS(tf.grade) <= p.grade_max_pct
+    AND COALESCE(tf.wx_precip,0)=0 AND COALESCE(tf.wx_snow,0)=0 AND COALESCE(tf.wx_gust,0) <= p.gust_max_kmh),
+cnt AS (
+  SELECT t_band, SUM(CASE WHEN heater_on=0 THEN 1 ELSE 0 END) AS n_clean_ticks, SUM(heater_on) AS n_heater_ticks FROM elig GROUP BY t_band
+  UNION ALL
+  SELECT 'ALL', SUM(CASE WHEN heater_on=0 THEN 1 ELSE 0 END), SUM(heater_on) FROM elig),
+g AS (
   SELECT t_band, COUNT(*) AS n, SUM(x1*x1) AS a11, SUM(x1*x2) AS a12, SUM(x2*x2) AS a22, SUM(x1*y) AS b1, SUM(x2*y) AS b2 FROM temp.steady_xy GROUP BY t_band
   UNION ALL
   SELECT 'ALL', COUNT(*), SUM(x1*x1), SUM(x1*x2), SUM(x2*x2), SUM(x1*y), SUM(x2*y) FROM temp.steady_xy),
 d AS (SELECT *, a11*a22-a12*a12 AS det, (a11*a22-a12*a12)/NULLIF(a11*a22,0) AS cond FROM g)
-SELECT t_band, n AS windows, ROUND(cond,4) AS conditioning,
-  CASE WHEN n>=6 AND cond>=0.02 THEN ROUND((b1*a22-b2*a12)/det,3) END AS cda_m2,
-  CASE WHEN n>=6 AND cond>=0.02 THEN ROUND((b2*a11-b1*a12)/det,5) END AS crr
-FROM d ORDER BY t_band;
+SELECT c.t_band AS t_band, c.n_clean_ticks AS n_clean_ticks, c.n_heater_ticks AS n_heater_ticks, d.n AS windows, ROUND(d.cond,4) AS conditioning,
+  CASE WHEN COALESCE(d.n,0)>=6 AND d.cond>=0.02 THEN ROUND((d.b1*d.a22-d.b2*d.a12)/d.det,3) END AS cda_m2,
+  CASE WHEN COALESCE(d.n,0)>=6 AND d.cond>=0.02 THEN ROUND((d.b2*d.a11-d.b1*d.a12)/d.det,5) END AS crr,
+  CASE WHEN COALESCE(c.n_clean_ticks,0)=0 OR COALESCE(d.n,0)<6 OR d.cond IS NULL OR d.cond<0.02 THEN 'insufficient clean data' ELSE 'ok' END AS reliability
+FROM cnt c LEFT JOIN d ON d.t_band=c.t_band
+ORDER BY c.t_band;
 
 -- ===== Q6. NEUTRAL COAST-DOWN WINDOW FINDER + CdA/Crr FIT (needs fix F1 to be a first-class gear in the engine) ============
 -- Insight: the cleanest aero test the car allows: Gear=N, no drive power, decel only from drag. Status Ready Today for windows IF samples contain Gear=N
@@ -322,7 +367,7 @@ SELECT r.vin AS vin, r.t0 AS t0, r.run AS run, r.t AS t, r.v_kmh AS v_kmh, r.a_m
   p.mass_kg*9.80665*r.cos_phi AS x2
 FROM r, temp.p p
 WHERE r.gear='N' AND r.gear_prev='N' AND r.gear_next='N' AND r.gate_aero AND r.g_imu AND r.p_w IS NOT NULL AND ABS(r.p_w) <= p.coast_p_max_w
-  AND r.v_kmh >= p.coast_min_kmh AND r.a_ms2 < 0 AND r.a_ms2 >= -p.coast_max_decel
+  AND r.v_kmh >= p.coast_min_kmh AND r.a_ms2 < 0 AND r.a_ms2 >= -p.coast_max_decel AND r.heater_on=0
   AND COALESCE(r.wx_precip,0)=0 AND COALESCE(r.wx_snow,0)=0 AND COALESCE(r.wx_gust,0) <= p.gust_max_kmh;
 
 -- Q6a: coast runs (>= coast_min_ticks, grade swing <= 1 percent), one CdA each with Crr = car value or crr_default
@@ -345,7 +390,8 @@ g AS (
 d AS (SELECT *, a11*a22-a12*a12 AS det, (a11*a22-a12*a12)/NULLIF(a11*a22,0) AS cond FROM g)
 SELECT t_band, n AS ticks, ROUND(cond,4) AS conditioning,
   CASE WHEN n>=6 AND cond>=0.02 THEN ROUND((b1*a22-b2*a12)/det,3) END AS cda_m2,
-  CASE WHEN n>=6 AND cond>=0.02 THEN ROUND((b2*a11-b1*a12)/det,5) END AS crr
+  CASE WHEN n>=6 AND cond>=0.02 THEN ROUND((b2*a11-b1*a12)/det,5) END AS crr,
+  CASE WHEN n>=6 AND cond>=0.02 THEN 'ok' ELSE 'insufficient clean data' END AS reliability
 FROM d ORDER BY t_band;
 
 -- ===== Q4. CABIN PREHEAT ROI: plugged vs unplugged vs none, short vs long, per outside-temperature band ==========

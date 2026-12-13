@@ -238,7 +238,7 @@ var ICON={
  reg:'<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'};
 function icon(k){return '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">'+ICON[k]+'</svg>';}
 var CK={air:'k-air',heat:'k-heat',tire:'k-tire',reg:'k-reg'};
-var NAME={air:'Cold air & wind',heat:'Cabin & pack heat',tire:'Tires'};
+var NAME={air:'Cold air & wind',heat:'Cabin & pack heat (est.)',tire:'Tires'};
 var CVAR={air:'--bl',heat:'--am',tire:'--em',reg:'--ice'};
 function regName(m){return m.src==='drives'?'Regen, hills & motor':'Cold regen loss';}
 
@@ -342,8 +342,8 @@ function winterHTML(s){
   else{lblM='Mild \u00b7 '+deg(m.mildT,0);lblC='Cold \u00b7 '+deg(m.coldT,0);}
   var kwh=s.lfp_health&&s.lfp_health.nominal_full_pack_kwh,facts='';
   if(fin(kwh)&&m.mild.total>0&&m.cold.total>0)facts='<div class="facts"><div class="fact"><b>~'+n(kwh*1000/m.mild.total,0)+' km</b><span>full battery, mild day</span></div><div class="fact"><b style="color:var(--am)">~'+n(kwh*1000/m.cold.total,0)+' km</b><span>full battery at '+deg(m.coldT,0)+'C</span></div></div>';
-  var note=m.src==='drives'?'<p class="note"><b>Measured from your own drives.</b> Heater-on readings are filtered out of the tire estimate, so cold weather does not skew it.</p>':'<p class="note">Model estimate for a Model Y'+(rt?' on a '+esc(rt)+' winter day':'')+'. After your first drives, your own measured numbers replace it \u2014 heater-on readings are filtered out of the fit.</p>';
-  return head+'<div class="hl"><div class="big">'+(pct==null?'\u2014':(pct>=0?'+':'')+n(pct,0)+'%')+'<small>more energy at '+deg(m.coldT,0)+'C</small></div><p>'+(pct!=null&&pct>0?'Mostly '+(topK==='air'?'cold air &amp; wind':topK==='heat'?'cabin &amp; pack heat':topK==='tire'?'tires':'regen losses'):'about the same either way')+'</p></div>'
+  var note=m.src==='drives'?'<p class="note"><b>Measured from your own drives.</b> Heater-on readings are filtered out of the tire estimate, so cold weather does not skew it. Cabin and pack heat watts are estimates.</p>':'<p class="note">Model estimate for a Model Y'+(rt?' on a '+esc(rt)+' winter day':'')+'. After your first drives, your own measured numbers replace it \u2014 heater-on readings are filtered out of the fit. Cabin and pack heat watts are estimates.</p>';
+  return head+'<div class="hl"><div class="big">'+(pct==null?'\u2014':(pct>=0?'+':'')+n(pct,0)+'%')+'<small>more energy at '+deg(m.coldT,0)+'C</small></div><p>'+(pct!=null&&pct>0?'Mostly '+(topK==='air'?'cold air &amp; wind':topK==='heat'?'cabin &amp; pack heat (est.)':topK==='tire'?'tires':'regen losses'):'about the same either way')+'</p></div>'
    +'<div class="cmp"><label>'+lblM+'</label>'+bar(m.mild)+'<span class="tot">'+n(m.src==='drives'?m.whMild:m.mild.total,0)+' Wh/km</span></div>'
    +'<div class="cmp"><label>'+lblC+'</label>'+bar(m.cold)+'<span class="tot">'+n(m.src==='drives'?m.whCold:m.cold.total,0)+' Wh/km</span></div>'
    +'<div class="tiles">'+tiles+'</div>'+facts+note;

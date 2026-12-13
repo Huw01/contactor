@@ -14,13 +14,18 @@ const PACK_HEAT_W: f64 = 2500.0;
 pub const CDA_PRIOR: f64 = 0.58;
 pub const CRR_PRIOR: f64 = 0.0095;
 
+pub fn hvac_leaf(state: &str) -> &str {
+    let s = state.trim();
+    s.strip_prefix("HvacPowerState").unwrap_or(s)
+}
+
 pub fn hvac_heating(state: &str) -> bool {
-    matches!(state, "On" | "Precondition" | "OverheatProtect")
+    on_txt(Some(state))
 }
 
 pub fn est_aux_w(hvac: &str, heater: bool) -> f64 {
     let w = BASE_AUX_W
-        + match hvac {
+        + match hvac_leaf(hvac) {
             "On" | "OverheatProtect" => HVAC_ON_W,
             "Precondition" => HVAC_PRE_W,
             _ => 0.0,
@@ -587,6 +592,31 @@ mod tests {
             tr.soc.push(Some(80.0 - i as f64 * 0.05));
         }
         tr
+    }
+
+    #[test]
+    fn proto_hvac_names_match_the_short_estimates_and_leave_the_clean_fit() {
+        assert!(!hvac_heating("HvacPowerStateOff"));
+        assert!(hvac_heating("HvacPowerStateOn"));
+        assert!(hvac_heating("HvacPowerStatePrecondition"));
+        assert!(!hvac_heating("Off"));
+        assert_eq!(est_aux_w("HvacPowerStateOn", false), est_aux_w("On", false));
+        assert_eq!(est_aux_w("HvacPowerStatePrecondition", false), est_aux_w("Precondition", false));
+        assert_eq!(est_aux_w("HvacPowerStateOverheatProtect", false), est_aux_w("OverheatProtect", false));
+        assert_eq!(est_aux_w("HvacPowerStateOff", true), est_aux_w("Off", true));
+        assert_eq!(est_aux_w("Off", false), BASE_AUX_W);
+        let mut tr = cruise(40, false);
+        for s in &mut tr.hvac {
+            *s = "HvacPowerStateOn".into();
+        }
+        let (_, fit) = pv_and_fit(&tr);
+        assert_eq!(fit["n_clean"], 0);
+        for s in &mut tr.hvac {
+            *s = "HvacPowerStateOff".into();
+        }
+        tr.heat.fill(false);
+        let (_, fit) = pv_and_fit(&tr);
+        assert!(fit["n_clean"].as_u64().unwrap_or(0) > 0);
     }
 
     #[test]
