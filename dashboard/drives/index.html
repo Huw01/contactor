@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Contactor · Drive Reviewer</title>
+<style>
+:root{--bg:#070b11;--pn:#10161f;--pn2:#17202b;--ln:#243140;--tx:#d5dee8;--hi:#f2f6fb;--mu:#8b9aab;--cy:#7eb6d6;--em:#8fbfa8;--am:#e0a06a;--cr:#e08a7a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+a{color:var(--cy);text-decoration:none}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 22px;border-bottom:1px solid var(--ln)}
+.brand{font:600 13px/1 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--hi)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{color:var(--mu);font:600 11px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;padding:8px 10px;border-radius:999px}
+nav a.on,nav a:hover{color:var(--hi);background:var(--pn2)}
+main{display:grid;grid-template-columns:minmax(280px,420px) 1fr;gap:18px;padding:18px 22px 32px;max-width:1180px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--hi);letter-spacing:0}
+.lead{margin:0 0 14px;color:var(--mu);font-size:13px}
+.list{display:flex;flex-direction:column;gap:8px}
+.drive{display:block;width:100%;text-align:left;background:var(--pn);color:inherit;border:1px solid var(--ln);border-radius:12px;padding:12px 14px;cursor:pointer}
+.drive.on{border-color:var(--cy);background:var(--pn2)}
+.drive b{display:block;color:var(--hi);font-weight:600}
+.drive span{display:block;margin-top:4px;color:var(--mu);font-size:13px}
+.panel{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:18px 18px 20px;min-height:280px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+@media(max-width:560px){.stats{grid-template-columns:1fr 1fr}}
+.stat{background:var(--bg);border-radius:10px;padding:10px 12px}
+.stat i{display:block;font-style:normal;color:var(--mu);font:600 10px/1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
+.stat b{display:block;margin-top:6px;color:var(--hi);font-size:18px;font-weight:600}
+.notes{margin:0;padding:0;list-style:none}
+.notes li{padding:8px 0;border-top:1px solid var(--ln);color:var(--tx)}
+.row{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.play{display:inline-block;background:var(--hi);color:#10161f;border-radius:999px;padding:10px 16px;font-weight:650}
+.muted{color:var(--mu)}
+.tag{font:600 10px/1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--am)}
+.empty{color:var(--mu);padding:20px 4px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Contactor</div>
+  <nav aria-label="Views"><a href="/" class="on" aria-current="page">Drives</a><a href="/cockpit">Cockpit</a><a href="/consumer">Consumer</a><a href="/wiki">Wiki</a><a href="/replay">Replay</a></nav>
+</header>
+<main>
+  <section>
+    <h1>Drive Reviewer</h1>
+    <p class="lead">Pick a recorded drive. Stats and insights stay here. The 1:1 replay opens with the ends withheld.</p>
+    <div id="list" class="list" role="list"></div>
+  </section>
+  <section class="panel" id="detail" aria-live="polite">
+    <p class="muted">Select a drive to see its energy, braking, and how it compares with the usual.</p>
+  </section>
+</main>
+<script>
+(function () {
+  var listEl = document.getElementById("list");
+  var detail = document.getElementById("detail");
+  var drives = [];
+  var current = "";
+
+  function text(v) {
+    return v == null || v === "" ? "—" : String(v);
+  }
+
+  function renderList() {
+    listEl.innerHTML = "";
+    if (!drives.length) {
+      var empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "No recorded drives on this server. Replay will open the synthetic preset.";
+      listEl.appendChild(empty);
+      return;
+    }
+    drives.forEach(function (d) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "drive" + (d.id === current ? " on" : "");
+      b.setAttribute("role", "listitem");
+      var title = document.createElement("b");
+      title.textContent = text(d.started_at);
+      var sub = document.createElement("span");
+      sub.textContent = text(d.summary);
+      b.appendChild(title);
+      b.appendChild(sub);
+      b.addEventListener("click", function () { select(d.id); });
+      listEl.appendChild(b);
+    });
+  }
+
+  function stat(label, value) {
+    var el = document.createElement("div");
+    el.className = "stat";
+    var i = document.createElement("i");
+    i.textContent = label;
+    var b = document.createElement("b");
+    b.textContent = value;
+    el.appendChild(i);
+    el.appendChild(b);
+    return el;
+  }
+
+  function select(id) {
+    current = id;
+    renderList();
+    var d = drives.filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    detail.innerHTML = "";
+    var kicker = document.createElement("div");
+    kicker.className = "tag";
+    kicker.textContent = d.synthetic ? "Synthetic demo" : "Real telemetry";
+    var h = document.createElement("h1");
+    h.textContent = text(d.started_at);
+    var p = document.createElement("p");
+    p.className = "lead";
+    p.textContent = text(d.summary);
+    var grid = document.createElement("div");
+    grid.className = "stats";
+    grid.appendChild(stat("Distance", text(d.distance_km) + " km"));
+    grid.appendChild(stat("Duration", text(d.duration_min) + " min"));
+    grid.appendChild(stat("Energy", d.energy_used_kwh == null ? "—" : text(d.energy_used_kwh) + " kWh"));
+    grid.appendChild(stat("Efficiency", d.wh_per_km == null ? "—" : text(d.wh_per_km) + " Wh/km"));
+    grid.appendChild(stat("Top speed", text(d.top_speed_kmh) + " km/h"));
+    grid.appendChild(stat("Average", d.avg_speed_kmh == null ? "—" : text(d.avg_speed_kmh) + " km/h"));
+    grid.appendChild(stat("Regen", text(d.regen_kwh) + " kWh"));
+    grid.appendChild(stat("Friction", text(d.friction_kwh) + " kWh"));
+    var losses = d.losses || {};
+    grid.appendChild(stat("Aero", losses.aero_wh_km == null ? "—" : text(losses.aero_wh_km) + " Wh/km"));
+    var notes = document.createElement("ul");
+    notes.className = "notes";
+    (d.notes || []).forEach(function (line) {
+      var li = document.createElement("li");
+      li.textContent = line;
+      notes.appendChild(li);
+    });
+    var row = document.createElement("div");
+    row.className = "row";
+    var play = document.createElement("a");
+    play.className = "play";
+    play.href = "/replay?trip=" + encodeURIComponent(d.id);
+    play.textContent = d.track === "published" ? "Open 1:1 replay" : "Open replay";
+    var track = document.createElement("span");
+    track.className = "muted";
+    track.textContent = d.track === "published" ? "First and last 500 m withheld" : "Track withheld, drive is too short";
+    row.appendChild(play);
+    row.appendChild(track);
+    detail.appendChild(kicker);
+    detail.appendChild(h);
+    detail.appendChild(p);
+    detail.appendChild(grid);
+    detail.appendChild(notes);
+    detail.appendChild(row);
+  }
+
+  fetch("/api/drives", { cache: "no-store" }).then(function (r) {
+    if (!r.ok) throw new Error("drives");
+    return r.json();
+  }).then(function (doc) {
+    drives = (doc && doc.drives) || [];
+    renderList();
+    if (drives[0]) select(drives[0].id);
+  }).catch(function () {
+    listEl.innerHTML = "";
+    var empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Drive list unavailable.";
+    listEl.appendChild(empty);
+  });
+})();
+</script>
+</body>
+</html>

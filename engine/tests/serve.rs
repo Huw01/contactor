@@ -122,6 +122,36 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert!(!crit_text.contains("latitude") && !crit_text.contains("\"lat\"") && !crit_text.contains("longitude"));
     assert_eq!(get(s.port, "/api/critical-segments?decel=2").status, 400);
     assert_eq!(get(s.port, "/nope").status, 404);
+    let home = get(s.port, "/");
+    assert!(String::from_utf8_lossy(&home.body).contains("Drive Reviewer"));
+    assert!(String::from_utf8_lossy(&get(s.port, "/cockpit").body).contains("Cockpit"));
+    let drives = get(s.port, "/api/drives");
+    assert_eq!(drives.status, 200);
+    let listed = drives.json();
+    assert_eq!(listed["privacy"], true);
+    assert_eq!(listed["coordinates"], "relative_meters_only");
+    assert!(listed["drives"].as_array().is_some_and(|a| !a.is_empty()));
+    let listed_text = String::from_utf8_lossy(&drives.body);
+    assert!(!listed_text.contains("\"lat\"") && !listed_text.contains("latitude") && !listed_text.contains("49.5") && !listed_text.contains("-84.5"));
+    let id = listed["drives"][0]["id"].as_str().unwrap();
+    let mut enc = String::new();
+    for b in id.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+            enc.push(b as char);
+        } else {
+            enc.push_str(&format!("%{b:02X}"));
+        }
+    }
+    let detail = get(s.port, &format!("/api/drives/{enc}"));
+    assert_eq!(detail.status, 200, "{}", String::from_utf8_lossy(&detail.body));
+    let one = detail.json();
+    assert_eq!(one["ends_stripped"], true);
+    assert!(one["samples"].as_array().is_some_and(|a| a.len() > 10));
+    assert_eq!(one["samples"][0]["x_m"], 0.0);
+    assert_eq!(one["samples"][0]["y_m"], 0.0);
+    let detail_text = String::from_utf8_lossy(&detail.body);
+    assert!(!detail_text.contains("\"lat\"") && !detail_text.contains("latitude") && !detail_text.contains("longitude"));
+    assert_eq!(get(s.port, "/api/drives/missing-drive").status, 404);
     let replay = get(s.port, "/replay");
     assert!(replay.body.windows(4).any(|w| w == b"Real"));
     let wasm = get(s.port, "/replay/contactor_physics_bg.wasm");
@@ -240,6 +270,85 @@ fn live_critical_segments_hide_the_vehicle_identifier() {
     assert!(!text.contains("latitude") && !text.contains("\"lat\""));
     drop(s);
     assert_eq!(std::fs::read(&db_path).unwrap(), before, "critical-segments must not write the database");
+}
+
+#[test]
+fn live_drive_replay_is_full_rate_and_strips_both_ends() {
+    let dir = scratch("drives");
+    let db_path = dir.join("raw_telemetry.db");
+    let vin = "SYNTHETIC00TEST001";
+    let t0 = 1_700_000_000i64;
+    {
+        let db = Connection::open(&db_path).unwrap();
+        db.execute_batch(SCHEMA_SQL).unwrap();
+        let put = |ts: i64, name: &str, num: Option<f64>, txt: Option<&str>| {
+            db.execute(
+                "INSERT INTO samples(vin, ts, name, num, txt, resend, recv_ts) VALUES (?1,?2,?3,?4,?5,0,?2)",
+                rusqlite::params![vin, ts, name, num, txt],
+            )
+            .unwrap();
+        };
+        let loc = |ts: i64, lat: f64, lon: f64| {
+            db.execute(
+                "INSERT INTO samples(vin, ts, name, lat, lon, resend, recv_ts) VALUES (?1,?2,'Location',?3,?4,0,?2)",
+                rusqlite::params![vin, ts, lat, lon],
+            )
+            .unwrap();
+        };
+        put(t0 - 60, "Gear", None, Some("ShiftStateP"));
+        put(t0, "Gear", None, Some("ShiftStateD"));
+        put(t0 + 130, "Gear", None, Some("ShiftStateP"));
+        let v_ms = 67.0 * 1.609344 / 3.6;
+        for i in 0..=130 {
+            let ts = t0 + i;
+            let mph = if i == 81 { 30.0 } else if i == 82 { 10.0 } else { 67.0 };
+            put(ts, "VehicleSpeed", Some(mph), None);
+            put(ts, "PackVoltage", Some(350.0), None);
+            put(ts, "PackCurrent", Some(-40.0), None);
+            loc(ts, 12.345 + i as f64 * v_ms / 111_320.0, 7.654);
+        }
+        put(t0 + 45, "BlinkerOnLeft", Some(1.0), None);
+        put(t0 + 80, "BrakePedal", Some(1.0), None);
+        put(t0 + 81, "BrakePedal", Some(1.0), None);
+        put(t0, "EnergyRemaining", Some(50.0), None);
+        put(t0 + 130, "EnergyRemaining", Some(48.5), None);
+    }
+    let db_arg = db_path.to_string_lossy().into_owned();
+    let s = boot(&dir, &["--mode", "live", "--db", &db_arg, "--fake-now", "1700000200"]);
+    let list = get(s.port, "/api/drives");
+    assert_eq!(list.status, 200, "{}", String::from_utf8_lossy(&list.body));
+    let listed = list.json();
+    assert_eq!(listed["mode"], "live");
+    assert!(listed["drives"].as_array().is_some_and(|a| !a.is_empty()));
+    let id = listed["drives"][0]["id"].as_str().unwrap();
+    let mut enc = String::new();
+    for b in id.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {
+            enc.push(b as char);
+        } else {
+            enc.push_str(&format!("%{b:02X}"));
+        }
+    }
+    let detail = get(s.port, &format!("/api/drives/{enc}"));
+    assert_eq!(detail.status, 200, "{}", String::from_utf8_lossy(&detail.body));
+    let doc = detail.json();
+    let text = String::from_utf8_lossy(&detail.body);
+    assert!(!text.contains(vin));
+    assert!(!text.contains("12.345"));
+    assert!(!text.contains("7.654"));
+    assert!(!text.contains("\"lat\"") && !text.contains("latitude") && !text.contains("longitude"));
+    let samples = doc["samples"].as_array().unwrap();
+    assert!(samples.len() > 40, "{}", samples.len());
+    assert_eq!(samples[0]["x_m"], 0.0);
+    assert_eq!(samples[0]["y_m"], 0.0);
+    let mut gaps: Vec<f64> = samples.windows(2).map(|w| w[1]["t_s"].as_f64().unwrap() - w[0]["t_s"].as_f64().unwrap()).collect();
+    gaps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let step = gaps[gaps.len() / 2];
+    assert!(step < 2.0, "{step}");
+    assert!(doc["drive"]["recorded_step_s"].as_f64().unwrap() < 2.0);
+    assert!(samples.iter().any(|p| p["blinker_on_left"] == true));
+    assert!(doc["drive"]["events"].as_array().is_some_and(|a| !a.is_empty()));
+    assert!(doc["drive"]["distance_km"].as_f64().unwrap() > 2.0);
 }
 
 #[test]

@@ -118,6 +118,10 @@ impl ReplaySource {
         let tr = arr(&self.fx["timeline_24h"]["transitions"]).iter().filter(|t| prev < i(&t["ts"]) && i(&t["ts"]) <= c).cloned().collect();
         (live, gs, tr)
     }
+
+    pub fn drives(&self, id: Option<&str>) -> Option<Value> {
+        super::drives::from_fixture(&self.fx, id)
+    }
 }
 
 #[cfg(test)]

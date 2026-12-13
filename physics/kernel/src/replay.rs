@@ -63,8 +63,13 @@ pub fn replay_json(text: &str) -> Replay {
     {
         return fail("above speed gate");
     }
+    let trust_strip = value.get("ends_stripped").and_then(Value::as_bool) == Some(true)
+        && samples.iter().all(|s| s.lat.is_none());
     if !anchor(&mut samples) {
         return fail("unreadable telemetry");
+    }
+    if trust_strip {
+        return build(&samples);
     }
     let local: Vec<LocalMeters> = samples
         .iter()
@@ -510,6 +515,41 @@ mod tests {
         let gated = replay_json(&fast);
         assert!(gated.summary.contains("above speed gate"));
         assert!(!gated.summary.contains("50"));
+    }
+
+    #[test]
+    fn already_stripped_local_track_is_kept() {
+        let mut samples = Vec::new();
+        for i in 0..40 {
+            samples.push(json!({
+                "t_s": i,
+                "v_dash_ms": 12.0,
+                "p_wheel_w": 3000.0,
+                "x_m": 0.0,
+                "y_m": i as f64 * 15.0
+            }));
+        }
+        let bare = json!({"samples": samples.clone()}).to_string();
+        let marked = json!({"ends_stripped": true, "samples": samples}).to_string();
+        let plain: Value = serde_json::from_str(&replay_json(&bare).summary).unwrap();
+        let kept: Value = serde_json::from_str(&replay_json(&marked).summary).unwrap();
+        assert_eq!(plain["ok"], true);
+        assert_eq!(plain["n_out"], 0);
+        assert_eq!(kept["ok"], true);
+        assert!(kept["n_out"].as_u64().unwrap() > 10);
+        let sneaky = json!({
+            "ends_stripped": true,
+            "samples": [
+                {"t_s": 0, "v_dash_ms": 10, "p_wheel_w": 1, "lat": 1.0, "lon": 2.0},
+                {"t_s": 1, "v_dash_ms": 10, "p_wheel_w": 1, "lat": 1.001, "lon": 2.0}
+            ]
+        })
+        .to_string();
+        let refused = replay_json(&sneaky);
+        let parsed: Value = serde_json::from_str(&refused.summary).unwrap();
+        assert_eq!(parsed["n_out"], 0);
+        assert!(!refused.summary.contains("\"lat\""));
+        assert!(!refused.summary.contains("\"lon\""));
     }
 
     #[test]
