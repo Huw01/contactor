@@ -8,6 +8,8 @@
 # This file and scripts/privacy-guard.sh are excluded from content scans.
 
 identity       Huw01 Huw01@users.noreply.github.com   # pseudonymous public identity
+identity       Huw01 85071448+Huw01@users.noreply.github.com   # same account; GitHub writes this id-prefixed noreply as the author of the pull_request merge commit
+identity       GitHub noreply@github.com   # committer of the synthetic merge commit actions/checkout checks out on pull_request
 license-holder Huw01                                  # LICENSE / README copyright line
 
 # Synthetic demo VINs (serial 000001 is not a real build). Must never be a real VIN.
