@@ -5,18 +5,23 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 JAVA ?= $(if $(wildcard tools/jdk/bin/java),$(CURDIR)/tools/jdk/bin/java,$(shell command -v java 2>/dev/null))
 export JAVA
 
-.PHONY: help build demo gates test lint test-rust test-vin test-schema test-insights privacy-check install-hooks tools verify-tla check-data-dir up down
+.PHONY: help build demo gates test lint test-rust test-vin test-schema test-insights privacy-check install-hooks tools verify-tla check-data-dir up down kernel
 
 help: ## list targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
 
 BIN := engine/target/release/contactor
 
+kernel: ## champion physics tests and the wasm package served at /replay
+	cd physics/kernel && cargo test --release --locked
+	cd physics/kernel && RUSTFLAGS="--remap-path-prefix=$(CURDIR)=." cargo build --release --locked --target wasm32-unknown-unknown
+	wasm-bindgen --target web --no-typescript --out-dir dashboard/replay physics/kernel/target/wasm32-unknown-unknown/release/contactor_physics.wasm
+
 build: ## one binary: engine + dashboard server + VIN decoder -> $(BIN)
 	cd engine && cargo build --release --locked
 
 demo: build ## replay dashboard on http://127.0.0.1:$(PORT) (synthetic data, no Tesla, no database)
-	@echo "Contactor demo -> http://127.0.0.1:$(PORT)   (/consumer and /wiki are the other two views; Ctrl-C to stop)"
+	@echo "Contactor demo -> http://127.0.0.1:$(PORT)   (/consumer, /wiki, and /replay are the other views; Ctrl-C to stop)"
 	@CONTACTOR_DATA_DIR="$(mktemp -d)" $(BIN) serve --mode replay --port $(PORT)
 
 test: lint test-rust test-vin test-schema test-insights ## everything that needs no hardware

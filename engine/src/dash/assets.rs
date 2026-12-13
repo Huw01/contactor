@@ -4,6 +4,13 @@ use std::path::{Path, PathBuf};
 const COCKPIT: &[u8] = include_bytes!("../../../dashboard/cockpit/index.html");
 const CONSUMER: &[u8] = include_bytes!("../../../dashboard/consumer/index.html");
 const WIKI: &[u8] = include_bytes!("../../../dashboard/wiki/index.html");
+const REPLAY: &[u8] = include_bytes!("../../../dashboard/replay/index.html");
+const REPLAY_APP: &[u8] = include_bytes!("../../../dashboard/replay/app.js");
+const REPLAY_GLUE: &[u8] = include_bytes!("../../../dashboard/replay/contactor_physics.js");
+const REPLAY_WASM: &[u8] = include_bytes!("../../../dashboard/replay/contactor_physics_bg.wasm");
+const REPLAY_THREE: &[u8] = include_bytes!("../../../dashboard/replay/three.module.js");
+const REPLAY_FIXTURE: &[u8] = include_bytes!("../../../dashboard/replay/fixture.json");
+const REPLAY_JUNIPER: &[u8] = include_bytes!("../../../dashboard/replay/juniper.json");
 const SCHEMA: &[u8] = include_bytes!("../../../dashboard/api/schema.json");
 const REGISTRY: &[u8] = include_bytes!("../../../vehicles/registry.json");
 pub const FIXTURE: &[u8] = include_bytes!("../../../dashboard/api/replay-fixture.json");
@@ -30,6 +37,13 @@ pub struct Site {
     pub cockpit: Asset,
     pub consumer: Asset,
     pub wiki: Asset,
+    pub replay: Asset,
+    pub replay_app: Asset,
+    pub replay_glue: Asset,
+    pub replay_wasm: Asset,
+    pub replay_three: Asset,
+    pub replay_fixture: Asset,
+    pub replay_juniper: Asset,
     pub schema: Asset,
     pub registry: Asset,
 }
@@ -39,6 +53,7 @@ pub enum Page {
     Cockpit,
     Consumer,
     Wiki,
+    Replay,
 }
 
 pub fn page_for(path: &str) -> Option<Page> {
@@ -46,6 +61,7 @@ pub fn page_for(path: &str) -> Option<Page> {
         "/" | "/index.html" | "/cockpit" | "/cockpit/" => Some(Page::Cockpit),
         "/consumer" | "/consumer/" => Some(Page::Consumer),
         "/wiki" | "/wiki/" => Some(Page::Wiki),
+        "/replay" | "/replay/" | "/replay/index.html" => Some(Page::Replay),
         _ => None,
     }
 }
@@ -57,11 +73,31 @@ impl Site {
             None => Asset::Embedded(REGISTRY),
         };
         match dashboard_dir {
-            None => Ok(Site { cockpit: Asset::Embedded(COCKPIT), consumer: Asset::Embedded(CONSUMER), wiki: Asset::Embedded(WIKI), schema: Asset::Embedded(SCHEMA), registry }),
+            None => Ok(Site {
+                cockpit: Asset::Embedded(COCKPIT),
+                consumer: Asset::Embedded(CONSUMER),
+                wiki: Asset::Embedded(WIKI),
+                replay: Asset::Embedded(REPLAY),
+                replay_app: Asset::Embedded(REPLAY_APP),
+                replay_glue: Asset::Embedded(REPLAY_GLUE),
+                replay_wasm: Asset::Embedded(REPLAY_WASM),
+                replay_three: Asset::Embedded(REPLAY_THREE),
+                replay_fixture: Asset::Embedded(REPLAY_FIXTURE),
+                replay_juniper: Asset::Embedded(REPLAY_JUNIPER),
+                schema: Asset::Embedded(SCHEMA),
+                registry,
+            }),
             Some(d) => Ok(Site {
                 cockpit: Asset::from_disk(d.join("cockpit/index.html"))?,
                 consumer: Asset::from_disk(d.join("consumer/index.html"))?,
                 wiki: Asset::from_disk(d.join("wiki/index.html"))?,
+                replay: Asset::from_disk(d.join("replay/index.html"))?,
+                replay_app: Asset::from_disk(d.join("replay/app.js"))?,
+                replay_glue: Asset::from_disk(d.join("replay/contactor_physics.js"))?,
+                replay_wasm: Asset::from_disk(d.join("replay/contactor_physics_bg.wasm"))?,
+                replay_three: Asset::from_disk(d.join("replay/three.module.js"))?,
+                replay_fixture: Asset::from_disk(d.join("replay/fixture.json"))?,
+                replay_juniper: Asset::from_disk(d.join("replay/juniper.json"))?,
                 schema: Asset::from_disk(d.join("api/schema.json"))?,
                 registry,
             }),
@@ -73,6 +109,22 @@ impl Site {
             Page::Cockpit => &self.cockpit,
             Page::Consumer => &self.consumer,
             Page::Wiki => &self.wiki,
+            Page::Replay => &self.replay,
+        }
+    }
+
+    pub fn extra(&self, path: &str) -> Option<(&Asset, &'static str)> {
+        let js = "text/javascript; charset=utf-8";
+        let wasm = "application/wasm";
+        let json = "application/json; charset=utf-8";
+        match path {
+            "/replay/app.js" => Some((&self.replay_app, js)),
+            "/replay/contactor_physics.js" => Some((&self.replay_glue, js)),
+            "/replay/contactor_physics_bg.wasm" => Some((&self.replay_wasm, wasm)),
+            "/replay/three.module.js" => Some((&self.replay_three, js)),
+            "/replay/fixture.json" => Some((&self.replay_fixture, json)),
+            "/replay/juniper.json" => Some((&self.replay_juniper, json)),
+            _ => None,
         }
     }
 }

@@ -5,7 +5,7 @@ OUT="${OUT:-$REPO/.tla-out}"
 WORKERS="${WORKERS:-1}"
 usage() {
   cat <<'USAGE'
-usage: verify-tla.sh [--full] [--only statechart|precharge|pitot]...
+usage: verify-tla.sh [--full] [--only statechart|precharge|pitot|brake]...
 exit: 0 all held, 1 a check failed, 2 toolchain missing
 USAGE
 }
@@ -13,7 +13,7 @@ FULL=0; ONLY=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --full) FULL=1 ;;
-    --only) shift; ONLY+=("${1:?--only needs statechart|precharge|pitot}") ;;
+    --only) shift; ONLY+=("${1:?--only needs statechart|precharge|pitot|brake}") ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown arg: $1 (try --help)" >&2; exit 2 ;;
   esac; shift
@@ -63,6 +63,7 @@ run_spec() {
 want statechart && run_spec statechart  "$REPO/formal/statechart"                  TeslaMetagraph.tla      TeslaMetagraph.cfg
 want precharge  && run_spec precharge   "$REPO/formal/layers/contactor-precharge"  HvContactorPrecharge.tla HvContactorPrecharge.cfg
 want pitot      && run_spec pitot       "$REPO/physics/pitot"                       PitotPhysics.tla        PitotPhysics.cfg
+want brake      && run_spec brake       "$REPO/formal/brake-economics"              BrakeEconomics.tla      BrakeEconomics.cfg
 if [ $FULL = 1 ] && want statechart; then
   echo "== statechart mutants"
   for m in "$REPO/formal/statechart/mutant" "$REPO"/formal/statechart/mutant/*/; do

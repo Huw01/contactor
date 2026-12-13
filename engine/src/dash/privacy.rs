@@ -316,7 +316,9 @@ mod tests {
         assert_ne!(w["route_key"], "rk-12345678");
         assert_eq!(w["destination_name"], "Address redacted");
         assert_ne!(w["far"], "loc-13.50_34.60");
-        assert_ne!(w["lat"], json!(13.0));
+        let shifted = (w["lat"].as_f64().unwrap(), w["lon"].as_f64().unwrap());
+        let moved_km = haversine_m((13.0, 35.0), shifted) / 1000.0;
+        assert!((0.9..2.2).contains(&moved_km), "{moved_km}");
     }
 
     #[test]

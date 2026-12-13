@@ -31,6 +31,7 @@ same=0
 for m in "$REPO"/formal/layers/contactor-precharge/mutant/*/HvContactorPrecharge.tla; do cmp -s "$m" "$REPO/formal/layers/contactor-precharge/HvContactorPrecharge.tla" && { bad "identical to base: $m"; same=1; }; done
 for m in "$REPO"/physics/pitot/mutant/*/PitotPhysics.tla; do cmp -s "$m" "$REPO/physics/pitot/PitotPhysics.tla" && { bad "identical to base: $m"; same=1; }; done
 for m in "$REPO"/formal/statechart/mutant/TeslaMetagraph.tla "$REPO"/formal/statechart/mutant/*/TeslaMetagraph.tla; do cmp -s "$m" "$REPO/formal/statechart/TeslaMetagraph.tla" && { bad "identical to base: $m"; same=1; }; done
+for m in "$REPO"/formal/brake-economics/mutant/*/BrakeEconomics.tla; do cmp -s "$m" "$REPO/formal/brake-economics/BrakeEconomics.tla" && { bad "identical to base: $m"; same=1; }; done
 [ $same = 0 ] && good "all mutants differ from base"
 
 echo "[5] kept grounding comment still true: grounding.json holds 60.46 V / 359.59 V"
