@@ -99,7 +99,7 @@ fn get(port: u16, path: &str) -> Reply {
 fn replay_serves_every_route_with_security_headers_and_no_cors() {
     let dir = scratch("replay");
     let s = boot(&dir, &["--mode", "replay"]);
-    for path in ["/", "/cockpit", "/consumer", "/wiki", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot"] {
+    for path in ["/", "/cockpit", "/consumer", "/wiki", "/replay", "/replay/fixture.json", "/replay/contactor_physics_bg.wasm", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot"] {
         let r = get(s.port, path);
         assert_eq!(r.status, 200, "{path}");
         for h in ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"] {
@@ -111,6 +111,10 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert_eq!(get(s.port, "/api/vehicles").json()["model_count"], 5);
     assert_eq!(get(s.port, "/api/snapshot").json()["contract"], "contactor-dashboard-api/1");
     assert_eq!(get(s.port, "/nope").status, 404);
+    let replay = get(s.port, "/replay");
+    assert!(replay.body.windows(4).any(|w| w == b"Real"));
+    let wasm = get(s.port, "/replay/contactor_physics_bg.wasm");
+    assert!(wasm.head.to_ascii_lowercase().contains("content-type: application/wasm"));
 }
 
 #[test]

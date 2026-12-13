@@ -1,0 +1,15 @@
+{
+  "id": "model-y-juniper",
+  "length_mm": 4797,
+  "width_excl_mirrors_mm": 1920,
+  "width_mirrors_folded_mm": 1982,
+  "width_mirrors_out_mm": 2129,
+  "height_mm": 1624,
+  "wheelbase_mm": 2890,
+  "overhang_front_mm": 896,
+  "overhang_rear_mm": 1011,
+  "ground_clearance_mm": 167,
+  "track_mm": 1636,
+  "tire_od_mm": 712,
+  "cd": 0.22
+}

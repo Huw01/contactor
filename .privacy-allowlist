@@ -36,6 +36,13 @@ path GPS-LAT-BARE dashboard/api/replay-fixture.json
 path GPS-LAT-BARE dashboard/cockpit/index.html
 path GPS-LAT-BARE dashboard/consumer/index.html
 
+# Champion physics module for /replay. Release wasm, path-remapped, strings checked: no VIN, coordinates, or home path.
+binary dashboard/replay/contactor_physics_bg.wasm a206c7b6a761d3719371ec1e768f6b8bfe67f85eb727d0d9b222edcc9f0e46bc
+
+# Vendored Three.js r170 (MIT). Upstream copyright lines and pi / sqrt(2) shader constants, not telemetry.
+path COPYRIGHT-HOLDER dashboard/replay/three.module.js
+path REAL-TELEMETRY-FLOAT dashboard/replay/three.module.js
+
 # Computed trig results (headwind/crosswind of a synthetic 12.5 km/h wind), compared against Python output. Not telemetry.
 token REAL-TELEMETRY-FLOAT 8.034845121081743   # engine/src/weather.rs test
 token REAL-TELEMETRY-FLOAT 9.575555538987226   # engine/src/weather.rs test

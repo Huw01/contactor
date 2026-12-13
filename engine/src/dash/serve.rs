@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 pub const USAGE: &str = "usage: contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN]";
-pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 pub const SECURITY_HEADERS: [(&str, &str); 6] = [
     ("Content-Security-Policy", CSP),
     ("X-Content-Type-Options", "nosniff"),
@@ -280,7 +280,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     println!(
-        "LISTENING http://127.0.0.1:{}  Cockpit /  Consumer /consumer  Wiki /wiki  mode={} privacy=True",
+        "LISTENING http://127.0.0.1:{}  Cockpit /  Consumer /consumer  Wiki /wiki  Replay /replay  mode={} privacy=True",
         server.port,
         server.app.mode()
     );
@@ -409,6 +409,9 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
     };
     if let Some(p) = assets::page_for(path) {
         return file(site.page(p), HTML);
+    }
+    if let Some((asset, ctype)) = site.extra(path) {
+        return file(asset, ctype);
     }
     match path {
         "/api/vehicles" | "/api/vehicles/" => file(&site.registry, JSON),

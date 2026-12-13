@@ -82,9 +82,12 @@ The code finds your data through one variable and ships only *templates* (`confi
 | Path | What |
 |---|---|
 | `engine/` | The one `contactor` binary: engine (`server.log` to SQLite to Neo4j), `contactor serve` (dashboard + read-only API), `contactor decode-vin`. Tests and a Python parity harness. |
-| `dashboard/` | The three views (`cockpit/`, `consumer/`, `wiki/`) and `api/` (contract, JSON schema, replay fixture), embedded in the binary at build time. |
+| `dashboard/` | Cockpit, consumer, wiki, and `/replay` (wasm-driven Juniper view). `api/` holds the contract, JSON schema, and replay fixture. Embedded in the binary at build time. |
 | `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 157 states, 0 violations. |
 | `formal/layers/contactor-precharge/` | HV contactor and precharge TLA+ layer. |
+| `formal/brake-economics/` | Friction-versus-regen bookkeeping, checked by TLC. |
+| `formal/physics/` | Lean 4 development of the champion longitudinal model. |
+| `physics/kernel/` | Champion ODE, RTS grade, thermal, brake economics, and privacy kernel. Native and `wasm32-unknown-unknown`. |
 | `physics/pitot/` | Pitot aerodynamics physics layer (TLA+ and scripts). |
 | `insights/` | 4 query packs (aero-winter, battery-lfp, driving-fsd, ops-anomalies): SQLite + Cypher. |
 | `vehicles/` | `registry.json`, per-model JSON, `vin-decoder.json`, `wheel-modifiers.json` (decoded by `contactor decode-vin`). |

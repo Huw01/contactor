@@ -1,0 +1,37 @@
+mod brake;
+mod const_set;
+mod error;
+mod grade;
+mod ode;
+mod privacy;
+mod replay;
+mod thermal;
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_api;
+
+pub use brake::{books, classify, Ap, BrakeClass, Books, Obs};
+pub use const_set::{
+    CHAMPION_POOLED_RMSE_MS2, C_FAST_KJ_PER_K, C_SLOW_KJ_PER_K, C_TOTAL_KJ_PER_K, FITTED_PARAMS, FRAME_STRIDE, K_DASH, N_PARAMS,
+};
+pub use error::{fused_var, ivw, sigma_quad};
+pub use grade::rts_grade;
+pub use ode::{accel, dash_accel, f_aero, rk4, DriveStep, Vehicle};
+pub use privacy::{relative_track_from_degrees, strip_local, LocalMeters};
+pub use replay::{replay_json, Replay};
+pub use thermal::{r_int_milliohm, Pack};
+
+#[cfg(test)]
+mod champion {
+    use super::*;
+
+    #[test]
+    fn published_arena_numbers_are_pinned() {
+        assert!((CHAMPION_POOLED_RMSE_MS2 - 0.2164).abs() < 1e-9);
+        assert_eq!(FITTED_PARAMS, 0);
+        assert_eq!(N_PARAMS, 43);
+        assert!((C_FAST_KJ_PER_K + C_SLOW_KJ_PER_K - C_TOTAL_KJ_PER_K).abs() < 1e-9);
+        assert!((K_DASH - 1.029).abs() < 1e-12);
+        assert_eq!(FRAME_STRIDE, 26);
+    }
+}
