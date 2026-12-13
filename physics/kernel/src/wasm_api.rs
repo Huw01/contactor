@@ -29,3 +29,8 @@ pub fn replay(json: &str) -> ReplayPack {
     let out = replay_json(json);
     ReplayPack { frames: out.frames, summary: out.summary }
 }
+
+#[wasm_bindgen]
+pub fn solve_counterfactual_json(input_json: &str) -> String {
+    crate::counterfactual::solve_counterfactual_json(input_json)
+}

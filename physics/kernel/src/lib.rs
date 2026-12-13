@@ -1,5 +1,6 @@
 mod brake;
 mod const_set;
+mod counterfactual;
 mod error;
 mod grade;
 mod ode;
@@ -14,6 +15,7 @@ pub use brake::{books, classify, Ap, BrakeClass, Books, Obs};
 pub use const_set::{
     CHAMPION_POOLED_RMSE_MS2, C_FAST_KJ_PER_K, C_SLOW_KJ_PER_K, C_TOTAL_KJ_PER_K, FITTED_PARAMS, FRAME_STRIDE, K_DASH, N_PARAMS,
 };
+pub use counterfactual::solve_counterfactual_json;
 pub use error::{fused_var, ivw, sigma_quad};
 pub use grade::rts_grade;
 pub use ode::{accel, dash_accel, f_aero, rk4, DriveStep, Vehicle};
