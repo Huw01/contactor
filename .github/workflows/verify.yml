@@ -7,14 +7,44 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
-      - name: Get TLC (pin a release tag here once green, for reproducibility)
-        run: mkdir -p tools && curl -fL -o tools/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Get TLC v1.8.0 (sha256-pinned)
+        run: scripts/fetch-tla-tools.sh
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: contactor binary (engine + dashboard server + VIN decoder)
-        run: cd engine && cargo test --locked && cargo run --locked --quiet -- --self-test && cargo build --release --locked
+      - name: engine clippy, tests, release tests, VIN self-test
+        run: |
+          cd engine
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+          cargo test --release --locked
+          cargo run --locked --quiet -- --self-test
+          cargo run --locked --quiet -- decode-vin --self-test
+          cargo build --release --locked
       - run: python3 scripts/check-api-schema.py
       - run: scripts/lint-invariants.sh
       - run: scripts/verify-tla.sh --full
       - run: scripts/verify-insights.sh
+      - run: physics/pitot/regen-selftest.sh
+  physics-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - name: Install wasm-bindgen 0.2.100
+        run: |
+          set -euo pipefail
+          url=https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.100/wasm-bindgen-0.2.100-x86_64-unknown-linux-musl.tar.gz
+          sha=63d6a38deb65bd7023c02bdf382ab66b0d2c0241c8582fd3413b5a808b8aeb5b
+          curl -fsSL -o /tmp/wasm-bindgen.tgz "$url"
+          echo "$sha  /tmp/wasm-bindgen.tgz" | sha256sum -c -
+          tar -xzf /tmp/wasm-bindgen.tgz -C /tmp
+          sudo install -m 755 /tmp/wasm-bindgen-0.2.100-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/wasm-bindgen
+          test "$(wasm-bindgen --version | awk '{print $2}')" = 0.2.100
+      - name: kernel tests, clippy, parity, wasm drift
+        run: scripts/verify-kernel.sh

@@ -13,6 +13,7 @@ identity       Huw01 85071448+Huw01@users.noreply.github.com   # same account; G
 identity       GitHub noreply@github.com   # committer of the synthetic merge commit actions/checkout checks out on pull_request
 token EMAIL Huw01@users.noreply.github.com   # same public identity; GitHub copies it into the merge commit message as Co-authored-by
 license-holder Huw01                                  # LICENSE / README copyright line
+token EMAIL rust-toolchain@1.100.1   # dtolnay/rust-toolchain action ref in .github/workflows/verify.yml; not an address
 
 # Synthetic demo VINs (serial 000001 is not a real build). Must never be a real VIN.
 token VIN-TESLA XP7YGDEL0TB000001   # fixture / replay VIN, dashboard/api/replay-fixture.json
@@ -40,8 +41,9 @@ path GPS-LAT-BARE dashboard/api/replay-fixture.json
 path GPS-LAT-BARE dashboard/cockpit/index.html
 path GPS-LAT-BARE dashboard/consumer/index.html
 
-# Champion physics module for /replay. Release wasm, path-remapped, strings checked: no VIN, coordinates, or home path.
-binary dashboard/replay/contactor_physics_bg.wasm a206c7b6a761d3719371ec1e768f6b8bfe67f85eb727d0d9b222edcc9f0e46bc
+# Champion physics module for /replay. Rust 1.100.1 release wasm, wasm-bindgen 0.2.100.
+# Repo root and CARGO_HOME are remapped to stable prefixes. Strings checked: no VIN, coordinates, /home, or /usr path.
+binary dashboard/replay/contactor_physics_bg.wasm 1c01ebc3f7859c7d042093e0f558998a3a191e4eb5b496458fd545852307e664
 
 # Vendored Three.js r170 (MIT). Upstream copyright lines and pi / sqrt(2) shader constants, not telemetry.
 path COPYRIGHT-HOLDER dashboard/replay/three.module.js
