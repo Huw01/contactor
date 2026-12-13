@@ -1,4 +1,6 @@
+pub mod critical_events;
 pub mod dash;
+pub mod dashcam_sei;
 pub mod domain;
 pub mod energy;
 pub mod engine;

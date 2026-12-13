@@ -23,6 +23,7 @@ cd engine && cargo test --locked --test serve                # end-to-end route,
 | `GET /api/stream` | Server-Sent Events. Query: `interval` seconds (default 2 replay / 5 live, min 0.05), `max` events then `bye` (0 = unlimited), `snapshot_every` seconds (default 60) |
 | `GET /api/schema` | the JSON Schema (draft 2020-12 subset; closed objects, explicit nulls) |
 | `GET /api/health` | `{ok, mode, privacy, api_version, engine}` |
+| `GET /api/critical-segments` | critical windows from the live SQLite file (empty `segments` in replay). Query: `from`, `to` (unix seconds), `decel` (m/s^2, default -3.5), `friction_j`, `current_a`, `sag_v`. Shape: `#/$defs/critical_segments`. No VIN and no absolute GPS. |
 | `GET /morning-brief-prototype.html` | the card prototype (pick "Live" to load `/api/snapshot`) |
 
 ### SSE events (`id:` = 1..n, `retry:` = interval)

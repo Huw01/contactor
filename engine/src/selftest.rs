@@ -170,6 +170,12 @@ pub fn run() -> Vec<Check> {
         let _ = std::fs::remove_file(format!("{}{ext}", dbp.display()));
     }
     check("temp SQLite removed", !dbp.exists(), String::new());
+    for (name, ok, detail) in crate::dashcam_sei::self_check() {
+        check(name, ok, detail);
+    }
+    for (name, ok, detail) in crate::critical_events::self_check() {
+        check(name, ok, detail);
+    }
     out
 }
 

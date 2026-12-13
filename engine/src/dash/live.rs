@@ -233,6 +233,30 @@ impl LiveSource {
         self.path.is_file()
     }
 
+    pub fn critical_segments(&self, q: &crate::critical_events::SegmentQuery) -> DR<Value> {
+        let c = self.conn().map_err(|e| DashError::new("DbUnavailable", e.msg))?;
+        let now = self.clock.now() as i64;
+        let vin = if let Some(v) = &self.vin { v.clone() } else { self.pick_vin(&c, now)? };
+        let t1 = q.to_s.unwrap_or(now.saturating_add(ingest::FUTURE_SKEW_S));
+        let t0 = q.from_s.unwrap_or(t1.saturating_sub(86_400));
+        if t1 < t0 {
+            return Err(DashError::new("BadRequest", "from is after to"));
+        }
+        let salt = c
+            .query_row("SELECT v FROM meta WHERE k=?1", [crate::vehicle_key::SALT_META_KEY], |r| r.get::<_, String>(0))
+            .ok()
+            .filter(|s| s.len() >= 16)
+            .unwrap_or_else(|| self.file_salt.clone());
+        crate::critical_events::report_sqlite(&c, &vin, Some(salt.as_str()), t0, t1, &q.thresholds).map_err(|e| {
+            let msg = e.message();
+            match e {
+                crate::critical_events::ScanError::TooLarge | crate::critical_events::ScanError::Bad(_) => DashError::new("BadRequest", msg),
+                crate::critical_events::ScanError::Leak => DashError::new("PrivacyLeak", "critical-segments redaction failed"),
+                crate::critical_events::ScanError::Db(_) => DashError::new("DatabaseError", msg),
+            }
+        })
+    }
+
     fn conn(&self) -> DR<Connection> {
         let c = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         c.busy_timeout(std::time::Duration::from_secs(10))?;

@@ -99,7 +99,7 @@ fn get(port: u16, path: &str) -> Reply {
 fn replay_serves_every_route_with_security_headers_and_no_cors() {
     let dir = scratch("replay");
     let s = boot(&dir, &["--mode", "replay"]);
-    for path in ["/", "/cockpit", "/consumer", "/wiki", "/replay", "/replay/fixture.json", "/replay/contactor_physics_bg.wasm", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot"] {
+    for path in ["/", "/cockpit", "/consumer", "/wiki", "/replay", "/replay/fixture.json", "/replay/contactor_physics_bg.wasm", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot", "/api/critical-segments"] {
         let r = get(s.port, path);
         assert_eq!(r.status, 200, "{path}");
         for h in ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"] {
@@ -110,6 +110,17 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert_eq!(get(s.port, "/api/health").json()["mode"], "replay");
     assert_eq!(get(s.port, "/api/vehicles").json()["model_count"], 5);
     assert_eq!(get(s.port, "/api/snapshot").json()["contract"], "contactor-dashboard-api/1");
+    let crit = get(s.port, "/api/critical-segments?decel=-4");
+    assert_eq!(crit.status, 200);
+    let body = crit.json();
+    assert_eq!(body["privacy"], true);
+    assert_eq!(body["source"], "replay");
+    assert_eq!(body["coordinates"], "relative_displacement_only");
+    assert!(body["segments"].as_array().is_some_and(|a| a.is_empty()));
+    assert_eq!(body["thresholds"]["hard_decel_mps2"].as_f64(), Some(-4.0));
+    let crit_text = String::from_utf8_lossy(&crit.body);
+    assert!(!crit_text.contains("latitude") && !crit_text.contains("\"lat\"") && !crit_text.contains("longitude"));
+    assert_eq!(get(s.port, "/api/critical-segments?decel=2").status, 400);
     assert_eq!(get(s.port, "/nope").status, 404);
     let replay = get(s.port, "/replay");
     assert!(replay.body.windows(4).any(|w| w == b"Real"));
@@ -181,6 +192,63 @@ fn explicit_live_mode_without_a_database_fails_loudly() {
         .output()
         .unwrap();
     assert!(!out.status.success());
+}
+
+#[test]
+fn live_critical_segments_hide_the_vehicle_identifier() {
+    let dir = scratch("critical");
+    let db_path = dir.join("raw_telemetry.db");
+    let vin = "SYNTHETIC00TEST001";
+    let t0 = 1_700_000_000i64;
+    {
+        let db = Connection::open(&db_path).unwrap();
+        db.execute_batch(SCHEMA_SQL).unwrap();
+        let mph = 20.0 / contactor::critical_events::MPH_TO_MPS;
+        let put = |ts: i64, name: &str, num: Option<f64>, txt: Option<&str>| {
+            db.execute(
+                "INSERT INTO samples(vin, ts, name, num, txt, resend, recv_ts) VALUES (?1,?2,?3,?4,?5,0,?2)",
+                rusqlite::params![vin, ts, name, num, txt],
+            )
+            .unwrap();
+        };
+        put(t0, "VehicleSpeed", Some(mph), None);
+        put(t0, "PackVoltage", Some(400.0), None);
+        put(t0, "PackCurrent", Some(-20.0), None);
+        put(t0, "AutopilotState", None, Some("SelfDriving"));
+        put(t0, "LongitudinalAcceleration", Some(0.0), None);
+        put(t0 + 1, "VehicleSpeed", Some(mph), None);
+        put(t0 + 1, "PackVoltage", Some(350.0), None);
+        put(t0 + 1, "PackCurrent", Some(-500.0), None);
+        put(t0 + 1, "LongitudinalAcceleration", Some(-6.0), None);
+        put(t0 + 1, "BrakePedal", Some(1.0), None);
+        put(t0 + 1, "AutopilotState", None, Some("none"));
+    }
+    let before = std::fs::read(&db_path).unwrap();
+    let db_arg = db_path.to_string_lossy().into_owned();
+    let s = boot(&dir, &["--mode", "live", "--db", &db_arg, "--fake-now", "1700000010"]);
+    let r = get(s.port, "/api/critical-segments?from=1700000000&to=1700000010");
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let body = r.json();
+    assert_eq!(body["source"], "sqlite");
+    assert_eq!(body["privacy"], true);
+    let text = String::from_utf8_lossy(&r.body);
+    assert!(!text.contains(vin));
+    assert!(body["vehicle_key"].as_str().is_some_and(|k| k.starts_with("vk") && k.len() == 14));
+    let reasons = body["segments"][0]["reasons"].to_string();
+    assert!(reasons.contains("hard_decel"), "{reasons}");
+    assert!(reasons.contains("voltage_sag"), "{reasons}");
+    assert!(!text.contains("latitude") && !text.contains("\"lat\""));
+    drop(s);
+    assert_eq!(std::fs::read(&db_path).unwrap(), before, "critical-segments must not write the database");
+}
+
+#[test]
+fn critical_segments_self_test_passes() {
+    let out = Command::new(env!("CARGO_BIN_EXE_contactor")).args(["critical-segments", "--self-test"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("SELF-TEST PASSED"));
+    assert!(!text.contains("FAIL "));
 }
 
 #[test]

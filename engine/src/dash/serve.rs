@@ -3,6 +3,7 @@ use super::live::{Clock, LiveSource};
 use super::replay::ReplaySource;
 use super::util::DashError;
 use super::{API_VERSION, App, ENGINE, SECTIONS, Source};
+use crate::critical_events::{self, SegmentQuery};
 use crate::paths::{self, Overrides};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -424,6 +425,16 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
             Ok(s) => json_resp(200, &s),
             Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
             Err(e) => internal_error(&e),
+        },
+        "/api/critical-segments" => match SegmentQuery::from_query(|k| req.query(k)) {
+            Ok(q) => match app.critical_segments(&q) {
+                Ok(v) if !critical_events::leaks_identity(&v) => json_resp(200, &v),
+                Ok(_) => internal_error(&DashError::new("PrivacyLeak", "critical-segments redaction failed")),
+                Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
+                Err(e) if e.kind == "BadRequest" => error_resp(400, &e.msg),
+                Err(e) => internal_error(&e),
+            },
+            Err(msg) => error_resp(400, &msg),
         },
         _ => error_resp(404, "not found"),
     }

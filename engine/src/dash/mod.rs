@@ -87,6 +87,13 @@ impl App {
         self.shape(s)
     }
 
+    pub fn critical_segments(&self, q: &crate::critical_events::SegmentQuery) -> DR<Value> {
+        match &self.src {
+            Source::Live(l) => l.critical_segments(q),
+            Source::Replay(_) => Ok(crate::critical_events::empty_report("replay", &q.thresholds)),
+        }
+    }
+
     pub fn stream_cursor(&self) -> Option<i64> {
         match &self.src {
             Source::Live(l) => Some(l.clock.now() as i64),
