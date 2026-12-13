@@ -36,6 +36,11 @@ pub fn solve_counterfactual_json(input_json: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn solve_thermal_traction_json(input_json: &str) -> String {
+    crate::thermal_traction::solve_thermal_traction_json(input_json)
+}
+
+#[wasm_bindgen]
 pub fn solve_uncertainty_json(input_json: &str) -> String {
     crate::uncertainty::solve_uncertainty_json(input_json)
 }

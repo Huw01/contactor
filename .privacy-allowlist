@@ -43,8 +43,8 @@ path GPS-LAT-BARE dashboard/consumer/index.html
 
 # Champion physics module for /replay. Rust 1.100.1 release wasm, wasm-bindgen 0.2.100.
 # Repo root and CARGO_HOME are remapped to stable prefixes. Strings checked: no VIN, coordinates, /home, or /usr path.
-# Hash updated when solve_counterfactual_json and solve_uncertainty_json joined the exports. The only "vin" bytes are the concatenated refusal-key list.
-binary dashboard/replay/contactor_physics_bg.wasm b7c3cb99f93929ac985d1ff7eafd9458a54de6e96e509851c9409584ecb13507
+# Hash updated when solve_counterfactual_json, solve_thermal_traction_json, and solve_uncertainty_json joined the exports. The only "vin" bytes are the concatenated refusal-key list.
+binary dashboard/replay/contactor_physics_bg.wasm da6d75ad807e27f6e63a1fef139b227c8a97fede03d6c4c893a96a357499b92f
 
 # Vendored Three.js r170 (MIT). Upstream copyright lines and pi / sqrt(2) shader constants, not telemetry.
 path COPYRIGHT-HOLDER dashboard/replay/three.module.js
