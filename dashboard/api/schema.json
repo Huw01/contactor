@@ -4559,6 +4559,58 @@
     "ts"
    ],
    "additionalProperties": false
+  },
+  "critical_segments": {
+   "type": "object",
+   "properties": {
+    "privacy": {"type": "boolean", "const": true},
+    "coordinates": {"type": "string", "const": "relative_displacement_only"},
+    "source": {"type": "string", "enum": ["sei", "sqlite", "replay"]},
+    "vehicle_key": {"type": ["string", "null"], "pattern": "^vk[0-9a-f]{12}$"},
+    "sample_count": {"type": "integer", "minimum": 0},
+    "sample_hz": {"type": ["number", "null"]},
+    "rate_in_band": {"type": "boolean"},
+    "thresholds": {"$ref": "#/$defs/critical_thresholds"},
+    "segments": {"type": "array", "items": {"$ref": "#/$defs/critical_segment"}}
+   },
+   "required": ["privacy", "coordinates", "source", "vehicle_key", "sample_count", "sample_hz", "rate_in_band", "thresholds", "segments"],
+   "additionalProperties": false
+  },
+  "critical_thresholds": {
+   "type": "object",
+   "properties": {
+    "hard_decel_mps2": {"type": "number", "maximum": 0},
+    "friction_energy_j": {"type": "number", "minimum": 0},
+    "pack_current_abs_a": {"type": "number", "minimum": 0},
+    "voltage_sag_v": {"type": "number", "minimum": 0},
+    "disengage_min_speed_mps": {"type": "number", "minimum": 0},
+    "vehicle_mass_kg": {"type": "number", "minimum": 0},
+    "regen_decel_cap_mps2": {"type": "number", "minimum": 0}
+   },
+   "required": ["hard_decel_mps2", "friction_energy_j", "pack_current_abs_a", "voltage_sag_v", "disengage_min_speed_mps", "vehicle_mass_kg", "regen_decel_cap_mps2"],
+   "additionalProperties": false
+  },
+  "critical_segment": {
+   "type": "object",
+   "properties": {
+    "t0_s": {"type": "number"},
+    "t1_s": {"type": "number"},
+    "reasons": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": ["hard_decel", "friction_brake", "pack_current", "voltage_sag", "autopilot_disengagement", "autopilot_intervention"]
+     }
+    },
+    "peak_decel_mps2": {"type": "number", "maximum": 0},
+    "peak_power_w": {"type": ["number", "null"], "minimum": 0},
+    "peak_current_a": {"type": ["number", "null"]},
+    "min_voltage_v": {"type": ["number", "null"]},
+    "friction_energy_j": {"type": "number", "minimum": 0},
+    "severity": {"type": "number", "minimum": 0, "maximum": 100}
+   },
+   "required": ["t0_s", "t1_s", "reasons", "peak_decel_mps2", "peak_power_w", "peak_current_a", "min_voltage_v", "friction_energy_j", "severity"],
+   "additionalProperties": false
   }
  },
  "$ref": "#/$defs/snapshot"

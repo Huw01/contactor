@@ -81,7 +81,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 
 | Path | What |
 |---|---|
-| `engine/` | The one `contactor` binary: engine (`server.log` to SQLite to Neo4j), `contactor serve` (dashboard + read-only API), `contactor decode-vin`. Tests and a Python parity harness. |
+| `engine/` | The one `contactor` binary: engine (`server.log` to SQLite to Neo4j), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`. Tests and a Python parity harness. |
 | `dashboard/` | Cockpit, consumer, wiki, and `/replay` (wasm-driven Juniper view). `api/` holds the contract, JSON schema, and replay fixture. Embedded in the binary at build time. |
 | `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 157 states, 0 violations. |
 | `formal/layers/contactor-precharge/` | HV contactor and precharge TLA+ layer. |
@@ -97,6 +97,8 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `docs/` | Self-hosting guide, [ADR-0001 canonical energy counter](docs/ADR-0001-canonical-energy-counter.md), and screenshots. |
 
 Decode a VIN: `contactor decode-vin <VIN>` (JSON out; `--self-test` runs the 16 synthetic cases).
+
+Critical windows from a telemetry DB or a 30-36 Hz dashcam JSONL stream: `contactor critical-segments --db PATH` or `--jsonl PATH` (`--self-test` uses synthetic frames only). The same summary is `GET /api/critical-segments` on `contactor serve`. Absolute GPS is not emitted.
 
 ## Make targets
 

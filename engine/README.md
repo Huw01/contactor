@@ -19,6 +19,7 @@ contactor --init                 # Neo4j episode constraints/indexes
   [--db PATH] [--log PATH] [--env PATH] [--offline] [--dry-run]
 contactor serve [--port N] [--host H] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--vehicles PATH] [--privacy]
 contactor decode-vin <VIN> [--json] | --self-test
+contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--decel MPS2] | --self-test
 ```
 
 `parity/` runs consumer.py and contactor on the same input and diffs every Cypher call (`compare.py`).
