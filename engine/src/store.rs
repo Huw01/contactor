@@ -78,7 +78,7 @@ pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(30))?;
     db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
-    db.execute_batch("PRAGMA synchronous=NORMAL;")?;
+    db.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY;")?;
     init_schema(&db)?;
     #[cfg(unix)]
     {
@@ -159,31 +159,49 @@ pub fn classify(v: &Value) -> Option<Classified> {
 }
 
 pub fn store(db: &Connection, vin: &str, ts: i64, sigs: &Map<String, Value>, resend: bool, recv_ts: i64) -> rusqlite::Result<Map<String, Value>> {
-    let tx = db.unchecked_transaction()?;
+    begin(db, "contactor_store")?;
+    let out = insert_samples(db, vin, ts, sigs, resend, recv_ts);
+    finish(db, "contactor_store", out.is_ok())?;
+    out
+}
+
+fn insert_samples(db: &Connection, vin: &str, ts: i64, sigs: &Map<String, Value>, resend: bool, recv_ts: i64) -> rusqlite::Result<Map<String, Value>> {
     let mut new = Map::new();
-    {
-        let mut st = tx.prepare_cached("INSERT OR IGNORE INTO samples(vin,ts,name,num,txt,lat,lon,resend,recv_ts) VALUES (?,?,?,?,?,?,?,?,?)")?;
-        for (name, v) in sigs {
-            let Some((num, txt, lat, lon)) = classify(v) else { continue };
-            if st.execute(params![vin, ts, name, num, txt, lat, lon, resend as i64, recv_ts])? > 0 {
-                new.insert(name.clone(), v.clone());
-            }
+    let mut st = db.prepare_cached("INSERT OR IGNORE INTO samples(vin,ts,name,num,txt,lat,lon,resend,recv_ts) VALUES (?,?,?,?,?,?,?,?,?)")?;
+    for (name, v) in sigs {
+        let Some((num, txt, lat, lon)) = classify(v) else { continue };
+        if st.execute(params![vin, ts, name, num, txt, lat, lon, resend as i64, recv_ts])? > 0 {
+            new.insert(name.clone(), v.clone());
         }
     }
-    tx.commit()?;
     Ok(new)
+}
+
+pub fn begin(db: &Connection, name: &str) -> rusqlite::Result<()> {
+    db.execute_batch(&format!("SAVEPOINT {name}"))
+}
+
+pub fn finish(db: &Connection, name: &str, keep: bool) -> rusqlite::Result<()> {
+    let released = if keep { db.execute_batch(&format!("RELEASE {name}")) } else { Err(rusqlite::Error::ExecuteReturnedResults) };
+    match released {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = db.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"));
+            if keep { Err(e) } else { Ok(()) }
+        }
+    }
 }
 
 pub fn val_at(db: &Connection, vin: &str, name: &str, t: i64) -> rusqlite::Result<Option<Val>> {
     let r = db
-        .prepare_cached("SELECT num,txt,lat,lon FROM samples WHERE vin=? AND name=? AND ts<=? ORDER BY ts DESC LIMIT 1")?
+        .prepare_cached("SELECT num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts<=? ORDER BY ts DESC LIMIT 1")?
         .query_row(params![vin, name, t], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .optional()?;
     Ok(r.and_then(|(a, b, c, d)| row_val(a, b, c, d)))
 }
 
 pub fn series(db: &Connection, vin: &str, name: &str, t0: i64, t1: i64) -> rusqlite::Result<Vec<Row>> {
-    let mut st = db.prepare_cached("SELECT ts,num,txt,lat,lon FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts")?;
+    let mut st = db.prepare_cached("SELECT ts,num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts")?;
     let rows = st.query_map(params![vin, name, t0, t1], |r| {
         Ok(Row { ts: r.get(0)?, num: r.get(1)?, txt: r.get(2)?, lat: r.get(3)?, lon: r.get(4)? })
     })?;
@@ -267,5 +285,78 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
         assert_eq!((outbox_pending(&db).unwrap(), outbox_head(&db).unwrap()), (0, None));
         let total: i64 = db.query_row("SELECT count(*) FROM outbox", [], |r| r.get(0)).unwrap();
         assert_eq!(total, 1, "dead letter kept");
+    }
+
+    #[test]
+    fn point_and_range_lookups_use_the_name_index() {
+        let db = Connection::open_in_memory().unwrap();
+        init_schema(&db).unwrap();
+        for sql in [
+            "EXPLAIN QUERY PLAN SELECT num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts<=? ORDER BY ts DESC LIMIT 1",
+            "EXPLAIN QUERY PLAN SELECT ts,num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts",
+        ] {
+            let n = sql.matches('?').count();
+            let plan: Vec<String> = db
+                .prepare(sql)
+                .unwrap()
+                .query_map(rusqlite::params_from_iter(std::iter::repeat_n(1, n)), |r| r.get(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            assert!(plan.iter().any(|p| p.contains("samples_name_ts") && p.contains("name=?")), "{plan:?}");
+        }
+    }
+
+    #[test]
+    fn lookups_pick_the_named_signal_across_dense_other_signals() {
+        let db = Connection::open_in_memory().unwrap();
+        init_schema(&db).unwrap();
+        let mut sigs = Map::new();
+        sigs.insert("Odometer".into(), serde_json::json!(100.0));
+        store(&db, "V", 10, &sigs, false, 0).unwrap();
+        for t in 11..2000 {
+            let mut s = Map::new();
+            s.insert("VehicleSpeed".into(), serde_json::json!(t as f64));
+            s.insert("Location".into(), serde_json::json!({"latitude": 1.0, "longitude": 2.0}));
+            store(&db, "V", t, &s, false, 0).unwrap();
+        }
+        store(&db, "W", 1500, &sigs, false, 0).unwrap();
+        assert_eq!(val_at(&db, "V", "Odometer", 1999).unwrap(), Some(Val::Num(100.0)));
+        assert_eq!(val_at(&db, "V", "Odometer", 9).unwrap(), None);
+        assert_eq!(val_at(&db, "V", "Location", 1999).unwrap(), Some(Val::Loc(1.0, 2.0)));
+        let s = series(&db, "V", "VehicleSpeed", 100, 104).unwrap();
+        assert_eq!(s.iter().map(|r| (r.ts, r.num)).collect::<Vec<_>>(), (100..=104).map(|t| (t, Some(t as f64))).collect::<Vec<_>>());
+        assert!(series(&db, "V", "Odometer", 11, 2000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failed_record_rolls_back_alone_inside_an_open_batch() {
+        let db = Connection::open_in_memory().unwrap();
+        init_schema(&db).unwrap();
+        db.execute_batch("CREATE TEMP TRIGGER boom BEFORE INSERT ON samples WHEN NEW.name='Bad' BEGIN SELECT RAISE(ABORT, 'boom'); END;").unwrap();
+        begin(&db, "contactor_batch").unwrap();
+        let mut ok = Map::new();
+        ok.insert("Soc".into(), serde_json::json!(50.0));
+        store(&db, "V", 1, &ok, false, 0).unwrap();
+        let mut bad = Map::new();
+        bad.insert("Gear".into(), serde_json::json!("ShiftStateD"));
+        bad.insert("Bad".into(), serde_json::json!(1.0));
+        assert!(store(&db, "V", 2, &bad, false, 0).is_err());
+        assert!(!db.is_autocommit(), "batch still open after a failed record");
+        finish(&db, "contactor_batch", true).unwrap();
+        assert!(db.is_autocommit());
+        let rows: Vec<(i64, String)> = db.prepare("SELECT ts, name FROM samples ORDER BY ts").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, vec![(1, "Soc".to_string())]);
+    }
+
+    #[test]
+    fn finish_without_keep_discards_the_savepoint() {
+        let db = Connection::open_in_memory().unwrap();
+        init_schema(&db).unwrap();
+        begin(&db, "x").unwrap();
+        meta_set(&db, "k", "v").unwrap();
+        finish(&db, "x", false).unwrap();
+        assert!(db.is_autocommit());
+        assert_eq!(meta_get(&db, "k").unwrap(), None);
     }
 }

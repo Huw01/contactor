@@ -11,6 +11,7 @@ identity       Huw01 Huw01@users.noreply.github.com   # pseudonymous public iden
 token EMAIL Huw01@users.noreply.github.com   # same public noreply; GitHub copies it into Co-authored-by on squash merges, which the EMAIL rule otherwise flags in that commit message
 identity       Huw01 85071448+Huw01@users.noreply.github.com   # same account; GitHub writes this id-prefixed noreply as the author of the pull_request merge commit
 identity       GitHub noreply@github.com   # committer of the synthetic merge commit actions/checkout checks out on pull_request
+token EMAIL Huw01@users.noreply.github.com   # same public identity; GitHub copies it into the merge commit message as Co-authored-by
 license-holder Huw01                                  # LICENSE / README copyright line
 
 # Synthetic demo VINs (serial 000001 is not a real build). Must never be a real VIN.

@@ -29,6 +29,12 @@ def mkdb(path):
     db.executescript(schema())
     return db
 
+def fit_hour(ts, span):
+    rem = ts % 3600
+    if rem + span < 3600:
+        return ts
+    return ts - rem + 3600 - span - 1
+
 def seed(db):
     N = int(time.time())
     def s(ts, name, num=None, txt=None, lat=None, lon=None, resend=0):
@@ -51,7 +57,7 @@ def seed(db):
     s(t, "PackVoltage", 61.0); s(t+5, "PackVoltage", 260.0); s(t+5, "PackCurrent", 0.1); s(t+300, "PackVoltage", 60.2)
     t = N - 2*D + 40000
     s(t, "PackVoltage", 60.9); s(t+3, "PackVoltage", 352.0); s(t+10, "DetailedChargeState", txt="DetailedChargeStateCharging"); s(t+20, "DCChargingPower", 7.0)
-    base = N - 2*D + 20000
+    base = fit_hour(N - 2*D + 20000, 99 * 20)
     for i in range(100):
         for nm in ("Soc", "PackCurrent", "InsideTemp"):
             s(base + i*20, nm, 50.0 + i*0.01, resend=1)
@@ -69,7 +75,7 @@ def seed(db):
     t4 = N - 28*3600
     s(t4, "PackVoltage", 351.0); ev(t4+60, "DISCONNECTED", "cellular"); s(t4+900, "Soc", 54.0)
     for i in range(0, 200, 20): s(t4+10+i, "Soc", 56.5, resend=1)
-    base2 = N - 5*3600
+    base2 = fit_hour(N - 5*3600, 99 * 20)
     for i in range(100):
         for nm in ("Soc", "PackCurrent", "InsideTemp"):
             s(base2 + i*20, nm, 50.0 + i*0.01, resend=1)
