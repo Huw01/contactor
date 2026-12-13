@@ -45,6 +45,7 @@ path GPS-LAT-BARE dashboard/consumer/index.html
 # Repo root and CARGO_HOME are remapped to stable prefixes. Strings checked: no VIN, coordinates, /home, or /usr path.
 # Hash updated when solve_counterfactual_json, solve_thermal_traction_json, and solve_uncertainty_json joined the exports. The only "vin" bytes are the concatenated refusal-key list.
 binary dashboard/replay/contactor_physics_bg.wasm da6d75ad807e27f6e63a1fef139b227c8a97fede03d6c4c893a96a357499b92f
+binary dashboard/replay/contactor_physics_bg.wasm c4eac41db602adc861e7dc639a01792000c5dc8a69411b7b3adec7e4f241d7d5
 
 # Vendored Three.js r170 (MIT). Upstream copyright lines and pi / sqrt(2) shader constants, not telemetry.
 path COPYRIGHT-HOLDER dashboard/replay/three.module.js

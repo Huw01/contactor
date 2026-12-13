@@ -1,13 +1,15 @@
 use crate::brake::{self, Ap, Obs};
 use crate::const_set::{
-    BRAKE_SIGMA_J, EARTH_R_M, ETA, FIELDS, FRAME_STRIDE, GLO30_SIGMA_PRIOR, K_DASH, RATE_CENTS_PER_KJ, SIG_AUX_W, SIG_TAU_W, SIGMA_TOTAL_PRIOR,
+    BRAKE_SIGMA_J, EARTH_R_M, ETA, FIELDS, FRAME_STRIDE, GLO30_SIGMA_PRIOR, K_DASH,
+    RATE_CENTS_PER_KJ, ROTOR_FRONT_BIAS, ROTOR_INTO_DISC, SIGMA_TOTAL_PRIOR, SIG_AUX_W, SIG_TAU_W,
     SPEED_GATE_MS,
 };
+use crate::ghost_track::{self, FrameIn};
 use crate::grade::rts_grade;
 use crate::ode::{self, Vehicle};
 use crate::privacy::{self, LocalMeters};
 use crate::thermal::{self, Pack};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 #[derive(Clone, Debug)]
 pub struct Replay {
@@ -55,13 +57,22 @@ pub fn replay_json(text: &str) -> Replay {
             None => return fail("unreadable telemetry"),
         }
     }
-    if samples.iter().any(|s| (s.v_dash / K_DASH).abs() > SPEED_GATE_MS) {
+    if samples
+        .iter()
+        .any(|s| (s.v_dash / K_DASH).abs() > SPEED_GATE_MS)
+    {
         return fail("above speed gate");
     }
     if !anchor(&mut samples) {
         return fail("unreadable telemetry");
     }
-    let local: Vec<LocalMeters> = samples.iter().map(|s| LocalMeters { east_m: s.east, north_m: s.north }).collect();
+    let local: Vec<LocalMeters> = samples
+        .iter()
+        .map(|s| LocalMeters {
+            east_m: s.east,
+            north_m: s.north,
+        })
+        .collect();
     let kept_xy = privacy::strip_local(&local);
     if kept_xy.is_empty() {
         return Replay {
@@ -90,14 +101,21 @@ pub fn replay_json(text: &str) -> Replay {
 }
 
 fn fail(error: &str) -> Replay {
-    Replay { frames: Vec::new(), summary: json!({"ok": false, "error": error}).to_string() }
+    Replay {
+        frames: Vec::new(),
+        summary: json!({"ok": false, "error": error}).to_string(),
+    }
 }
 
 fn refuse_personal(v: &Value) -> bool {
     match v {
         Value::Object(m) => {
-            m.keys().any(|k| matches!(k.as_str(), "vin" | "home" | "email" | "phone" | "address" | "name"))
-                || m.values().any(refuse_personal)
+            m.keys().any(|k| {
+                matches!(
+                    k.as_str(),
+                    "vin" | "home" | "email" | "phone" | "address" | "name"
+                )
+            }) || m.values().any(refuse_personal)
         }
         Value::Array(a) => a.iter().any(refuse_personal),
         _ => false,
@@ -195,7 +213,9 @@ fn keep_index(local: &[LocalMeters]) -> Vec<usize> {
     let total = s[s.len() - 1];
     let mut idx = Vec::new();
     for (i, _) in local.iter().enumerate() {
-        if s[i] + 1e-6 >= crate::const_set::STRIP_M && s[i] <= total - crate::const_set::STRIP_M + 1e-6 {
+        if s[i] + 1e-6 >= crate::const_set::STRIP_M
+            && s[i] <= total - crate::const_set::STRIP_M + 1e-6
+        {
             idx.push(i);
         }
     }
@@ -225,6 +245,13 @@ fn build(samples: &[Sample]) -> Replay {
     let mut regen = 0.0;
     let mut peak = 0.0_f64;
     let mut counts = [0_u32; 6];
+    let front_rotor = thermal::Rotor::front();
+    let rear_rotor = thermal::Rotor::rear();
+    let mut front_surf = 0.0;
+    let mut front_bulk = 0.0;
+    let mut rear_surf = 0.0;
+    let mut rear_bulk = 0.0;
+    let mut drive = Vec::with_capacity(n.saturating_sub(1));
     for i in 1..n {
         let dt = samples[i].t - samples[i - 1].t;
         if dt <= 0.0 {
@@ -236,17 +263,51 @@ fn build(samples: &[Sample]) -> Replay {
         let sin_g = 0.5 * (smooth.sin_theta[i - 1] + smooth.sin_theta[i]);
         let sd = 0.5 * (smooth.sd[i - 1] + smooth.sd[i]);
         let pwr = 0.5 * (samples[i - 1].p_wheel + samples[i].p_wheel);
-        let v1_pred = ode::rk4(&veh, ode::DriveStep { v0, dt, p_wheel: pwr, v_wind: 0.0, sin_theta: sin_g, f_brake: 0.0, shift_w: 0.0 }).max(0.0);
+        let v1_pred = ode::rk4(
+            &veh,
+            ode::DriveStep {
+                v0,
+                dt,
+                p_wheel: pwr,
+                v_wind: 0.0,
+                sin_theta: sin_g,
+                f_brake: 0.0,
+                shift_w: 0.0,
+            },
+        )
+        .max(0.0);
         let a_pred = ode::dash_accel(samples[i - 1].v_dash, v1_pred, dt, veh.k_dash);
         let a_plus = ode::dash_accel(
             samples[i - 1].v_dash,
-            ode::rk4(&veh, ode::DriveStep { v0, dt, p_wheel: pwr, v_wind: 0.0, sin_theta: sin_g, f_brake: 0.0, shift_w: SIG_TAU_W }),
+            ode::rk4(
+                &veh,
+                ode::DriveStep {
+                    v0,
+                    dt,
+                    p_wheel: pwr,
+                    v_wind: 0.0,
+                    sin_theta: sin_g,
+                    f_brake: 0.0,
+                    shift_w: SIG_TAU_W,
+                },
+            ),
             dt,
             veh.k_dash,
         );
         let a_minus = ode::dash_accel(
             samples[i - 1].v_dash,
-            ode::rk4(&veh, ode::DriveStep { v0, dt, p_wheel: pwr, v_wind: 0.0, sin_theta: sin_g, f_brake: 0.0, shift_w: -SIG_TAU_W }),
+            ode::rk4(
+                &veh,
+                ode::DriveStep {
+                    v0,
+                    dt,
+                    p_wheel: pwr,
+                    v_wind: 0.0,
+                    sin_theta: sin_g,
+                    f_brake: 0.0,
+                    shift_w: -SIG_TAU_W,
+                },
+            ),
             dt,
             veh.k_dash,
         );
@@ -293,13 +354,37 @@ fn build(samples: &[Sample]) -> Replay {
             heat = amps * amps * (thermal::r_int_milliohm(tf) / 1_000.0);
         }
         (tf, ts) = pack.step(tf, ts, heat, dt);
+        let f_brake = if v_mid * dt > 1.0 {
+            booked.friction_j / (v_mid * dt)
+        } else {
+            0.0
+        };
+        let q_w = booked.friction_j / dt;
+        let q_front = q_w * ROTOR_INTO_DISC * ROTOR_FRONT_BIAS * 0.5;
+        let q_rear = q_w * ROTOR_INTO_DISC * (1.0 - ROTOR_FRONT_BIAS) * 0.5;
+        (front_surf, front_bulk) = front_rotor.step(front_surf, front_bulk, q_front, v_mid, dt);
+        (rear_surf, rear_bulk) = rear_rotor.step(rear_surf, rear_bulk, q_rear, v_mid, dt);
+        drive.push(FrameIn {
+            v0,
+            v1: v1_meas,
+            dt,
+            p_wheel: pwr,
+            sin_g,
+            f_brake,
+            brake: samples[i].brake || samples[i - 1].brake,
+            s0: s_dist[i - 1],
+            s1: s_dist[i],
+        });
         ghost_s += 0.5 * (v0 + v1_pred) * dt;
         let (ge, gn, gu) = sample_poly(&east, &north, &up, &s_dist, ghost_s);
         let de = samples[i].east - samples[i - 1].east;
         let dn = samples[i].north - samples[i - 1].north;
-        let yaw = if de * de + dn * dn < 1e-8 { 0.0 } else { de.atan2(dn) };
+        let yaw = if de * de + dn * dn < 1e-8 {
+            0.0
+        } else {
+            de.atan2(dn)
+        };
         let a_meas = (samples[i].v_dash - samples[i - 1].v_dash) / dt;
-        let f_brake = if v_mid * dt > 1.0 { booked.friction_j / (v_mid * dt) } else { 0.0 };
         let row = [
             samples[i].t,
             s_dist[i],
@@ -314,7 +399,11 @@ fn build(samples: &[Sample]) -> Replay {
             ode::f_roll(&veh),
             ode::f_grade(&veh, sin_g),
             f_brake,
-            if v_mid > 0.0 { pwr / v_mid.max(1.0) } else { 0.0 },
+            if v_mid > 0.0 {
+                pwr / v_mid.max(1.0)
+            } else {
+                0.0
+            },
             a_meas - a_pred,
             pwr,
             regen_j,
@@ -327,11 +416,23 @@ fn build(samples: &[Sample]) -> Replay {
             ge,
             gn,
             gu,
+            front_surf,
+            rear_surf,
         ];
         debug_assert_eq!(row.len(), FRAME_STRIDE);
         frames.extend(row.into_iter().map(|x| x as f32));
     }
     let kept_m = s_dist.last().copied().unwrap_or(0.0);
+    let anchors: Vec<ghost_track::Anchor> = (0..n)
+        .map(|i| ghost_track::Anchor {
+            s: s_dist[i],
+            east: east[i],
+            north: north[i],
+            up: up[i],
+            sin_g: smooth.sin_theta[i],
+        })
+        .collect();
+    let cf = ghost_track::project(&veh, &anchors, &drive);
     let summary = json!({
         "ok": true,
         "n_in": n,
@@ -343,6 +444,7 @@ fn build(samples: &[Sample]) -> Replay {
         "class_counts": counts,
         "stride": FRAME_STRIDE,
         "fields": FIELDS,
+        "counterfactuals": cf,
     })
     .to_string();
     Replay { frames, summary }
@@ -376,7 +478,11 @@ fn sample_poly(east: &[f64], north: &[f64], up: &[f64], s: &[f64], dist: f64) ->
     while i < s.len() && s[i] < dist {
         i += 1;
     }
-    let u = if s[i] > s[i - 1] { (dist - s[i - 1]) / (s[i] - s[i - 1]) } else { 0.0 };
+    let u = if s[i] > s[i - 1] {
+        (dist - s[i - 1]) / (s[i] - s[i - 1])
+    } else {
+        0.0
+    };
     (
         east[i - 1] + u * (east[i] - east[i - 1]),
         north[i - 1] + u * (north[i] - north[i - 1]),
@@ -390,7 +496,9 @@ mod tests {
 
     #[test]
     fn short_track_and_personal_fields_and_speed_gate() {
-        let short = replay_json(r#"{"samples":[{"t_s":0,"v_dash_ms":10,"p_wheel_w":1,"x_m":0,"y_m":0},{"t_s":1,"v_dash_ms":10,"p_wheel_w":1,"x_m":0,"y_m":10}]}"#);
+        let short = replay_json(
+            r#"{"samples":[{"t_s":0,"v_dash_ms":10,"p_wheel_w":1,"x_m":0,"y_m":0},{"t_s":1,"v_dash_ms":10,"p_wheel_w":1,"x_m":0,"y_m":10}]}"#,
+        );
         let v: Value = serde_json::from_str(&short.summary).unwrap();
         assert_eq!(v["ok"], true);
         assert_eq!(v["n_out"], 0);
@@ -430,6 +538,98 @@ mod tests {
         let v: Value = serde_json::from_str(&out.summary).unwrap();
         assert_eq!(v["ok"], true);
         assert!(v["n_out"].as_u64().unwrap() > 10);
-        assert!(!out.summary.contains("10.0"));
+        assert!(keys_clean(&v));
+        let north = &v["counterfactuals"]["scenarios"][0]["north_m"];
+        let mut hi = 0.0_f64;
+        for n in north.as_array().unwrap() {
+            hi = hi.max(n.as_f64().unwrap());
+        }
+        assert!(hi > 100.0);
+    }
+
+    fn keys_clean(v: &Value) -> bool {
+        match v {
+            Value::Object(m) => m.iter().all(|(k, child)| {
+                !matches!(
+                    k.as_str(),
+                    "lat" | "lon" | "vin" | "home" | "email" | "phone" | "address" | "name"
+                ) && keys_clean(child)
+            }),
+            Value::Array(a) => a.iter().all(keys_clean),
+            _ => true,
+        }
+    }
+
+    #[test]
+    fn legal_speed_preset_keeps_meters_and_separates_ghosts() {
+        let text = include_str!("../../../dashboard/replay/legal-speed.json");
+        assert!(!text.contains("lat"));
+        assert!(!text.contains("lon"));
+        assert!(!text.contains("vin"));
+        assert!(!text.contains("home"));
+        let out = replay_json(text);
+        let v: Value = serde_json::from_str(&out.summary).unwrap();
+        assert_eq!(v["ok"], true);
+        assert!(keys_clean(&v));
+        let peak = v["peak_v_ms"].as_f64().unwrap();
+        assert!(peak > 25.0 && peak < 40.0, "{peak}");
+        assert_eq!(v["stride"], 28);
+        let cf = &v["counterfactuals"];
+        assert!((cf["mu_cold"].as_f64().unwrap() - 0.35).abs() < 1e-12);
+        assert!((cf["speed_cap_ms"].as_f64().unwrap() - 25.0).abs() < 1e-12);
+        let scenarios = cf["scenarios"].as_array().unwrap();
+        assert_eq!(scenarios.len(), 3);
+        let delta = |id: &str| {
+            scenarios.iter().find(|s| s["id"] == id).unwrap()["delta_m"]
+                .as_f64()
+                .unwrap()
+        };
+        let regen = delta("regen-only");
+        let cold = delta("cold-road");
+        let cap = delta("speed-capped");
+        assert!(regen > cold + 5.0, "regen {regen} cold {cold}");
+        assert!(cold > 5.0, "{cold}");
+        assert!(cap < -5.0, "{cap}");
+        let obs = cf["observed_stop_m"].as_f64().unwrap();
+        assert!(obs > 30.0 && obs < 160.0, "{obs}");
+        let cold_s = scenarios.iter().find(|s| s["id"] == "cold-road").unwrap();
+        let re = cold_s["ribbon_east_m"].as_array().unwrap();
+        let rn = cold_s["ribbon_north_m"].as_array().unwrap();
+        assert!(re.len() >= 2 && re.len() == rn.len());
+        let mut len = 0.0;
+        for i in 1..re.len() {
+            let de = re[i].as_f64().unwrap() - re[i - 1].as_f64().unwrap();
+            let dn = rn[i].as_f64().unwrap() - rn[i - 1].as_f64().unwrap();
+            len += de.hypot(dn);
+        }
+        assert!((len - cold).abs() < 1.5, "ribbon {len} delta {cold}");
+        assert_eq!(
+            cold_s["east_m"].as_array().unwrap().len(),
+            v["n_out"].as_u64().unwrap() as usize
+        );
+        let fields: Vec<&str> = v["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap())
+            .collect();
+        let fi = fields
+            .iter()
+            .position(|n| *n == "rotor_front_dt_c")
+            .unwrap();
+        let ri = fields.iter().position(|n| *n == "rotor_rear_dt_c").unwrap();
+        let stride = 28;
+        assert_eq!(out.frames.len() % stride, 0);
+        let mut peak_f = 0.0_f32;
+        let mut peak_r = 0.0_f32;
+        for i in 0..(out.frames.len() / stride) {
+            peak_f = peak_f.max(out.frames[i * stride + fi]);
+            peak_r = peak_r.max(out.frames[i * stride + ri]);
+        }
+        assert!(
+            peak_f > peak_r && peak_r > 0.0,
+            "front {peak_f} rear {peak_r}"
+        );
+        assert!(peak_f > 20.0 && peak_f < 900.0, "{peak_f}");
     }
 }

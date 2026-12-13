@@ -20,6 +20,10 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 .panel b{color:#9aa6b5;font:500 11px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;font-weight:500}
 .panel canvas{width:100%;height:100%;background:#121820;border-radius:2px}
 #file{display:none}
+#cf{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:4;border:1px solid rgba(186,204,222,.38);background:rgba(12,16,22,.55);color:#d5dee8;font:500 12px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:9px 16px;border-radius:999px;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .45s ease}
+#cf.show{opacity:1;pointer-events:auto}
+#cf.on{border-color:rgba(158,196,222,.85)}
+#cf.on::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:#9ec4de;vertical-align:1px;box-shadow:0 0 8px #9ec4de}
 </style>
 </head>
 <body>
@@ -41,6 +45,7 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
   <div class="panel"><b>Brake energy</b><canvas id="energy" width="1200" height="220"></canvas></div>
 </div>
 <input id="file" type="file" accept="application/json,.json">
+<button id="cf" type="button" aria-hidden="true">Counterfactuals</button>
 <script type="module" src="/replay/app.js"></script>
 </body>
 </html>

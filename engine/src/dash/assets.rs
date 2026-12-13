@@ -11,6 +11,8 @@ const REPLAY_WASM: &[u8] = include_bytes!("../../../dashboard/replay/contactor_p
 const REPLAY_THREE: &[u8] = include_bytes!("../../../dashboard/replay/three.module.js");
 const REPLAY_FIXTURE: &[u8] = include_bytes!("../../../dashboard/replay/fixture.json");
 const REPLAY_JUNIPER: &[u8] = include_bytes!("../../../dashboard/replay/juniper.json");
+const REPLAY_CF: &[u8] = include_bytes!("../../../dashboard/replay/counterfactual.js");
+const REPLAY_LEGAL: &[u8] = include_bytes!("../../../dashboard/replay/legal-speed.json");
 const SCHEMA: &[u8] = include_bytes!("../../../dashboard/api/schema.json");
 const REGISTRY: &[u8] = include_bytes!("../../../vehicles/registry.json");
 pub const FIXTURE: &[u8] = include_bytes!("../../../dashboard/api/replay-fixture.json");
@@ -44,6 +46,8 @@ pub struct Site {
     pub replay_three: Asset,
     pub replay_fixture: Asset,
     pub replay_juniper: Asset,
+    pub replay_counterfactual: Asset,
+    pub replay_legal: Asset,
     pub schema: Asset,
     pub registry: Asset,
 }
@@ -84,6 +88,8 @@ impl Site {
                 replay_three: Asset::Embedded(REPLAY_THREE),
                 replay_fixture: Asset::Embedded(REPLAY_FIXTURE),
                 replay_juniper: Asset::Embedded(REPLAY_JUNIPER),
+                replay_counterfactual: Asset::Embedded(REPLAY_CF),
+                replay_legal: Asset::Embedded(REPLAY_LEGAL),
                 schema: Asset::Embedded(SCHEMA),
                 registry,
             }),
@@ -98,6 +104,8 @@ impl Site {
                 replay_three: Asset::from_disk(d.join("replay/three.module.js"))?,
                 replay_fixture: Asset::from_disk(d.join("replay/fixture.json"))?,
                 replay_juniper: Asset::from_disk(d.join("replay/juniper.json"))?,
+                replay_counterfactual: Asset::from_disk(d.join("replay/counterfactual.js"))?,
+                replay_legal: Asset::from_disk(d.join("replay/legal-speed.json"))?,
                 schema: Asset::from_disk(d.join("api/schema.json"))?,
                 registry,
             }),
@@ -124,6 +132,8 @@ impl Site {
             "/replay/three.module.js" => Some((&self.replay_three, js)),
             "/replay/fixture.json" => Some((&self.replay_fixture, json)),
             "/replay/juniper.json" => Some((&self.replay_juniper, json)),
+            "/replay/counterfactual.js" => Some((&self.replay_counterfactual, js)),
+            "/replay/legal-speed.json" => Some((&self.replay_legal, json)),
             _ => None,
         }
     }

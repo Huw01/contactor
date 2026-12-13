@@ -2,6 +2,7 @@ mod brake;
 mod const_set;
 mod counterfactual;
 mod error;
+mod ghost_track;
 mod grade;
 mod ode;
 mod privacy;
@@ -13,9 +14,10 @@ mod uncertainty;
 #[cfg(target_arch = "wasm32")]
 mod wasm_api;
 
-pub use brake::{books, classify, Ap, BrakeClass, Books, Obs};
+pub use brake::{books, classify, Ap, Books, BrakeClass, Obs};
 pub use const_set::{
-    CHAMPION_POOLED_RMSE_MS2, C_FAST_KJ_PER_K, C_SLOW_KJ_PER_K, C_TOTAL_KJ_PER_K, FITTED_PARAMS, FRAME_STRIDE, K_DASH, N_PARAMS,
+    CHAMPION_POOLED_RMSE_MS2, C_FAST_KJ_PER_K, C_SLOW_KJ_PER_K, C_TOTAL_KJ_PER_K, FITTED_PARAMS,
+    FRAME_STRIDE, K_DASH, N_PARAMS,
 };
 pub use counterfactual::solve_counterfactual_json;
 pub use error::{fused_var, ivw, sigma_quad};
@@ -45,6 +47,6 @@ mod champion {
         assert_eq!(N_PARAMS, 43);
         assert!((C_FAST_KJ_PER_K + C_SLOW_KJ_PER_K - C_TOTAL_KJ_PER_K).abs() < 1e-9);
         assert!((K_DASH - 1.029).abs() < 1e-12);
-        assert_eq!(FRAME_STRIDE, 26);
+        assert_eq!(FRAME_STRIDE, 28);
     }
 }
