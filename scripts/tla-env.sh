@@ -12,6 +12,6 @@ if ! JAVA="$(_find_java)"; then
   echo "tla-env: no Java found. Fix: sudo apt-get install -y default-jre-headless   (macOS: brew install openjdk; or set JAVA=/path/to/java)" >&2; exit 2
 fi
 if ! JAR="$(_find_jar)"; then
-  echo "tla-env: tla2tools.jar not found. Fix: mkdir -p \"$REPO/tools\" && curl -fL -o \"$REPO/tools/tla2tools.jar\" https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar   (or set TLA2TOOLS_JAR=/path/to/tla2tools.jar)" >&2; exit 2
+  echo "tla-env: tla2tools.jar not found. Fix: sh \"$REPO/scripts/fetch-tla-tools.sh\"   (sha256-pinned v1.8.0) or set TLA2TOOLS_JAR=/path/to/tla2tools.jar" >&2; exit 2
 fi
 export JAVA JAR

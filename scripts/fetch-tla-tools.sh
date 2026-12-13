@@ -2,15 +2,20 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 JAR_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-JAR_SHA256="f2f243b0a8207e164e7291ef14d0c1fae7be9c7ff00f3b613a72fc407ac4e22a"
+JAR_SHA256="60f4f0a3d591b159868005c3a00c76859b4cd709a8a7817a414b6e9380f0875f"
 mkdir -p tools
+sha256_file() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
+if [ -f tools/tla2tools.jar ] && [ "$(sha256_file tools/tla2tools.jar)" != "$JAR_SHA256" ]; then
+  echo "tools/tla2tools.jar sha256 does not match pinned v1.8.0; re-downloading" >&2
+  rm -f tools/tla2tools.jar
+fi
 if [ ! -f tools/tla2tools.jar ]; then
   curl -fsSL -o tools/tla2tools.jar.part "$JAR_URL"
-  got=$( (sha256sum tools/tla2tools.jar.part 2>/dev/null || shasum -a 256 tools/tla2tools.jar.part) | cut -d' ' -f1)
-  [ "$got" = "$JAR_SHA256" ] || { rm -f tools/tla2tools.jar.part; echo "sha256 mismatch for tla2tools.jar (got $got)"; exit 1; }
+  got=$(sha256_file tools/tla2tools.jar.part)
+  [ "$got" = "$JAR_SHA256" ] || { rm -f tools/tla2tools.jar.part; echo "sha256 mismatch for tla2tools.jar (got $got, want $JAR_SHA256)"; exit 1; }
   mv tools/tla2tools.jar.part tools/tla2tools.jar
 fi
-echo "ok: tools/tla2tools.jar"
+echo "ok: tools/tla2tools.jar (v1.8.0)"
 if [ "${1:-}" = "--with-jdk" ] && [ ! -x tools/jdk/bin/java ]; then
   case "$(uname -s)" in Darwin) os=mac;; Linux) os=linux;; *) echo "unsupported OS for --with-jdk"; exit 1;; esac
   case "$(uname -m)" in arm64|aarch64) arch=aarch64;; x86_64) arch=x64;; *) echo "unsupported CPU"; exit 1;; esac

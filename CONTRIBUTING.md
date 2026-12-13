@@ -20,7 +20,7 @@ make install-hooks        # git config core.hooksPath .githooks: privacy guard a
 make demo                 # sanity check: dashboard on http://127.0.0.1:8767
 ```
 
-Needed: Rust 1.85+ (the runtime), Python 3.9+ (lints, schema check, insights verifiers only). Optional for the formal models: `make tools WITH_JDK=1`.
+Needed: Rust 1.85+ (the runtime; CI pins 1.100.1), Python 3.9+ (lints, schema check, insights verifiers only), wasm-bindgen 0.2.100 and the `wasm32-unknown-unknown` target (physics kernel gate). Optional for the formal models: `make tools WITH_JDK=1` (TLA+ tools jar v1.8.0, sha256-pinned).
 
 ## Workflow
 
@@ -28,7 +28,7 @@ Needed: Rust 1.85+ (the runtime), Python 3.9+ (lints, schema check, insights ver
 2. Make the change. Keep the layout: engine code in `engine/`, views in `dashboard/`, TLA+ in `formal/`, physics in `physics/`, queries in `insights/`, specs in `vehicles/`, templates in `config/`, deploy files in `deploy/`.
 3. Run every gate (all mandatory, see [AGENTS.md](AGENTS.md)):
    ```bash
-   make gates           # clippy -D warnings, cargo test, lint-invariants, API schema, insights, TLC --full, privacy guard --all --history
+   make gates           # clippy -D warnings, cargo test, physics kernel + wasm, lint-invariants, API schema, insights, TLC --full, privacy guard --all --history
    ```
 4. Commit. The pre-commit hook runs the privacy guard on staged files and then every gate; if it blocks you, fix the content. Do not bypass it with `--no-verify`, and do not weaken the guard to get a commit through.
 5. Open a pull request titled `type(scope): subject` (for example `fix(engine): clamp negative soak minutes`). Describe why, what changed, and how you verified it. Keep PRs focused.
