@@ -1,5 +1,5 @@
 use super::ingest::HOME_TRIM_M;
-use super::util::{DR, DashError, haversine_m, rnd, sha1_hex};
+use super::util::{DR, DashError, rnd, sha1_hex, within_m};
 use crate::vehicle_key::mask_vin;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -108,7 +108,7 @@ impl Privacy {
 
     fn near_home(&self, lat: f64, lon: f64) -> bool {
         let shifted = (lat + self.dlat, lon + self.dlon);
-        self.home.is_some_and(|h| haversine_m((lat, lon), h) < HOME_TRIM_M || haversine_m(shifted, h) < HOME_TRIM_M + ROUNDING_MARGIN_M)
+        self.home.is_some_and(|h| within_m((lat, lon), h, HOME_TRIM_M) || within_m(shifted, h, HOME_TRIM_M + ROUNDING_MARGIN_M))
     }
 
     fn anchored_near_home(&self, v: &Value) -> bool {
@@ -155,9 +155,9 @@ impl Privacy {
         out
     }
 
-    fn scrub(&self, s: &str) -> String {
-        let s = if self.vin.is_empty() || self.vin == self.vin_masked { s.to_string() } else { s.replace(&self.vin, &self.vin_masked) };
-        self.sub_coords(&s)
+    fn scrub(&self, s: String) -> String {
+        let s = if self.vin.is_empty() || self.vin == self.vin_masked || !s.contains(&self.vin) { s } else { s.replace(&self.vin, &self.vin_masked) };
+        if ["loc-", "place-", "wx-"].iter().any(|p| s.contains(p)) { self.sub_coords(&s) } else { s }
     }
 
     fn fuzz_latlon(&self, o: &mut Map<String, Value>) {
@@ -219,26 +219,36 @@ impl Privacy {
     }
 
     pub fn walk(&self, o: &Value, key: Option<&str>) -> Value {
+        self.walk_owned(o.clone(), key)
+    }
+
+    pub fn walk_owned(&self, o: Value, key: Option<&str>) -> Value {
         match o {
-            Value::Object(m) => {
-                let mut m = m.clone();
+            Value::Object(mut m) => {
                 if let Some(Value::Object(series)) = m.get_mut("series") {
                     self.trim_series(series);
                 }
                 if m.contains_key("lat") && m.contains_key("lon") {
                     self.fuzz_latlon(&mut m);
                 }
-                Value::Object(m.iter().map(|(k, v)| (k.clone(), self.walk(v, Some(k)))).collect())
+                for (k, v) in m.iter_mut() {
+                    *v = self.walk_owned(std::mem::take(v), Some(k));
+                }
+                Value::Object(m)
             }
-            Value::Array(a) => Value::Array(
-                a.iter().filter(|v| !self.anchored_near_home(v)).map(|v| self.walk(v, key)).collect(),
-            ),
+            Value::Array(mut a) => {
+                a.retain(|v| !self.anchored_near_home(v));
+                for v in a.iter_mut() {
+                    *v = self.walk_owned(std::mem::take(v), key);
+                }
+                Value::Array(a)
+            }
             Value::String(s) => Value::String(self.walk_str(s, key)),
-            other => other.clone(),
+            other => other,
         }
     }
 
-    fn walk_str(&self, s: &str, key: Option<&str>) -> String {
+    fn walk_str(&self, s: String, key: Option<&str>) -> String {
         match key {
             Some("route_line") => return "[redacted]".into(),
             Some("route_key") => return format!("rk-{}", &sha1_hex(format!("{}{s}", self.route_salt).as_bytes())[..8]),
@@ -269,16 +279,15 @@ impl Privacy {
         collect_pairs(out, &mut pairs);
         pairs
             .iter()
-            .any(|&(la, lo)| haversine_m((la, lo), h) < LEAK_RADIUS_M || haversine_m((la - self.dlat, lo - self.dlon), h) < HOME_TRIM_M - ROUNDING_MARGIN_M)
+            .any(|&(la, lo)| within_m((la, lo), h, LEAK_RADIUS_M) || within_m((la - self.dlat, lo - self.dlon), h, HOME_TRIM_M - ROUNDING_MARGIN_M))
             .then_some("a coordinate within the home geofence survived redaction")
     }
 
-    pub fn apply(&self, snap: &Value) -> DR<Value> {
-        let mut pre = snap.clone();
+    pub fn apply(&self, mut pre: Value) -> DR<Value> {
         if let Some(mg) = pre.get_mut("metagraph") {
             self.trim_metagraph(mg);
         }
-        let mut out = self.walk(&pre, None);
+        let mut out = self.walk_owned(pre, None);
         out["source"]["privacy"] = json!(true);
         out["source"]["vehicle"]["vin"] = json!(self.vin_masked);
         out["source"]["vehicle"]["home_label"] = json!("Home (hidden)");
@@ -297,6 +306,7 @@ impl Privacy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dash::util::haversine_m;
 
     const VIN: &str = "SYNTHETIC00TEST001";
     const HOME: (f64, f64) = (12.5, 34.6);
@@ -355,7 +365,7 @@ mod tests {
             "metagraph": {"nodes": [{"id": "loc-12.500_34.600", "type": "Location", "props": {"lat": 12.5, "lon": 34.6}}, {"id": "trip-x", "type": "Trip", "props": {}}],
                           "edges": [{"from": "trip-x", "to": "loc-12.500_34.600", "type": "STARTED_AT"}], "counts": {"nodes": 2, "edges": 1, "by_type": {"Location": 1}}},
         });
-        let out = p.apply(&snap).expect("no leak");
+        let out = p.apply(snap).expect("no leak");
         assert_eq!(out["source"]["vehicle"]["home"], Value::Null);
         assert_eq!(out["metagraph"]["nodes"].as_array().map(Vec::len), Some(1));
         assert_eq!(out["metagraph"]["counts"]["edges"], json!(0));

@@ -766,7 +766,7 @@ impl<S: GraphSink> Engine<S> {
         let (soc0, soc1) = (self.val(vin, "Soc", t0)?, self.val(vin, "Soc", ts)?);
         let (e0, e1) = (self.num(vin, "EnergyRemaining", t0)?, self.num(vin, "EnergyRemaining", ts)?);
         let charged = self.exists(
-            "SELECT 1 FROM samples WHERE vin=? AND name IN ('DetailedChargeState','ChargeState') AND ts BETWEEN ? AND ? AND txt LIKE '%Charging%' LIMIT 1",
+            "SELECT 1 FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name IN ('DetailedChargeState','ChargeState') AND ts BETWEEN ? AND ? AND txt LIKE '%Charging%' LIMIT 1",
             params![vin, t0, ts],
         )?;
         let dur_h = (ts - t0).max(1) as f64 / 3600.0;
@@ -797,7 +797,7 @@ impl<S: GraphSink> Engine<S> {
         let lp: Option<i64> = self
             .db
             .query_row(
-                "SELECT max(ts) FROM samples WHERE vin=? AND name IN ('DCChargingPower','ACChargingPower') AND num>0 AND ts BETWEEN ? AND ?",
+                "SELECT max(ts) FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name IN ('DCChargingPower','ACChargingPower') AND num>0 AND ts BETWEEN ? AND ?",
                 params![vin, t0, ts],
                 |r| r.get(0),
             )
@@ -808,7 +808,7 @@ impl<S: GraphSink> Engine<S> {
         let ac: Vec<(i64, f64)> = self.nums(vin, "ACChargingPower", t0, t_end)?.into_iter().filter(|p| p.1 > 0.0).collect();
         let mut kw: Vec<(i64, f64)> = dc.iter().chain(ac.iter()).copied().collect();
         kw.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        let fast = self.exists("SELECT 1 FROM samples WHERE vin=? AND name='FastChargerPresent' AND ts BETWEEN ? AND ? AND num=1 LIMIT 1", params![vin, t0, t_end])?;
+        let fast = self.exists("SELECT 1 FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name='FastChargerPresent' AND ts BETWEEN ? AND ? AND num=1 LIMIT 1", params![vin, t0, t_end])?;
         let kind = if fast || (!dc.is_empty() && ac.is_empty()) { "DC" } else { "AC" };
         let span = |s: &Self, n: &str| -> R<Option<f64>> {
             let rs: Vec<f64> = s.nums(vin, n, t0, ts)?.into_iter().map(|(_, v)| v).collect();
@@ -820,7 +820,7 @@ impl<S: GraphSink> Engine<S> {
         let ftype = self.val(vin, "FastChargerType", t_end)?;
         let lim = self.num(vin, "ChargeLimitSoc", t_end)?;
         let pre = self.exists(
-            "SELECT 1 FROM samples WHERE vin=? AND name IN ('PreconditioningEnabled','BatteryHeaterOn') AND ts BETWEEN ? AND ? AND num=1 LIMIT 1",
+            "SELECT 1 FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name IN ('PreconditioningEnabled','BatteryHeaterOn') AND ts BETWEEN ? AND ? AND num=1 LIMIT 1",
             params![vin, t0, t_end],
         )?;
         let step = (kw.len() / 60).max(1);
@@ -918,6 +918,10 @@ impl<S: GraphSink> Engine<S> {
 
     fn parse_state(&mut self, body: &str) -> R<(VehicleState, Vec<Effect>)> {
         let v: Value = serde_json::from_str(body).s()?;
+        Ok(self.state_from_json(&v))
+    }
+
+    fn state_from_json(&mut self, v: &Value) -> (VehicleState, Vec<Effect>) {
         let trip = self.load_episode(&v["trip"], EpisodeKind::Trip);
         let park = self.load_episode(&v["park"], EpisodeKind::Park);
         let charge = self.load_episode(&v["charge"], EpisodeKind::Charge);
@@ -962,7 +966,7 @@ impl<S: GraphSink> Engine<S> {
                 retry_at: v["trip_wx"]["retry_at"].as_i64().unwrap_or(0),
             }),
         };
-        Ok((st, repairs))
+        (st, repairs)
     }
 
     fn load_episode(&mut self, v: &Value, kind: EpisodeKind) -> Option<Episode> {
@@ -1025,6 +1029,10 @@ impl<S: GraphSink> Engine<S> {
 }
 
 fn state_body(st: &VehicleState) -> String {
+    dumps(&state_json(st))
+}
+
+fn state_json(st: &VehicleState) -> Value {
     let ep = |e: Option<&Episode>, charge: bool| -> Value {
         let Some(e) = e else { return Value::Null };
         let mut m = Map::new();
@@ -1065,10 +1073,17 @@ fn state_body(st: &VehicleState) -> String {
     if let (Some(w), Some(_)) = (st.trip_wx, st.active.episode(EpisodeKind::Trip)) {
         v.insert("trip_wx".into(), json!({"last_t": w.last_t, "last_odo_km": w.last_odo_km, "retry_at": w.retry_at}));
     }
-    dumps(&Value::Object(v))
+    Value::Object(v)
 }
 
 impl<S: GraphSink> Engine<S> {
+    fn flush_states(&self, states: &[(String, Value)]) -> R<()> {
+        for (vin, v) in states {
+            self.db.execute("INSERT OR REPLACE INTO state(vin,body) VALUES (?,?)", params![vin, dumps(v)]).s()?;
+        }
+        Ok(())
+    }
+
     fn replay_db_in_tx(&mut self) -> R<usize> {
         self.db.execute("DELETE FROM state", []).s()?;
         let rows: Vec<SampleRow> = {
@@ -1078,6 +1093,7 @@ impl<S: GraphSink> Engine<S> {
         };
         let mut n = 0;
         let mut i = 0;
+        let mut states: Vec<(String, Value)> = Vec::new();
         while i < rows.len() {
             let (vin, ts) = (rows[i].0.clone(), rows[i].1);
             let mut sigs = Map::new();
@@ -1092,14 +1108,25 @@ impl<S: GraphSink> Engine<S> {
                 sigs.insert(name.clone(), v);
                 i += 1;
             }
-            let (mut st, repairs, before) = self.load_state_body(&vin)?;
+            let saved = states.iter().position(|(v, _)| *v == vin);
+            let (mut st, repairs) = match saved {
+                Some(k) => self.state_from_json(&states[k].1),
+                None => (VehicleState::default(), vec![]),
+            };
             if let Some(loc) = sigs.get("Location").and_then(loc_of) {
                 st.loc = Some(loc);
             }
-            self.process(&vin, ts, &sigs, &mut st, repairs, false)?;
-            self.save_state_if_changed(&vin, &st, before.as_deref())?;
+            if let Err(e) = self.process(&vin, ts, &sigs, &mut st, repairs, false) {
+                self.flush_states(&states)?;
+                return Err(e);
+            }
+            if let Some(k) = saved {
+                states.remove(k);
+            }
+            states.push((vin, state_json(&st)));
             n += 1;
         }
+        self.flush_states(&states)?;
         log(&format!("replayed {n} timestamps"));
         Ok(n)
     }
@@ -1133,6 +1160,56 @@ mod tests {
             Ok(weather::normalize_weather(row.as_object().unwrap(), la, lo, json!(100.0), "test-stub"))
         });
         e
+    }
+
+    #[test]
+    fn replay_db_state_cache_matches_the_per_timestamp_sqlite_round_trip() {
+        let mut e = engine();
+        for (k, vin) in ["VA", "VB"].into_iter().enumerate() {
+            for l in crate::selftest::synth_lines(vin, 1_765_000_000 + k as i64 * 977) {
+                e.feed(&l).unwrap();
+            }
+        }
+        let state_rows = |e: &Engine<FakeSink>| -> Vec<(String, String)> {
+            e.db.prepare("SELECT vin, body FROM state ORDER BY rowid").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        e.g.calls.clear();
+        assert!(e.replay_db().unwrap() > 50);
+        let (got_calls, got_state) = (std::mem::take(&mut e.g.calls), state_rows(&e));
+        e.db.execute("DELETE FROM state", []).unwrap();
+        let rows: Vec<SampleRow> = e
+            .db
+            .prepare("SELECT vin, ts, name, num, txt, lat, lon FROM samples ORDER BY ts, vin")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let mut i = 0;
+        while i < rows.len() {
+            let (vin, ts) = (rows[i].0.clone(), rows[i].1);
+            let mut sigs = Map::new();
+            while i < rows.len() && rows[i].0 == vin && rows[i].1 == ts {
+                let (_, _, name, num, txt, lat, lon) = &rows[i];
+                let v = match (lat, txt, num) {
+                    (Some(a), _, _) => json!({"latitude": a, "longitude": lon}),
+                    (None, Some(t), _) => json!(t),
+                    (None, None, Some(x)) => json!(x),
+                    _ => Value::Null,
+                };
+                sigs.insert(name.clone(), v);
+                i += 1;
+            }
+            let (mut st, repairs) = e.load_state(&vin).unwrap();
+            if let Some(loc) = sigs.get("Location").and_then(loc_of) {
+                st.loc = Some(loc);
+            }
+            e.process(&vin, ts, &sigs, &mut st, repairs, false).unwrap();
+            e.save_state(&vin, &st).unwrap();
+        }
+        assert_eq!(got_calls, e.g.calls);
+        assert_eq!(got_state, state_rows(&e));
+        assert_eq!(got_state.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), vec!["VA", "VB"]);
     }
 
     fn frame(e: &mut Engine<FakeSink>, vin: &str, t: i64, sig: Value) -> u32 {

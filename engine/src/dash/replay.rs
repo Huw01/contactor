@@ -11,6 +11,7 @@ pub struct ReplaySource {
     t1: i64,
     cursor: Mutex<i64>,
     gs: Vec<Value>,
+    gs_ts: Vec<i64>,
     volts: Vec<(i64, f64)>,
 }
 
@@ -29,7 +30,8 @@ impl ReplaySource {
         let mut gs: Vec<Value> = arr(&fx["gate_samples"]["samples"]).to_vec();
         gs.sort_by_key(|s| i(&s["ts"]));
         let volts = gs.iter().filter(|s| s["signal"] == "PackVoltage").filter_map(|s| Some((i(&s["ts"]), s["value_num"].as_f64()?))).collect();
-        Ok(ReplaySource { fx, t0, t1, cursor: Mutex::new(t0), gs, volts })
+        let gs_ts = gs.iter().map(|s| i(&s["ts"])).collect();
+        Ok(ReplaySource { fx, t0, t1, cursor: Mutex::new(t0), gs, gs_ts, volts })
     }
 
     pub fn snapshot(&self) -> Value {
@@ -84,12 +86,10 @@ impl ReplaySource {
         let fallback = Value::Null;
         let iv = ivs.iter().find(|x| i(&x["start_ts"]) <= c && c < i(&x["end_ts"])).or(ivs.last()).unwrap_or(&fallback);
         let phase = iv["phase"].as_str().unwrap_or("");
-        let v = self
-            .volts
-            .iter()
-            .filter(|(t, _)| *t <= c && c - *t < 3600)
+        let v = self.volts[..self.volts.partition_point(|(t, _)| *t <= c)]
+            .last()
+            .filter(|(t, _)| c - *t < 3600)
             .map(|(_, v)| *v)
-            .next_back()
             .or_else(|| matches!(phase, "Parked" | "Driving" | "Charging").then_some(359.6));
         let band = band_of(v);
         let mut live = self.fx["live"].clone();
@@ -113,7 +113,8 @@ impl ReplaySource {
         live["voltage_band"]["hv_layer_ok"] = json!(v.is_some_and(|x| x >= HV_FLOOR_V));
         let o = Observed { phase, episode: iv["episode"].as_str().unwrap_or("None"), band, context: "Bound" };
         live["invariants"] = json!(statechart::eval_invariants(&o, "replay_fixture", false));
-        let gs = self.gs.iter().filter(|s| prev < i(&s["ts"]) && i(&s["ts"]) <= c).take(12).cloned().collect();
+        let (lo, hi) = (self.gs_ts.partition_point(|t| *t <= prev), self.gs_ts.partition_point(|t| *t <= c));
+        let gs = self.gs[lo..hi.max(lo)].iter().take(12).cloned().collect();
         let tr = arr(&self.fx["timeline_24h"]["transitions"]).iter().filter(|t| prev < i(&t["ts"]) && i(&t["ts"]) <= c).cloned().collect();
         (live, gs, tr)
     }
@@ -134,6 +135,24 @@ mod tests {
             assert_eq!(s["source"]["synthetic"], true);
             assert_eq!(s["source"]["replay_anchor_ts"], r.fx["generated_ts"]);
             assert!(r.trip_count() >= 1);
+        }
+    }
+
+    #[test]
+    fn tick_windows_match_a_linear_scan_of_the_fixture() {
+        let r = ReplaySource::new(FIXTURE).expect("fixture parses");
+        let mut last = r.t0;
+        for _ in 0..((r.t1 - r.t0) / SIM_S_PER_TICK + 3) {
+            let (live, gs, _) = r.live_tick();
+            let c = live["ts"].as_i64().unwrap_or(0);
+            let prev = if c == r.t0 { r.t0 - 1 } else { last };
+            let want: Vec<Value> = r.gs.iter().filter(|s| prev < i(&s["ts"]) && i(&s["ts"]) <= c).take(12).cloned().collect();
+            assert_eq!(gs, want, "tick at {c}");
+            let v = r.volts.iter().filter(|(t, _)| *t <= c && c - *t < 3600).map(|(_, v)| *v).next_back();
+            if v.is_some() {
+                assert_eq!(live["voltage_band"]["latest_v"], json!(v), "tick at {c}");
+            }
+            last = c;
         }
     }
 

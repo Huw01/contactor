@@ -192,16 +192,19 @@ pub fn finish(db: &Connection, name: &str, keep: bool) -> rusqlite::Result<()> {
     }
 }
 
+const VAL_AT_SQL: &str = "SELECT num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts<=? ORDER BY ts DESC LIMIT 1";
+const SERIES_SQL: &str = "SELECT ts,num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts";
+
 pub fn val_at(db: &Connection, vin: &str, name: &str, t: i64) -> rusqlite::Result<Option<Val>> {
     let r = db
-        .prepare_cached("SELECT num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts<=? ORDER BY ts DESC LIMIT 1")?
+        .prepare_cached(VAL_AT_SQL)?
         .query_row(params![vin, name, t], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .optional()?;
     Ok(r.and_then(|(a, b, c, d)| row_val(a, b, c, d)))
 }
 
 pub fn series(db: &Connection, vin: &str, name: &str, t0: i64, t1: i64) -> rusqlite::Result<Vec<Row>> {
-    let mut st = db.prepare_cached("SELECT ts,num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts")?;
+    let mut st = db.prepare_cached(SERIES_SQL)?;
     let rows = st.query_map(params![vin, name, t0, t1], |r| {
         Ok(Row { ts: r.get(0)?, num: r.get(1)?, txt: r.get(2)?, lat: r.get(3)?, lon: r.get(4)? })
     })?;
@@ -327,6 +330,26 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
         let s = series(&db, "V", "VehicleSpeed", 100, 104).unwrap();
         assert_eq!(s.iter().map(|r| (r.ts, r.num)).collect::<Vec<_>>(), (100..=104).map(|t| (t, Some(t as f64))).collect::<Vec<_>>());
         assert!(series(&db, "V", "Odometer", 11, 2000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn per_signal_lookups_seek_the_name_index_instead_of_scanning_history() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA_SQL).unwrap();
+        for sql in [VAL_AT_SQL, SERIES_SQL] {
+            let plan: Vec<String> = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap().query_map(rusqlite::params_from_iter(vec![rusqlite::types::Null; sql.matches('?').count()]), |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+            assert!(plan.iter().any(|p| p.contains("samples_name_ts") && p.contains("name=?")), "{plan:?}");
+        }
+        for t in 0..400 {
+            db.execute("INSERT INTO samples(vin,ts,name,num) VALUES ('V',?,'Soc',?)", params![t * 10, t as f64]).unwrap();
+            db.execute("INSERT INTO samples(vin,ts,name,txt) VALUES ('V',?,'Gear','ShiftStateD')", params![t * 10 + 5]).unwrap();
+        }
+        assert_eq!(val_at(&db, "V", "Soc", 1234).unwrap(), Some(Val::Num(123.0)));
+        assert_eq!(val_at(&db, "V", "Soc", -1).unwrap(), None);
+        assert_eq!(val_at(&db, "V", "SentryMode", 4000).unwrap(), None);
+        let s = series(&db, "V", "Gear", 100, 200).unwrap();
+        assert_eq!(s.iter().map(|r| r.ts).collect::<Vec<_>>(), vec![105, 115, 125, 135, 145, 155, 165, 175, 185, 195]);
+        assert!(series(&db, "V", "SentryMode", 0, 4000).unwrap().is_empty());
     }
 
     #[test]

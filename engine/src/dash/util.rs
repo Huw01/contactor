@@ -41,9 +41,30 @@ impl From<std::io::Error> for DashError {
 
 pub type DR<T> = Result<T, DashError>;
 
+struct StackBuf {
+    b: [u8; 64],
+    n: usize,
+}
+
+impl Write for StackBuf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let end = self.n + s.len();
+        let dst = self.b.get_mut(self.n..end).ok_or(std::fmt::Error)?;
+        dst.copy_from_slice(s.as_bytes());
+        self.n = end;
+        Ok(())
+    }
+}
+
 pub fn rnd(x: f64, n: usize) -> f64 {
     if !x.is_finite() {
         return x;
+    }
+    let mut buf = StackBuf { b: [0; 64], n: 0 };
+    if write!(buf, "{x:.n$}").is_ok() {
+        if let Ok(s) = std::str::from_utf8(&buf.b[..buf.n]) {
+            return s.parse().unwrap_or(x);
+        }
     }
     format!("{x:.n$}").parse().unwrap_or(x)
 }
@@ -173,6 +194,11 @@ impl Ser<String> {
     pub fn s(&self, t: i64, max_age: Option<i64>) -> Option<&str> {
         self.at(t, max_age).map(String::as_str)
     }
+}
+
+pub fn within_m(a: (f64, f64), b: (f64, f64), r: f64) -> bool {
+    let far = a.0.abs() <= 90.0 && b.0.abs() <= 90.0 && (a.0 - b.0).abs() > r / 111_000.0 + 0.001;
+    !far && haversine_m(a, b) < r
 }
 
 pub fn haversine_m(a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -347,6 +373,46 @@ mod tests {
         assert_eq!(rnd(2.675, 2), 2.67);
         assert_eq!(rnd(2.5, 0), 2.0);
         assert!(rnd(f64::NAN, 2).is_nan());
+    }
+
+    #[test]
+    fn rnd_matches_the_heap_format_round_trip_everywhere() {
+        let mut z: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut xs = vec![0.0, -0.0, 1e300, -1e300, f64::MAX, f64::MIN_POSITIVE, 5e-324, 0.5, 1.5, -2.5, 49.50049999999999];
+        for _ in 0..20_000 {
+            z ^= z << 13;
+            z ^= z >> 7;
+            z ^= z << 17;
+            xs.push(f64::from_bits(z));
+            xs.push((z % 2_000_000) as f64 / 7919.0 - 126.0);
+        }
+        for x in xs.into_iter().filter(|x| x.is_finite()) {
+            for n in 0..9 {
+                let want: f64 = format!("{x:.n$}").parse().unwrap_or(x);
+                assert_eq!(rnd(x, n).to_bits(), want.to_bits(), "{x:e} {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn within_m_agrees_with_raw_haversine() {
+        let home = (49.5, -84.5);
+        let mut z: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut pts = vec![(f64::NAN, -84.5), (f64::INFINITY, -84.5), (409.5, -84.5), (49.5 + 360.0, -84.5), (49.5045, -84.5), (49.5055, -84.5), (49.5, f64::NAN)];
+        for _ in 0..50_000 {
+            z ^= z << 13;
+            z ^= z >> 7;
+            z ^= z << 17;
+            let dlat = ((z % 40_000) as f64 - 20_000.0) * 1e-6;
+            let dlon = (((z >> 20) % 40_000) as f64 - 20_000.0) * 1e-6;
+            pts.push((home.0 + dlat, home.1 + dlon));
+            pts.push((home.0 + dlat * 100.0, home.1 + dlon * 100.0));
+        }
+        for p in pts {
+            for r in [350.0, 500.0, 650.0] {
+                assert_eq!(within_m(p, home, r), haversine_m(p, home) < r, "{p:?} {r}");
+            }
+        }
     }
 
     #[test]
