@@ -45,9 +45,11 @@ FROM v_gear WHERE g IN ('D', 'R', 'P');
 
 DROP VIEW IF EXISTS temp.v_trip_windows;
 CREATE TEMP VIEW v_trip_windows AS -- t1 is NULL while the trip is still open; every query below skips those
-SELECT s.vin, s.ts AS t0,
-       (SELECT MIN(e.ts) FROM v_gear_ev e WHERE e.vin = s.vin AND e.ts > s.ts AND e.d = 0) AS t1
-FROM v_gear_ev s WHERE s.d = 1 AND COALESCE(s.pd, 0) = 0;
+SELECT vin, t0, t1 FROM (
+  SELECT vin, ts AS t0, d, pd,
+         MIN(CASE WHEN d = 0 THEN ts END) OVER (PARTITION BY vin ORDER BY ts ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS t1
+  FROM v_gear_ev)
+WHERE d = 1 AND COALESCE(pd, 0) = 0;
 
 DROP VIEW IF EXISTS temp.v_tick;
 CREATE TEMP VIEW v_tick AS         -- one tick per moment any driving signal changed, plus the trip start
@@ -62,13 +64,13 @@ DROP VIEW IF EXISTS temp.v_step_raw;
 CREATE TEMP VIEW v_step_raw AS     -- held (as-of) value of every signal at each tick
 SELECT k.vin, k.t0, k.t1, k.ts, k.ts_next,
   MIN(k.ts_next - k.ts, (SELECT max_step_s FROM qp)) AS dt_s,
-  (SELECT a.num FROM samples a WHERE a.vin = k.vin AND a.name = 'PackVoltage'  AND a.ts BETWEEN k.t0 AND k.ts ORDER BY a.ts DESC LIMIT 1) AS v_pack,
-  (SELECT a.num FROM samples a WHERE a.vin = k.vin AND a.name = 'PackCurrent'  AND a.ts BETWEEN k.t0 AND k.ts ORDER BY a.ts DESC LIMIT 1) AS i_pack,
-  (SELECT a.num * (SELECT mph_to_kmh FROM qp) FROM samples a WHERE a.vin = k.vin AND a.name = 'VehicleSpeed' AND a.ts BETWEEN k.t0 AND k.ts ORDER BY a.ts DESC LIMIT 1) AS spd_kmh,
-  (SELECT CASE WHEN a.txt LIKE 'ShiftState%' THEN substr(a.txt, 11) ELSE a.txt END FROM samples a WHERE a.vin = k.vin AND a.name = 'Gear' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS gear,
-  (SELECT a.num FROM samples a WHERE a.vin = k.vin AND a.name = 'GradeEstimatePercent' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS grade_pct,
-  (SELECT a.num FROM samples a WHERE a.vin = k.vin AND a.name = 'OutsideTemp' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS out_c,
-  (SELECT a.num FROM samples a WHERE a.vin = k.vin AND a.name = 'BatteryHeaterOn' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS heater_on
+  (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'PackVoltage'  AND a.ts BETWEEN k.t0 AND k.ts ORDER BY a.ts DESC LIMIT 1) AS v_pack,
+  (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'PackCurrent'  AND a.ts BETWEEN k.t0 AND k.ts ORDER BY a.ts DESC LIMIT 1) AS i_pack,
+  (SELECT a.num * (SELECT mph_to_kmh FROM qp) FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'VehicleSpeed' AND a.ts BETWEEN k.t0 AND k.ts ORDER BY a.ts DESC LIMIT 1) AS spd_kmh,
+  (SELECT CASE WHEN a.txt LIKE 'ShiftState%' THEN substr(a.txt, 11) ELSE a.txt END FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'Gear' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS gear,
+  (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'GradeEstimatePercent' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS grade_pct,
+  (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'OutsideTemp' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS out_c,
+  (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = k.vin AND a.name = 'BatteryHeaterOn' AND a.ts <= k.ts ORDER BY a.ts DESC LIMIT 1) AS heater_on
 FROM v_tick k;
 
 DROP VIEW IF EXISTS temp.v_step_lead;
@@ -108,8 +110,8 @@ WITH mt AS (
   WHERE w.t1 IS NOT NULL),
 mv AS (
   SELECT m.*,
-    (SELECT a.num FROM samples a WHERE a.vin = m.vin AND a.name = 'MilesSinceReset'           AND a.ts <= m.ts ORDER BY a.ts DESC LIMIT 1) AS ms,
-    (SELECT a.num FROM samples a WHERE a.vin = m.vin AND a.name = 'SelfDrivingMilesSinceReset' AND a.ts <= m.ts ORDER BY a.ts DESC LIMIT 1) AS sd
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = m.vin AND a.name = 'MilesSinceReset'           AND a.ts <= m.ts ORDER BY a.ts DESC LIMIT 1) AS ms,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = m.vin AND a.name = 'SelfDrivingMilesSinceReset' AND a.ts <= m.ts ORDER BY a.ts DESC LIMIT 1) AS sd
   FROM mt m),
 seg AS (
   SELECT vin, t0, ts, LAG(ts) OVER w AS ts_prev, ms - LAG(ms) OVER w AS dms, sd - LAG(sd) OVER w AS dsd
@@ -118,10 +120,9 @@ ok AS (
   SELECT * FROM seg
   WHERE ts_prev IS NOT NULL AND dms > 0 AND dsd >= 0 AND dsd <= dms * 1.05),   -- drops counter resets and desync
 agg AS (
-  SELECT g.vin, g.t0, g.ts_prev, g.ts, g.dms, g.dsd,
-    (SELECT SUM(st.dt_s) FROM v_step st WHERE st.vin = g.vin AND st.t0 = g.t0 AND st.ts >= g.ts_prev AND st.ts < g.ts)               AS gated_s,
-    (SELECT SUM(st.spd_kmh * st.dt_s) FROM v_step st WHERE st.vin = g.vin AND st.t0 = g.t0 AND st.ts >= g.ts_prev AND st.ts < g.ts) AS spd_dt
-  FROM ok g)
+  SELECT g.vin, g.t0, g.ts_prev, g.ts, g.dms, g.dsd, SUM(st.dt_s) AS gated_s, SUM(st.spd_kmh * st.dt_s) AS spd_dt
+  FROM ok g LEFT JOIN v_step st ON st.vin = g.vin AND st.t0 = g.t0 AND st.ts >= g.ts_prev AND st.ts < g.ts
+  GROUP BY g.vin, g.t0, g.ts_prev, g.ts, g.dms, g.dsd)
 SELECT a.vin, a.t0, a.ts_prev, a.ts, a.dms AS miles, a.dsd AS fsd_miles, a.dsd / a.dms AS fsd_frac,
   CASE WHEN a.dsd / a.dms >= 0.8 THEN 'FSD' WHEN a.dsd / a.dms <= 0.2 THEN 'Manual' ELSE 'Mixed' END AS seg_state,
   a.spd_dt / a.gated_s AS avg_kmh,
@@ -147,13 +148,13 @@ FROM v_step WHERE vin = :vin AND spd_kmh >= 60;
 -- Ready Today. Gate: v_step; coverage column shows how much of the trip passed the gate.
 -- ratio near 1.0 = trust I1/I4-I7; far from 1.0 = fix discharge_sign / max_step_s first.
 -- =================================================================================
-WITH t AS (
-  SELECT w.vin, w.t0, w.t1,
-    (SELECT SUM(wh) FROM v_step s WHERE s.vin = w.vin AND s.t0 = w.t0) AS net_wh,
-    (SELECT SUM(dt_s) FROM v_step s WHERE s.vin = w.vin AND s.t0 = w.t0) AS gated_s,
-    (SELECT a.num FROM samples a WHERE a.vin = w.vin AND a.name = 'EnergyRemaining' AND a.ts <= w.t0 ORDER BY a.ts DESC LIMIT 1) AS e0_kwh,
-    (SELECT a.num FROM samples a WHERE a.vin = w.vin AND a.name = 'EnergyRemaining' AND a.ts <= w.t1 ORDER BY a.ts DESC LIMIT 1) AS e1_kwh
-  FROM v_trip_windows w WHERE w.vin = :vin AND w.t1 IS NOT NULL)
+WITH st AS (
+  SELECT vin, t0, SUM(wh) AS net_wh, SUM(dt_s) AS gated_s FROM v_step WHERE vin = :vin GROUP BY vin, t0),
+t AS (
+  SELECT w.vin, w.t0, w.t1, st.net_wh, st.gated_s,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = w.vin AND a.name = 'EnergyRemaining' AND a.ts <= w.t0 ORDER BY a.ts DESC LIMIT 1) AS e0_kwh,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = w.vin AND a.name = 'EnergyRemaining' AND a.ts <= w.t1 ORDER BY a.ts DESC LIMIT 1) AS e1_kwh
+  FROM v_trip_windows w LEFT JOIN st ON st.vin = w.vin AND st.t0 = w.t0 WHERE w.vin = :vin AND w.t1 IS NOT NULL)
 SELECT datetime(t0 + (SELECT tz_offset_s FROM qp), 'unixepoch') AS local_start,
        ROUND((t1 - t0) / 60.0, 1) AS trip_min,
        ROUND(100.0 * gated_s / (t1 - t0), 1) AS gate_coverage_pct,
@@ -175,10 +176,10 @@ WITH trip AS (
   FROM v_step s WHERE s.vin = :vin GROUP BY s.vin, s.t0),
 cnt AS (
   SELECT trip.*,
-    (SELECT a.num FROM samples a WHERE a.vin = trip.vin AND a.name = 'SelfDrivingMilesSinceReset' AND a.ts <= trip.t0 ORDER BY a.ts DESC LIMIT 1) AS sd0,
-    (SELECT a.num FROM samples a WHERE a.vin = trip.vin AND a.name = 'SelfDrivingMilesSinceReset' AND a.ts <= trip.t1 ORDER BY a.ts DESC LIMIT 1) AS sd1,
-    (SELECT a.num FROM samples a WHERE a.vin = trip.vin AND a.name = 'MilesSinceReset' AND a.ts <= trip.t0 ORDER BY a.ts DESC LIMIT 1) AS ms0,
-    (SELECT a.num FROM samples a WHERE a.vin = trip.vin AND a.name = 'MilesSinceReset' AND a.ts <= trip.t1 ORDER BY a.ts DESC LIMIT 1) AS ms1
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = trip.vin AND a.name = 'SelfDrivingMilesSinceReset' AND a.ts <= trip.t0 ORDER BY a.ts DESC LIMIT 1) AS sd0,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = trip.vin AND a.name = 'SelfDrivingMilesSinceReset' AND a.ts <= trip.t1 ORDER BY a.ts DESC LIMIT 1) AS sd1,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = trip.vin AND a.name = 'MilesSinceReset' AND a.ts <= trip.t0 ORDER BY a.ts DESC LIMIT 1) AS ms0,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = trip.vin AND a.name = 'MilesSinceReset' AND a.ts <= trip.t1 ORDER BY a.ts DESC LIMIT 1) AS ms1
   FROM trip),
 cls AS (
   SELECT *, (sd1 - sd0) / (ms1 - ms0) AS fsd_share, km / gated_s * 3600.0 AS avg_kmh
@@ -232,7 +233,7 @@ GROUP BY band;
 -- =================================================================================
 SELECT g.band, COUNT(*) AS brake_events_in_fsd_segments
 FROM v_fsd_seg g
-JOIN samples b ON b.vin = g.vin AND b.name = 'BrakePedal' AND b.num = 1 AND b.ts > g.ts_prev AND b.ts <= g.ts
+JOIN samples b INDEXED BY samples_name_ts ON b.vin = g.vin AND b.name = 'BrakePedal' AND b.num = 1 AND b.ts > g.ts_prev AND b.ts <= g.ts
 WHERE g.vin = :vin AND g.seg_state = 'FSD'
 GROUP BY g.band;
 
@@ -287,12 +288,13 @@ FROM g ORDER BY temp_band, trip_elapsed;
 -- [Needs Schema/Field Addition: LifetimeEnergyGainedRegen]  (Fleet Telemetry field 134, in vehicle_data.proto, not configured)
 -- Runs today and returns 0 rows until the field is streamed. ratio ~1 validates [I4a] and [I5a].
 -- =================================================================================
-WITH t AS (
-  SELECT w.vin, w.t0, w.t1,
-    (SELECT SUM(CASE WHEN p_w < 0 THEN -wh ELSE 0 END) FROM v_step s WHERE s.vin = w.vin AND s.t0 = w.t0) AS our_regen_wh,
-    (SELECT a.num FROM samples a WHERE a.vin = w.vin AND a.name = 'LifetimeEnergyGainedRegen' AND a.ts <= w.t0 ORDER BY a.ts DESC LIMIT 1) AS r0_kwh,
-    (SELECT a.num FROM samples a WHERE a.vin = w.vin AND a.name = 'LifetimeEnergyGainedRegen' AND a.ts <= w.t1 ORDER BY a.ts DESC LIMIT 1) AS r1_kwh
-  FROM v_trip_windows w WHERE w.vin = :vin AND w.t1 IS NOT NULL)
+WITH st AS (
+  SELECT vin, t0, SUM(CASE WHEN p_w < 0 THEN -wh ELSE 0 END) AS our_regen_wh FROM v_step WHERE vin = :vin GROUP BY vin, t0),
+t AS (
+  SELECT w.vin, w.t0, w.t1, st.our_regen_wh,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = w.vin AND a.name = 'LifetimeEnergyGainedRegen' AND a.ts <= w.t0 ORDER BY a.ts DESC LIMIT 1) AS r0_kwh,
+    (SELECT a.num FROM samples a INDEXED BY samples_name_ts WHERE a.vin = w.vin AND a.name = 'LifetimeEnergyGainedRegen' AND a.ts <= w.t1 ORDER BY a.ts DESC LIMIT 1) AS r1_kwh
+  FROM v_trip_windows w LEFT JOIN st ON st.vin = w.vin AND st.t0 = w.t0 WHERE w.vin = :vin AND w.t1 IS NOT NULL)
 SELECT datetime(t0 + (SELECT tz_offset_s FROM qp), 'unixepoch') AS local_start,
        ROUND(our_regen_wh, 0) AS our_regen_wh, ROUND((r1_kwh - r0_kwh) * 1000, 0) AS car_regen_wh,
        ROUND(our_regen_wh / ((r1_kwh - r0_kwh) * 1000), 3) AS ratio
