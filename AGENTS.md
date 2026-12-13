@@ -20,16 +20,17 @@ Run `scripts/gates.sh` (or `make gates`). It runs all of these, and all of them 
 |---|------|----------------|
 | 1 | `cd engine && cargo clippy --all-targets --locked -- -D warnings` | no lint warnings, tests included |
 | 2 | `cd engine && cargo test --locked` | unit, replay, energy, comment and integration tests |
-| 3 | `scripts/lint-invariants.sh` | structural invariants: bind and Host guards, energy tagging, pinned ingest guards, privacy as the only path (live server check), zero comments, clippy |
-| 4 | `python3 scripts/check-api-schema.py` | replay fixture matches `dashboard/api/schema.json` (gate 3 also checks a live snapshot) |
-| 5 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights query pack against the real schema |
-| 6 | `scripts/verify-tla.sh --full` | TLC: every spec holds, every mutant is caught, every witness is reachable |
-| 7 | `scripts/privacy-guard.sh --all --history` | no VIN, GPS, secret or personal string in the tree or in any commit ever |
+| 3 | `scripts/verify-kernel.sh` | physics kernel tests, clippy, `parity.py`, and a byte-identical `wasm32` replay package (wasm-bindgen 0.2.100) |
+| 4 | `scripts/lint-invariants.sh` | structural invariants: bind and Host guards, energy tagging, pinned ingest guards, privacy as the only path (live server check), zero comments, clippy |
+| 5 | `python3 scripts/check-api-schema.py` | replay fixture matches `dashboard/api/schema.json` (gate 4 also checks a live snapshot) |
+| 6 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights query pack against the real schema |
+| 7 | `scripts/verify-tla.sh --full` | TLC: every spec holds, every mutant is caught, every witness is reachable |
+| 8 | `scripts/privacy-guard.sh --all --history` | no VIN, GPS, secret or personal string in the tree or in any commit ever |
 
 - `make install-hooks` sets `core.hooksPath=.githooks`. `.githooks/pre-commit` runs `privacy-guard.sh --staged` and then `scripts/gates.sh`. `.githooks/pre-push` re-runs `privacy-guard.sh --all --history`.
 - Never bypass a hook with `--no-verify`, and never weaken a gate to get a commit through. Fix the code.
-- Gate 6 needs Java and `tla2tools.jar` (`make tools WITH_JDK=1`, or set `JAVA` and `TLA2TOOLS_JAR`). A missing toolchain is a failure, not a skip.
-- `privacy-guard.sh` fails closed without the git-ignored `.privacy-denylist.local`. Never commit that file.
+- Gate 7 needs Java and `tla2tools.jar` (`make tools WITH_JDK=1`, or set `JAVA` and `TLA2TOOLS_JAR`). A missing toolchain is a failure, not a skip. The jar is sha256-pinned at TLA+ v1.8.0 in `scripts/fetch-tla-tools.sh`.
+- `privacy-guard.sh` fails closed without the git-ignored `.privacy-denylist.local`. `scripts/gates.sh` prints where to put that file, and accepts `--no-personal` only when you mean to skip personal terms. Never commit that file.
 
 ### 3. State machines and protocols ship with a TLC proof
 

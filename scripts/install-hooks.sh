@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 root=$(git rev-parse --show-toplevel); cd "$root"
-chmod +x scripts/gates.sh scripts/privacy-guard.sh scripts/lint-invariants.sh scripts/install-hooks.sh .githooks/pre-commit .githooks/pre-push
+chmod +x scripts/gates.sh scripts/verify-kernel.sh scripts/privacy-guard.sh scripts/lint-invariants.sh scripts/install-hooks.sh .githooks/pre-commit .githooks/pre-push
 git config core.hooksPath .githooks
 git config user.name  "Huw01"
 git config user.email "Huw01@users.noreply.github.com"
