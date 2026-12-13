@@ -77,7 +77,7 @@ impl App {
             *guard = Some(Privacy::new(&vin, home));
         }
         match guard.as_ref() {
-            Some(p) => p.apply(&snap),
+            Some(p) => p.apply(snap),
             None => Ok(snap),
         }
     }
@@ -105,8 +105,12 @@ impl App {
         }
         let guard = self.shaper.lock().unwrap_or_else(|p| p.into_inner());
         let Some(p) = guard.as_ref() else { return Ok((live, gs, tr)) };
-        let o = p.walk(&json!({"live": live, "gs": gs, "tr": tr}), None);
-        let list = |k: &str| o[k].as_array().cloned().unwrap_or_default();
-        Ok((o["live"].clone(), list("gs"), list("tr")))
+        let mut o = p.walk_owned(json!({"live": live, "gs": gs, "tr": tr}), None);
+        let mut list = |k: &str| match o[k].take() {
+            Value::Array(a) => a,
+            _ => Vec::new(),
+        };
+        let (gs, tr) = (list("gs"), list("tr"));
+        Ok((o["live"].take(), gs, tr))
     }
 }
