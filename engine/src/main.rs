@@ -115,15 +115,60 @@ fn dispatch<S: GraphSink>(mut e: Engine<S>, a: &Args, log_path: &Path) -> R<()> 
         return Ok(());
     }
     if a.stdin {
-        for line in std::io::stdin().lock().lines() {
-            let line = line.map_err(|e| e.to_string())?;
+        let mut r = BufReader::with_capacity(READ_BUF, std::io::stdin().lock());
+        let mut batch = Batch::default();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let n = match r.read_line(&mut line) {
+                Ok(n) => n,
+                Err(err) => {
+                    batch.close(&e.db)?;
+                    return Err(err.to_string());
+                }
+            };
+            if n == 0 {
+                break;
+            }
+            batch.open(&e.db)?;
             if let Err(err) = e.feed(&line) {
                 log(&format!("record error: {err}"));
             }
+            batch.after_line(&e.db, r.buffer().is_empty())?;
         }
-        return Ok(());
+        return batch.close(&e.db);
     }
     follow(&mut e, log_path)
+}
+
+const READ_BUF: usize = 1 << 16;
+const BATCH_MAX_LINES: usize = 1024;
+
+#[derive(Default)]
+struct Batch {
+    lines: usize,
+}
+
+impl Batch {
+    fn open(&mut self, db: &rusqlite::Connection) -> R<()> {
+        if self.lines == 0 {
+            store::begin(db, "contactor_batch").map_err(|e| e.to_string())?;
+        }
+        self.lines += 1;
+        Ok(())
+    }
+
+    fn after_line(&mut self, db: &rusqlite::Connection, drained: bool) -> R<()> {
+        if drained || self.lines >= BATCH_MAX_LINES { self.close(db) } else { Ok(()) }
+    }
+
+    fn close(&mut self, db: &rusqlite::Connection) -> R<()> {
+        if self.lines == 0 {
+            return Ok(());
+        }
+        self.lines = 0;
+        store::finish(db, "contactor_batch", true).map_err(|e| e.to_string())
+    }
 }
 
 fn follow<S: GraphSink>(e: &mut Engine<S>, path: &Path) -> R<()> {
@@ -137,6 +182,7 @@ fn follow<S: GraphSink>(e: &mut Engine<S>, path: &Path) -> R<()> {
     }
     let mut reader: Option<(BufReader<std::fs::File>, u64)> = None;
     let mut buf = Vec::new();
+    let mut batch = Batch::default();
     loop {
         if reader.is_none() {
             let Ok(f) = std::fs::File::open(path) else {
@@ -147,7 +193,7 @@ fn follow<S: GraphSink>(e: &mut Engine<S>, path: &Path) -> R<()> {
             if md.len() < off {
                 off = 0;
             }
-            let mut r = BufReader::new(f);
+            let mut r = BufReader::with_capacity(READ_BUF, f);
             r.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
             reader = Some((r, md.ino()));
         }
@@ -155,13 +201,16 @@ fn follow<S: GraphSink>(e: &mut Engine<S>, path: &Path) -> R<()> {
         buf.clear();
         let n = r.read_until(b'\n', &mut buf).map_err(|e| e.to_string())?;
         if n > 0 && buf.ends_with(b"\n") {
+            batch.open(&e.db)?;
             let line = String::from_utf8_lossy(&buf);
             if let Err(err) = e.feed(&line) {
                 log(&format!("record error: {}", err.chars().take(300).collect::<String>()));
             }
             off += n as u64;
             meta_set(&e.db, &key, &off.to_string()).map_err(|e| e.to_string())?;
+            batch.after_line(&e.db, r.buffer().is_empty())?;
         } else {
+            batch.close(&e.db)?;
             if n > 0 {
                 r.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
             }

@@ -327,11 +327,20 @@ impl<S: GraphSink> Engine<S> {
     }
 
     pub fn handle(&mut self, vin: &str, ts: i64, sigs: &Map<String, Value>, resend: bool) -> R<bool> {
+        store::begin(&self.db, "contactor_record").s()?;
+        let out = self.handle_in_tx(vin, ts, sigs, resend);
+        let done = store::finish(&self.db, "contactor_record", true).s();
+        let out = out?;
+        done?;
+        Ok(out)
+    }
+
+    fn handle_in_tx(&mut self, vin: &str, ts: i64, sigs: &Map<String, Value>, resend: bool) -> R<bool> {
         let new = store::store(&self.db, vin, ts, sigs, resend, now_unix()).s()?;
         if new.is_empty() || resend {
             return Ok(!new.is_empty());
         }
-        let (mut st, repairs) = self.load_state(vin)?;
+        let (mut st, repairs, before) = self.load_state_body(vin)?;
         if let Some(loc) = new.get("Location").and_then(loc_of) {
             st.loc = Some(loc);
         }
@@ -339,7 +348,7 @@ impl<S: GraphSink> Engine<S> {
             self.graph_errors += 1;
             log(&format!("graph error (data safe in SQLite): {}", e.chars().take(300).collect::<String>()));
         }
-        self.save_state(vin, &st)?;
+        self.save_state_if_changed(vin, &st, before.as_deref())?;
         Ok(true)
     }
 
@@ -897,9 +906,18 @@ impl<S: GraphSink> Engine<S> {
     }
 
     pub fn load_state(&mut self, vin: &str) -> R<(VehicleState, Vec<Effect>)> {
-        let body: Option<String> = self.db.query_row("SELECT body FROM state WHERE vin=?", [vin], |r| r.get(0)).optional().s()?;
-        let Some(body) = body else { return Ok((VehicleState::default(), vec![])) };
-        let v: Value = serde_json::from_str(&body).s()?;
+        self.load_state_body(vin).map(|(st, repairs, _)| (st, repairs))
+    }
+
+    fn load_state_body(&mut self, vin: &str) -> R<(VehicleState, Vec<Effect>, Option<String>)> {
+        let body: Option<String> = self.db.prepare_cached("SELECT body FROM state WHERE vin=?").s()?.query_row([vin], |r| r.get(0)).optional().s()?;
+        let Some(body) = body else { return Ok((VehicleState::default(), vec![], None)) };
+        let (st, repairs) = self.parse_state(&body)?;
+        Ok((st, repairs, Some(body)))
+    }
+
+    fn parse_state(&mut self, body: &str) -> R<(VehicleState, Vec<Effect>)> {
+        let v: Value = serde_json::from_str(body).s()?;
         let trip = self.load_episode(&v["trip"], EpisodeKind::Trip);
         let park = self.load_episode(&v["park"], EpisodeKind::Park);
         let charge = self.load_episode(&v["charge"], EpisodeKind::Charge);
@@ -984,51 +1002,74 @@ impl<S: GraphSink> Engine<S> {
     }
 
     pub fn save_state(&self, vin: &str, st: &VehicleState) -> R<()> {
-        let ep = |e: Option<&Episode>, charge: bool| -> Value {
-            let Some(e) = e else { return Value::Null };
-            let mut m = Map::new();
-            m.insert("id".into(), json!(e.id));
-            m.insert("start".into(), json!(e.start));
-            m.insert("place".into(), json!(e.ctx.place().is_some()));
-            m.insert("wx".into(), json!(e.ctx.is_bound()));
-            match &e.ctx {
-                ContextBinding::Pending { wx_retry_at, .. } if *wx_retry_at > 0 => {
-                    m.insert("wx_try".into(), json!(wx_retry_at - WX_RETRY_S));
-                }
-                ContextBinding::Bound { weather_id, .. } if !weather_id.is_empty() => {
-                    m.insert("obs_id".into(), json!(weather_id));
-                }
-                _ => {}
-            }
-            if let Some(p) = e.ctx.place().filter(|p| !p.is_empty()) {
-                m.insert("place_id".into(), json!(p));
-            }
-            if charge {
-                m.insert("during".into(), json!(e.during));
-            }
-            Value::Object(m)
-        };
-        let mut v = obj(json!({
-            "gear": st.gear,
-            "trip": ep(st.active.episode(EpisodeKind::Trip), false),
-            "park": ep(st.active.episode(EpisodeKind::Park), false),
-            "charge": ep(st.active.episode(EpisodeKind::Charge), true),
-            "prev": st.prev.as_ref().map(|p| json!({"label": p.label, "idkey": p.idkey, "id": p.id})),
-            "last_snapshot": st.last_snapshot,
-            "loc": st.loc.map(|(a, b)| vec![a, b]),
-            "charge_state": st.charge_state,
-        }));
-        if let Some(t) = st.last_charging_ts {
-            v.insert("last_charging_ts".into(), json!(t));
+        self.save_state_if_changed(vin, st, None)
+    }
+
+    fn save_state_if_changed(&self, vin: &str, st: &VehicleState, before: Option<&str>) -> R<()> {
+        let body = state_body(st);
+        if before == Some(body.as_str()) {
+            return Ok(());
         }
-        if let (Some(w), Some(_)) = (st.trip_wx, st.active.episode(EpisodeKind::Trip)) {
-            v.insert("trip_wx".into(), json!({"last_t": w.last_t, "last_odo_km": w.last_odo_km, "retry_at": w.retry_at}));
-        }
-        self.db.execute("INSERT OR REPLACE INTO state(vin,body) VALUES (?,?)", params![vin, dumps(&Value::Object(v))]).s()?;
+        self.db.prepare_cached("INSERT OR REPLACE INTO state(vin,body) VALUES (?,?)").s()?.execute(params![vin, body]).s()?;
         Ok(())
     }
 
     pub fn replay_db(&mut self) -> R<usize> {
+        store::begin(&self.db, "contactor_replay").s()?;
+        let out = self.replay_db_in_tx();
+        let done = store::finish(&self.db, "contactor_replay", true).s();
+        let out = out?;
+        done?;
+        Ok(out)
+    }
+}
+
+fn state_body(st: &VehicleState) -> String {
+    let ep = |e: Option<&Episode>, charge: bool| -> Value {
+        let Some(e) = e else { return Value::Null };
+        let mut m = Map::new();
+        m.insert("id".into(), json!(e.id));
+        m.insert("start".into(), json!(e.start));
+        m.insert("place".into(), json!(e.ctx.place().is_some()));
+        m.insert("wx".into(), json!(e.ctx.is_bound()));
+        match &e.ctx {
+            ContextBinding::Pending { wx_retry_at, .. } if *wx_retry_at > 0 => {
+                m.insert("wx_try".into(), json!(wx_retry_at - WX_RETRY_S));
+            }
+            ContextBinding::Bound { weather_id, .. } if !weather_id.is_empty() => {
+                m.insert("obs_id".into(), json!(weather_id));
+            }
+            _ => {}
+        }
+        if let Some(p) = e.ctx.place().filter(|p| !p.is_empty()) {
+            m.insert("place_id".into(), json!(p));
+        }
+        if charge {
+            m.insert("during".into(), json!(e.during));
+        }
+        Value::Object(m)
+    };
+    let mut v = obj(json!({
+        "gear": st.gear,
+        "trip": ep(st.active.episode(EpisodeKind::Trip), false),
+        "park": ep(st.active.episode(EpisodeKind::Park), false),
+        "charge": ep(st.active.episode(EpisodeKind::Charge), true),
+        "prev": st.prev.as_ref().map(|p| json!({"label": p.label, "idkey": p.idkey, "id": p.id})),
+        "last_snapshot": st.last_snapshot,
+        "loc": st.loc.map(|(a, b)| vec![a, b]),
+        "charge_state": st.charge_state,
+    }));
+    if let Some(t) = st.last_charging_ts {
+        v.insert("last_charging_ts".into(), json!(t));
+    }
+    if let (Some(w), Some(_)) = (st.trip_wx, st.active.episode(EpisodeKind::Trip)) {
+        v.insert("trip_wx".into(), json!({"last_t": w.last_t, "last_odo_km": w.last_odo_km, "retry_at": w.retry_at}));
+    }
+    dumps(&Value::Object(v))
+}
+
+impl<S: GraphSink> Engine<S> {
+    fn replay_db_in_tx(&mut self) -> R<usize> {
         self.db.execute("DELETE FROM state", []).s()?;
         let rows: Vec<SampleRow> = {
             let mut q = self.db.prepare("SELECT vin, ts, name, num, txt, lat, lon FROM samples ORDER BY ts, vin").s()?;
@@ -1051,12 +1092,12 @@ impl<S: GraphSink> Engine<S> {
                 sigs.insert(name.clone(), v);
                 i += 1;
             }
-            let (mut st, repairs) = self.load_state(&vin)?;
+            let (mut st, repairs, before) = self.load_state_body(&vin)?;
             if let Some(loc) = sigs.get("Location").and_then(loc_of) {
                 st.loc = Some(loc);
             }
             self.process(&vin, ts, &sigs, &mut st, repairs, false)?;
-            self.save_state(&vin, &st)?;
+            self.save_state_if_changed(&vin, &st, before.as_deref())?;
             n += 1;
         }
         log(&format!("replayed {n} timestamps"));
