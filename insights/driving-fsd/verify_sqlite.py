@@ -117,4 +117,24 @@ con2 = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
 assert rows("I6b") and not any(r[0] == "Stopped" and r[3] > 0.3 for r in rows("I6b")), "stopped band must not accrue km"
 assert rows("I3c") == [] and rows("I5b") == [], "field-addition queries must be empty until the field is streamed"
 assert {r[1] for r in rows("I6a")} >= {"Stopped", "City"} and len(rows("I7a")) >= 8
+plan_bad = set()
+for s in stmts:
+    if not re.sub(r"--.*", "", s).lstrip().upper().startswith(("SELECT", "WITH")):
+        continue
+    plan = con.execute("EXPLAIN QUERY PLAN " + s, {"vin": VIN} if ":vin" in s else {}).fetchall()
+    kids = {}
+    for node, parent, _, detail in plan:
+        kids.setdefault(parent, []).append((node, detail))
+    def below(n):
+        for c, d in kids.get(n, []):
+            yield d
+            yield from below(c)
+    qid = (re.findall(r"\[([A-Z]\d[a-z]?)\]", s) or ["?"])[0]
+    for node, _, _, detail in plan:
+        if re.search(r"USING PRIMARY KEY \(vin=\? AND ts[<>]", detail):
+            plan_bad.add((qid, "as-of lookup walks the primary key by ts instead of samples_name_ts"))
+        if detail.startswith("CORRELATED") and any("v_step" in d for d in below(node)):
+            plan_bad.add((qid, "v_step re-evaluated inside a correlated subquery"))
+assert not plan_bad, sorted(plan_bad)
+print(f"PLAN PASS: {n_sel} SELECT plans use samples_name_ts for as-of lookups and evaluate v_step without correlated re-scans")
 print("BEHAVIOUR PASS: calibration ratio ~1, cold early-trip regen capture < warm, FSD/Human classes, handover found, gated open trip ignored")
