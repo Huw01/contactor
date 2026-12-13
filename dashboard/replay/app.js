@@ -239,9 +239,49 @@ function makeCar(ghost, wireColor) {
   group.userData.wheels = wheels;
   group.userData.belly = belly;
   group.userData.tireR = tireR;
-  if (!ghost && !wire) addRotors(group);
+  if (!ghost && !wire) {
+    addRotors(group);
+    addSignals(group, x0, x1, W);
+  }
   if (ghost && !wire) group.scale.setScalar(1.04);
   return group;
+}
+
+function signalMat() {
+  return new THREE.MeshStandardMaterial({
+    color: 0x3a2a12,
+    emissive: 0xff9a1f,
+    emissiveIntensity: 0,
+    roughness: 0.4,
+    metalness: 0.05,
+  });
+}
+
+function addSignals(group, x0, x1, width) {
+  const left = [];
+  const right = [];
+  const placeLamp = (x, y, z, sx, sy, sz, side) => {
+    const mat = signalMat();
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+    lamp.position.set(x, y, z);
+    group.add(lamp);
+    side.push(mat);
+  };
+  const zf = width / 2 - 0.12;
+  placeLamp(x1 - 0.05, 0.72, zf, 0.05, 0.045, 0.18, left);
+  placeLamp(x1 - 0.05, 0.72, -zf, 0.05, 0.045, 0.18, right);
+  placeLamp(x0 + 0.07, 0.86, 0.58, 0.04, 0.04, 0.16, left);
+  placeLamp(x0 + 0.07, 0.86, -0.58, 0.04, 0.04, 0.16, right);
+  const repeater = width / 2 + 0.01;
+  placeLamp(0.42, 1.02, repeater, 0.12, 0.025, 0.02, left);
+  placeLamp(0.42, 1.02, -repeater, 0.12, 0.025, 0.02, right);
+  group.userData.sigL = left;
+  group.userData.sigR = right;
+}
+
+function setBlink(mats, lit) {
+  if (!mats) return;
+  mats.forEach((m) => { m.emissiveIntensity = lit ? 2.8 : 0; });
 }
 
 function clearPath() {
@@ -398,6 +438,39 @@ function showCard(text) {
   if (hint && text) hint.textContent = text;
 }
 
+let blink = null;
+let edgeUntil = 0;
+
+function readBlink(text) {
+  try {
+    const doc = JSON.parse(text);
+    const samples = doc && doc.samples;
+    if (!Array.isArray(samples) || samples.length < 2) return null;
+    const left = [];
+    const right = [];
+    for (let i = 1; i < samples.length; i++) {
+      left.push(!!samples[i].blinker_on_left);
+      right.push(!!samples[i].blinker_on_right);
+    }
+    return { left, right };
+  } catch (e) {
+    return null;
+  }
+}
+
+function describe(drive) {
+  const head = document.getElementById("col-real");
+  if (head && head.firstChild) head.firstChild.textContent = drive && drive.synthetic ? "Synthetic" : "Real";
+  const blurb = document.getElementById("blurb");
+  const kind = drive && drive.synthetic ? "Synthetic demo" : "Real telemetry";
+  const parts = [kind];
+  if (drive && drive.started_at) parts.push(drive.started_at);
+  if (drive && drive.summary) parts.push(drive.summary);
+  if (blurb) blurb.textContent = parts.join(" · ");
+  const insights = document.getElementById("insights");
+  if (insights) insights.textContent = drive && Array.isArray(drive.notes) ? drive.notes.join(" ") : "";
+}
+
 let cardTimer = 0;
 function fadeCard() {
   card.style.display = "flex";
@@ -410,8 +483,11 @@ card.addEventListener("transitionend", () => {
   if (card.classList.contains("out")) card.style.display = "none";
 });
 
-function apply(text) {
-  const out = replay(text);
+function apply(text, drive) {
+  blink = readBlink(text);
+  if (drive) describe(drive);
+  const kernelText = kernelPayload(text);
+  const out = replay(kernelText);
   const summary = JSON.parse(out.summary());
   if (!summary.ok) {
     if (cf) cf.clear();
@@ -435,6 +511,18 @@ function apply(text) {
   if (bench.classList.contains("open")) drawCharts();
 }
 
+function kernelPayload(text) {
+  try {
+    const doc = JSON.parse(text);
+    if (doc && doc.ends_stripped === true && Array.isArray(doc.samples)) {
+      return JSON.stringify({ ends_stripped: true, samples: doc.samples });
+    }
+  } catch (e) {
+    return text;
+  }
+  return text;
+}
+
 function toggleBench() {
   const open = bench.classList.toggle("open");
   paused = open;
@@ -456,6 +544,9 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "b" || e.key === "B") toggleBench();
   if (e.key === "o" || e.key === "O") file.click();
 });
+window.addEventListener("pointermove", (event) => {
+  if (event.clientY > window.innerHeight - 72) edgeUntil = performance.now() + 2800;
+});
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -476,6 +567,10 @@ function tick(now) {
     spin += v * dt / realCar.userData.tireR;
     realCar.userData.wheels.forEach((w) => { w.rotation.z = spin; });
     paintBelly(realCar, mix(i, u, "tf_c"));
+    const flash = ((now / 1000) * 1.5) % 1 < 0.5;
+    const lit = blink && blink.left && blink.left.length === count;
+    setBlink(realCar.userData.sigL, lit && blink.left[i] && flash);
+    setBlink(realCar.userData.sigR, lit && blink.right[i] && flash);
     if (cf) cf.pose(i, u);
     const look = new THREE.Vector3(
       realCar.position.x + Math.sin(yaw) * 4,
@@ -493,6 +588,8 @@ function tick(now) {
     camera.lookAt(look);
   }
   if (cf) cf.hud({ paused, bench: bench.classList.contains("open") });
+  const back = document.getElementById("back");
+  if (back) back.classList.toggle("show", paused || performance.now() < edgeUntil);
   renderer.render(scene, camera);
 }
 
@@ -515,9 +612,45 @@ const boot = async () => {
     place,
     button: document.getElementById("cf"),
   });
-  const demo = await loadLegalPreset().catch(() => fetch("/replay/fixture.json").then((r) => r.text()));
-  apply(demo);
+  const wanted = new URLSearchParams(window.location.search).get("trip");
+  let opened = false;
+  if (wanted) opened = await loadTrip(wanted);
+  if (!opened && !wanted) opened = await loadLatest();
+  if (!opened && wanted) showCard("drive not found");
+  if (!opened && !wanted) {
+    const demo = await loadLegalPreset().catch(() => fetch("/replay/fixture.json").then((r) => r.text()));
+    describe({ synthetic: true, summary: "no recorded drive, synthetic preset" });
+    apply(demo);
+  }
   requestAnimationFrame(tick);
 };
+
+async function loadTrip(id) {
+  const r = await fetch("/api/drives/" + encodeURIComponent(id), { cache: "no-store" });
+  if (!r.ok) return false;
+  const doc = await r.json();
+  const drive = doc.drive || {};
+  const samples = Array.isArray(doc.samples) ? doc.samples : [];
+  describe(drive);
+  if (samples.length < 2) {
+    showCard();
+    const insights = document.getElementById("insights");
+    if (insights) insights.textContent = Array.isArray(drive.notes) ? drive.notes.join(" ") : "";
+    return true;
+  }
+  apply(JSON.stringify({ ends_stripped: true, samples: samples }), drive);
+  return true;
+}
+
+async function loadLatest() {
+  const r = await fetch("/api/drives", { cache: "no-store" });
+  if (!r.ok) return false;
+  const doc = await r.json();
+  const id = doc.drives && doc.drives[0] && doc.drives[0].id;
+  if (!id) return false;
+  const opened = await loadTrip(id);
+  if (opened) history.replaceState(null, "", "/replay?trip=" + encodeURIComponent(id));
+  return opened;
+}
 
 boot().catch(() => showCard("unavailable"));

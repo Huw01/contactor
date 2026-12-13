@@ -14,7 +14,7 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 .cols span{display:block;margin-top:10px;color:#93a0b0;font:500 12px/1.3 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase}
 .hint{margin-top:36px;text-align:center;color:#7e8b9c;font:500 13px/1.4 "Segoe UI",system-ui,sans-serif;letter-spacing:.04em}
 #bench{position:fixed;inset:0;background:#0c1016;display:none;z-index:2}
-#bench.open{display:grid;grid-template-rows:auto 1fr 1fr 1fr;gap:8px;padding:18px 22px 22px}
+#bench.open{display:grid;grid-template-rows:auto auto 1fr 1fr 1fr;gap:8px;padding:18px 22px 22px}
 #bench h1{margin:0;color:#d5dee8;font:500 13px/1 ui-monospace,monospace;letter-spacing:.18em;text-transform:uppercase;font-weight:500}
 .panel{min-height:0;display:flex;flex-direction:column;gap:6px}
 .panel b{color:#9aa6b5;font:500 11px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;font-weight:500}
@@ -24,6 +24,9 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 #cf.show{opacity:1;pointer-events:auto}
 #cf.on{border-color:rgba(158,196,222,.85)}
 #cf.on::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:#9ec4de;vertical-align:1px;box-shadow:0 0 8px #9ec4de}
+#back{position:fixed;left:18px;bottom:18px;z-index:6;color:#d5dee8;text-decoration:none;font:500 12px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:9px 14px;border-radius:999px;border:1px solid rgba(186,204,222,.38);background:rgba(12,16,22,.55);opacity:0;pointer-events:none;transition:opacity .45s ease}
+#back.show{opacity:1;pointer-events:auto}
+#insights{margin:0;color:#9aa6b5;font:500 13px/1.45 "Segoe UI",system-ui,sans-serif;max-width:920px}
 </style>
 </head>
 <body>
@@ -31,20 +34,22 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 <div id="card">
   <div>
     <div class="cols">
-      <div>Real<span>solid body</span></div>
-      <div>Calculated<span>ghost body</span></div>
-      <div>Inferred<span>road pitch</span></div>
+      <div id="col-real">Real<span>telemetry</span></div>
+      <div>Calculated<span>speed · power · metres</span></div>
+      <div>Inferred<span>grade · pitch · signals</span></div>
     </div>
-    <div class="hint">drop a telemetry file</div>
+    <div class="hint" id="blurb">drop a telemetry file</div>
   </div>
 </div>
 <div id="bench">
   <h1>Bench</h1>
+  <p id="insights"></p>
   <div class="panel"><b>Speed</b><canvas id="speed" width="1200" height="220"></canvas></div>
   <div class="panel"><b>Force</b><canvas id="force" width="1200" height="220"></canvas></div>
   <div class="panel"><b>Brake energy</b><canvas id="energy" width="1200" height="220"></canvas></div>
 </div>
 <input id="file" type="file" accept="application/json,.json">
+<a id="back" href="/">Drives</a>
 <button id="cf" type="button" aria-hidden="true">Counterfactuals</button>
 <script type="module" src="/replay/app.js"></script>
 </body>

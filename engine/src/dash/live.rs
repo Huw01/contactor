@@ -1469,6 +1469,132 @@ impl LiveSource {
         let tr = trans.into_iter().filter(|t| since.is_none_or(|s| t["ts"].as_i64().unwrap_or(0) > s)).collect();
         Ok((live, gs, tr))
     }
+
+    pub fn drives(&self, id: Option<&str>) -> DR<Option<Value>> {
+        let c = self.conn().map_err(|e| DashError::new("DbUnavailable", e.msg))?;
+        let now = self.clock.now() as i64;
+        let vin = self.pick_vin(&c, now)?;
+        let eps = self.episodes(&c, &vin, now)?;
+        let mut drafts = Vec::new();
+        for tr in &eps.trips {
+            let t1 = tr.end.unwrap_or(now);
+            if t1 < tr.start {
+                continue;
+            }
+            let series = self.fleet_series(&c, &vin, tr.start, t1)?;
+            drafts.push(super::drives::from_fleet(&tr.id, tr.start, t1, false, series));
+        }
+        let doc = super::drives::response(&drafts, id, "live");
+        if let Some(ref d) = doc {
+            let text = d.to_string();
+            if super::drives::leaks(d) || (vin.len() >= 11 && text.contains(&vin)) {
+                return Err(DashError::new("PrivacyLeak", "drives redaction failed"));
+            }
+        }
+        Ok(doc)
+    }
+
+    fn fleet_series(&self, c: &Connection, vin: &str, t0: i64, t1: i64) -> DR<super::drives::FleetSeries> {
+        let speed = pairs_of(&self.num(c, vin, "VehicleSpeed", t0, t1, 0)?);
+        let volts = pairs_of(&self.num(c, vin, "PackVoltage", t0, t1, 0)?);
+        let amps = pairs_of(&self.num(c, vin, "PackCurrent", t0, t1, 0)?);
+        let grade = pairs_of(&self.num(c, vin, "GradeEstimatePercent", t0, t1, 0)?);
+        let loc_ser = self.loc_ser(c, vin, t0, t1, 0)?;
+        let loc = loc_ser.t.iter().copied().zip(loc_ser.v.iter().copied()).map(|(ts, (la, lo))| (ts, la, lo)).collect();
+        let brake = self.flag_any(c, vin, &["BrakePedal", "BrakePedalPos"], t0, t1)?;
+        let steer = self.num_any(c, vin, &["SteeringWheelAngle", "SteeringAngle", "steering_wheel_angle"], t0, t1)?;
+        let blink_l = self.flag_any(c, vin, &["BlinkerOnLeft", "LeftBlinker", "TurnSignalLeft", "blinker_on_left"], t0, t1)?;
+        let blink_r = self.flag_any(c, vin, &["BlinkerOnRight", "RightBlinker", "TurnSignalRight", "blinker_on_right"], t0, t1)?;
+        let hvac = self.txt(c, vin, "HvacPower", t0, t1, 0)?;
+        let hvac_on = hvac.t.iter().copied().zip(hvac.v.iter()).map(|(ts, s)| (ts, physics::hvac_heating(s))).collect();
+        let heat_n = self.num(c, vin, "BatteryHeaterOn", t0, t1, 0)?;
+        let heat = heat_n.t.iter().copied().zip(heat_n.v.iter()).map(|(ts, v)| (ts, *v != 0.0)).collect();
+        let er = self.num(c, vin, "EnergyRemaining", t0, t1, 0)?;
+        let energy = match (er.v.first().copied(), er.v.last().copied()) {
+            (Some(a), Some(b)) if er.v.len() >= 2 && a >= b => Some(a - b),
+            _ => None,
+        };
+        let outs = self.num(c, vin, "OutsideTemp", t0, t1, 0)?;
+        Ok(super::drives::FleetSeries {
+            speed_mph: speed,
+            volts,
+            amps,
+            loc,
+            grade_pct: grade,
+            brake,
+            steer_deg: steer,
+            blink_l,
+            blink_r,
+            hvac_on,
+            heat,
+            energy_kwh: energy,
+            energy_source: if energy.is_some() { "energy_remaining" } else { "pack_integral" }.into(),
+            avg_temp_c: mean(&outs.v),
+            home: self.home,
+            sei: self.sei_fixes(c, vin, t0, t1)?,
+        })
+    }
+
+    fn num_any(&self, c: &Connection, vin: &str, names: &[&str], t0: i64, t1: i64) -> DR<Vec<(i64, f64)>> {
+        let mut out = Vec::new();
+        for name in names {
+            out.extend(pairs_of(&self.num(c, vin, name, t0, t1, 0)?));
+        }
+        out.sort_by_key(|p| p.0);
+        Ok(out)
+    }
+
+    fn flag_any(&self, c: &Connection, vin: &str, names: &[&str], t0: i64, t1: i64) -> DR<Vec<(i64, bool)>> {
+        let mut out = Vec::new();
+        for name in names {
+            let rs = rows(
+                c,
+                "SELECT ts, num, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts",
+                rusqlite::params![vin, name, t0, t1],
+                |r| Ok((int_at(r, 0)?, num_of(r.get_ref(1)?), txt_of(r.get_ref(2)?))),
+            )?;
+            for (ts, num, txt) in rs {
+                let on = match (num, txt.as_deref()) {
+                    (Some(n), _) => n != 0.0,
+                    (None, Some(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on" | "active"),
+                    _ => continue,
+                };
+                out.push((ts, on));
+            }
+        }
+        out.sort_by_key(|p| p.0);
+        Ok(out)
+    }
+
+    fn sei_fixes(&self, c: &Connection, vin: &str, t0: i64, t1: i64) -> DR<Vec<super::drives::SeiFix>> {
+        let mut out = Vec::new();
+        let ev = rows(
+            c,
+            "SELECT ts, body FROM events WHERE vin=? AND kind IN ('dashcam_sei','sei','dashcam') AND ts BETWEEN ? AND ? ORDER BY ts",
+            rusqlite::params![vin, t0, t1],
+            |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+        )?;
+        for (ts, body) in ev {
+            if let Some(fix) = super::drives::sei_fix(ts, &body) {
+                out.push(fix);
+            }
+        }
+        for name in ["SeiMetadata", "DashcamSei", "DashcamFrame"] {
+            let rs = rows(
+                c,
+                "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
+                rusqlite::params![vin, name, t0, t1],
+                |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+            )?;
+            for (ts, body) in rs {
+                if let Some(fix) = super::drives::sei_fix(ts, &body) {
+                    out.push(fix);
+                }
+            }
+        }
+        out.sort_by_key(|s| s.ts);
+        Ok(out)
+    }
 }
 
 fn most_visited(mg: &Value) -> Option<(f64, f64)> {

@@ -24,6 +24,8 @@ cd engine && cargo test --locked --test serve                # end-to-end route,
 | `GET /api/schema` | the JSON Schema (draft 2020-12 subset; closed objects, explicit nulls) |
 | `GET /api/health` | `{ok, mode, privacy, api_version, engine}` |
 | `GET /api/critical-segments` | critical windows from the live SQLite file (empty `segments` in replay). Query: `from`, `to` (unix seconds), `decel` (m/s^2, default -3.5), `friction_j`, `current_a`, `sag_v`. Shape: `#/$defs/critical_segments`. No VIN and no absolute GPS. |
+| `GET /api/drives` | recorded drives, newest first, with distance, duration, energy, Wh/km, speed, regen versus friction, aero/grade/HVAC losses, a comparison with the other drives, and hard-brake events. Replay mode serves the synthetic fixture. No VIN, no place names, no latitude or longitude. |
+| `GET /api/drives/{id}` | one drive plus full-rate replay samples (`t_s`, `v_dash_ms`, `p_wheel_w`, relative `x_m`/`y_m`, heading, steering, brake, regen, `blinker_on_left`, `blinker_on_right`). The first and last 500 m are removed and the kept track is rebased to the origin. A drive shorter than 1 km returns stats and an empty `samples` array. `ends_stripped` is true. |
 | `GET /morning-brief-prototype.html` | the card prototype (pick "Live" to load `/api/snapshot`) |
 
 ### SSE events (`id:` = 1..n, `retry:` = interval)

@@ -281,7 +281,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     println!(
-        "LISTENING http://127.0.0.1:{}  Cockpit /  Consumer /consumer  Wiki /wiki  Replay /replay  mode={} privacy=True",
+        "LISTENING http://127.0.0.1:{}  Drives /  Cockpit /cockpit  Consumer /consumer  Wiki /wiki  Replay /replay  mode={} privacy=True",
         server.port,
         server.app.mode()
     );
@@ -426,6 +426,13 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
             Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
             Err(e) => internal_error(&e),
         },
+        "/api/drives" | "/api/drives/" => match app.drives(None) {
+            Ok(Some(v)) => json_resp(200, &v),
+            Ok(None) => error_resp(404, "not found"),
+            Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
+            Err(e) if e.kind == "PrivacyLeak" => internal_error(&e),
+            Err(e) => internal_error(&e),
+        },
         "/api/critical-segments" => match SegmentQuery::from_query(|k| req.query(k)) {
             Ok(q) => match app.critical_segments(&q) {
                 Ok(v) if !critical_events::leaks_identity(&v) => json_resp(200, &v),
@@ -436,8 +443,44 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
             },
             Err(msg) => error_resp(400, &msg),
         },
-        _ => error_resp(404, "not found"),
+        other => {
+            if let Some(raw) = other.strip_prefix("/api/drives/") {
+                if raw.is_empty() || raw.contains('/') {
+                    return error_resp(404, "not found");
+                }
+                let id = percent_decode(raw);
+                if id.is_empty() || id.contains('/') {
+                    return error_resp(404, "not found");
+                }
+                return match app.drives(Some(&id)) {
+                    Ok(Some(v)) => json_resp(200, &v),
+                    Ok(None) => error_resp(404, "not found"),
+                    Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
+                    Err(e) if e.kind == "PrivacyLeak" => internal_error(&e),
+                    Err(e) => internal_error(&e),
+                };
+            }
+            error_resp(404, "not found")
+        }
     }
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn read_head(stream: &mut TcpStream) -> Option<String> {

@@ -7,7 +7,7 @@ W, H = 1440, 900
 
 WIKI_DEMO = "document.querySelector('#seg-src button[data-m=demo]').click()"
 SHOTS = [
-    ("cockpit-overview",  "/",                               None, None),
+    ("cockpit-overview",  "/cockpit",                        None, None),
     ("consumer-daylight", "/consumer",                       ("contactor-theme", "daylight"), None),
     ("consumer-obsidian", "/consumer",                       ("contactor-theme", "obsidian"), None),
     ("wiki-pitot",        "/wiki#pitot-aero-heater-bias",    ("wiki-theme", "daylight"), WIKI_DEMO),

@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod drives;
 pub mod ingest;
 pub mod live;
 pub mod physics;
@@ -92,6 +93,17 @@ impl App {
             Source::Live(l) => l.critical_segments(q),
             Source::Replay(_) => Ok(crate::critical_events::empty_report("replay", &q.thresholds)),
         }
+    }
+
+    pub fn drives(&self, id: Option<&str>) -> DR<Option<Value>> {
+        let doc = match &self.src {
+            Source::Live(l) => l.drives(id)?,
+            Source::Replay(r) => r.drives(id),
+        };
+        if doc.as_ref().is_some_and(drives::leaks) {
+            return Err(util::DashError::new("PrivacyLeak", "drives redaction failed"));
+        }
+        Ok(doc)
     }
 
     pub fn stream_cursor(&self) -> Option<i64> {

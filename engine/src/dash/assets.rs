@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
+const DRIVES: &[u8] = include_bytes!("../../../dashboard/drives/index.html");
 const COCKPIT: &[u8] = include_bytes!("../../../dashboard/cockpit/index.html");
 const CONSUMER: &[u8] = include_bytes!("../../../dashboard/consumer/index.html");
 const WIKI: &[u8] = include_bytes!("../../../dashboard/wiki/index.html");
@@ -36,6 +37,7 @@ impl Asset {
 }
 
 pub struct Site {
+    pub drives: Asset,
     pub cockpit: Asset,
     pub consumer: Asset,
     pub wiki: Asset,
@@ -54,6 +56,7 @@ pub struct Site {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
+    Drives,
     Cockpit,
     Consumer,
     Wiki,
@@ -62,7 +65,8 @@ pub enum Page {
 
 pub fn page_for(path: &str) -> Option<Page> {
     match path {
-        "/" | "/index.html" | "/cockpit" | "/cockpit/" => Some(Page::Cockpit),
+        "/" | "/index.html" | "/drives" | "/drives/" => Some(Page::Drives),
+        "/cockpit" | "/cockpit/" => Some(Page::Cockpit),
         "/consumer" | "/consumer/" => Some(Page::Consumer),
         "/wiki" | "/wiki/" => Some(Page::Wiki),
         "/replay" | "/replay/" | "/replay/index.html" => Some(Page::Replay),
@@ -78,6 +82,7 @@ impl Site {
         };
         match dashboard_dir {
             None => Ok(Site {
+                drives: Asset::Embedded(DRIVES),
                 cockpit: Asset::Embedded(COCKPIT),
                 consumer: Asset::Embedded(CONSUMER),
                 wiki: Asset::Embedded(WIKI),
@@ -94,6 +99,7 @@ impl Site {
                 registry,
             }),
             Some(d) => Ok(Site {
+                drives: Asset::from_disk(d.join("drives/index.html"))?,
                 cockpit: Asset::from_disk(d.join("cockpit/index.html"))?,
                 consumer: Asset::from_disk(d.join("consumer/index.html"))?,
                 wiki: Asset::from_disk(d.join("wiki/index.html"))?,
@@ -114,6 +120,7 @@ impl Site {
 
     pub fn page(&self, p: Page) -> &Asset {
         match p {
+            Page::Drives => &self.drives,
             Page::Cockpit => &self.cockpit,
             Page::Consumer => &self.consumer,
             Page::Wiki => &self.wiki,
