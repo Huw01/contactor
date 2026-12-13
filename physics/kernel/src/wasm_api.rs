@@ -34,3 +34,8 @@ pub fn replay(json: &str) -> ReplayPack {
 pub fn solve_counterfactual_json(input_json: &str) -> String {
     crate::counterfactual::solve_counterfactual_json(input_json)
 }
+
+#[wasm_bindgen]
+pub fn solve_uncertainty_json(input_json: &str) -> String {
+    crate::uncertainty::solve_uncertainty_json(input_json)
+}
