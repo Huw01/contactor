@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 JAR_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-JAR_SHA256="60f4f0a3d591b159868005c3a00c76859b4cd709a8a7817a414b6e9380f0875f"
+JAR_SHA256="a44d1d017b5f3c3c3e55434793e4ab35e740d08f3da2327b4733a184f90ed8b6"
 mkdir -p tools
 sha256_file() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
 if [ -f tools/tla2tools.jar ] && [ "$(sha256_file tools/tla2tools.jar)" != "$JAR_SHA256" ]; then
@@ -10,7 +10,7 @@ if [ -f tools/tla2tools.jar ] && [ "$(sha256_file tools/tla2tools.jar)" != "$JAR
   rm -f tools/tla2tools.jar
 fi
 if [ ! -f tools/tla2tools.jar ]; then
-  curl -fsSL -o tools/tla2tools.jar.part "$JAR_URL"
+  curl --retry 5 --retry-all-errors --retry-delay 2 -fsSL -o tools/tla2tools.jar.part "$JAR_URL"
   got=$(sha256_file tools/tla2tools.jar.part)
   [ "$got" = "$JAR_SHA256" ] || { rm -f tools/tla2tools.jar.part; echo "sha256 mismatch for tla2tools.jar (got $got, want $JAR_SHA256)"; exit 1; }
   mv tools/tla2tools.jar.part tools/tla2tools.jar

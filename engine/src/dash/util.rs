@@ -116,8 +116,17 @@ pub fn on_num(v: Option<f64>) -> bool {
     v.is_some_and(|x| x != 0.0)
 }
 
+pub fn txt_off(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_empty() {
+        return true;
+    }
+    let l = t.to_ascii_lowercase();
+    matches!(l.as_str(), "off" | "false" | "0" | "none" | "unknown") || l.ends_with("stateoff") || l.contains("unknown")
+}
+
 pub fn on_txt(v: Option<&str>) -> bool {
-    v.is_some_and(|s| !matches!(s.trim().to_lowercase().as_str(), "" | "off" | "false" | "0" | "none"))
+    v.is_some_and(|s| !txt_off(s))
 }
 
 pub fn py_str(v: &Value) -> String {
@@ -359,13 +368,32 @@ pub fn parse_iso_ts(s: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn on_txt_treats_stateoff_and_unknown_as_off() {
+        assert!(!on_txt(Some("HvacPowerStateOff")));
+        assert!(on_txt(Some("HvacPowerStateOn")));
+        assert!(on_txt(Some("HvacPowerStatePrecondition")));
+        assert!(!on_txt(Some("DefrostModeStateOff")));
+        assert!(!on_txt(Some("Off")));
+        assert!(!on_txt(Some("off")));
+        assert!(!on_txt(Some("HvacPowerStateUnknown")));
+        assert!(!on_txt(Some("Unknown")));
+        assert!(!on_txt(Some("")));
+        assert!(!on_txt(None));
+        assert!(on_txt(Some("DefrostModeStateMax")));
+        assert!(on_txt(Some("HvacPowerStateOverheatProtect")));
+        assert!(!on_txt(Some("false")));
+        assert!(!on_txt(Some("0")));
+        assert!(!on_txt(Some("none")));
+    }
+
     #[test]
     fn fsum_matches_compensated_python_sum() {
         assert_eq!(super::fsum(std::iter::repeat_n(0.1, 10)), 1.0);
         assert_eq!(super::fsum([1e100, 1.0, -1e100]), 1.0);
     }
-
-    use super::*;
 
     #[test]
     fn python_round_is_half_even_on_the_exact_binary_value() {

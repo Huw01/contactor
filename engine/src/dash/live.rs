@@ -752,7 +752,7 @@ impl LiveSource {
                              "bms_state": bms, "hv_layer_ok": hv_ok},
             "staleness_sec": last.map(|l| ingest::age_s(now, l)), "outbox_depth": ob.0, "outbox_dead_letters": ob.1, "synced_fields_count": synced, "configured_fields_count": cfg,
             "gear": if gear.is_empty() { None } else { Some(gear) },
-            "hvac_power": hv.filter(|h| matches!(h.as_str(), "Off" | "On" | "Precondition" | "OverheatProtect")),
+            "hvac_power": hv.as_deref().map(physics::hvac_leaf).filter(|h| matches!(*h, "Off" | "On" | "Precondition" | "OverheatProtect")),
             "soc_pct": rnd_opt(soc, 1), "range_km": rnd_opt(rr.map(|r| r * MI), 1), "inside_temp_c": rnd_opt(sv("InsideTemp")?, 1), "outside_temp_c": rnd_opt(sv("OutsideTemp")?, 1),
             "last_transition": last_t,
         }))

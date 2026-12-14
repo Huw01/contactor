@@ -39,13 +39,15 @@ def cache_wx(ts, lat, lon, w):
             "air_density_kg_m3": round(rho_air(w["T"], w["rh"], w["p"]), 4), "weather_code": 3}
     db.execute("INSERT INTO weather_cache VALUES (?,?)", (key, json.dumps(body)))
 
-def sim_trip(t0, w, heading, segs, aux_fn, grade_fn=lambda s: 0.0, wx_mode="all", bus_open_ticks=(), stop_s=30, preheat=None, odo0=1000.0, er0=55.0):
+def sim_trip(t0, w, heading, segs, aux_fn, grade_fn=lambda s: 0.0, wx_mode="all", bus_open_ticks=(), stop_s=30, preheat=None, odo0=1000.0, er0=55.0, hvac=None, batt=None):
     em = Emit()
     lat, lon = 12.30, -67.90
     v = 0.0; t = t0; odo = odo0; er = er0; wh_cum = 0.0
     rho = rho_air(w["T"], w["rh"], w["p"]); hs = 0.0
     gear = "D"
     put(t0, "Gear", "ShiftStateD")
+    if hvac: put(t0, "HvacPower", hvac)
+    if batt: put(t0, "BatteryHeaterOn", 1.0)
     hdg_true = heading
     hdg_latched = 30.0
     put(t0, "GpsHeading", hdg_latched)
@@ -138,7 +140,9 @@ def build(path, parts):
     for k, d in (days.items() if 'phys' in parts or 'physclean' in parts else []):
         if k == 'W' and 'physclean' in parts: continue
         b = day(d["off"]) + 600
-        sim_trip(b, d["w"], d["head"], profile, lambda s, a=d["aux"]: a, grade_fn=lambda s: 0.0)
+        sim_trip(b, d["w"], d["head"], profile, lambda s, a=d["aux"]: a, grade_fn=lambda s: 0.0, hvac="HvacPowerStateOff" if k == "S" else None)
+    if 'phys' in parts:
+        sim_trip(day(192)+600, dict(T=-20, rh=80, p=1018, wind=5, dir=90), 90, [("cruise", 90, 400), ("cruise", 110, 400)], lambda s: 3500.0, hvac="HvacPowerStatePrecondition", batt=True)
     if 'phys' in parts or 'physclean' in parts: sim_trip(day(120)+600, dict(T=5, rh=75, p=1008, wind=10, dir=90), 90, [("cruise", 90, 600)], lambda s: 500.0, grade_fn=lambda s: 2.0*math.sin(s/60.0))
     if 'phys' in parts: sim_trip(day(144)+600, dict(T=2, rh=80, p=1012, wind=25, dir=90), 90, [("cruise", 100, 900)], lambda s: 500.0, wx_mode="start_only")
     if 'phys' in parts: sim_trip(day(168)+600, dict(T=2, rh=80, p=1012, wind=25, dir=90), 90, [("cruise", 90, 300)], lambda s: 500.0, bus_open_ticks=range(12, 20))
@@ -255,8 +259,14 @@ stale = conn.execute("SELECT COUNT(*) FROM tf WHERE g_gear=1 AND g_bus=1 AND g_m
 check("moving ticks riding the latched 30 deg heading exist in raw and ALL are rejected by g_hdg", stale > 0 and conn.execute("SELECT COUNT(*) FROM tf WHERE hdg=30.0 AND g_moving=1 AND g_hdg=1").fetchone()[0] == 0, stale)
 q5 = {r["t_band"]: r for r in rs(res, "Q5b")}
 crr_true_w = TRUE["crr0"] + 0.00005*27
-check("Q5b winter-HVAC day (aux 2000 W vs p_aux 500 W): the missing 1.5 kW shows up as Crr inflated by > 0.003 (HvacPower field matters)", bool(q5.get("2: -15..-5C") and q5["2: -15..-5C"]["crr"] and q5["2: -15..-5C"]["crr"] > crr_true_w + 0.003), (q5.get("2: -15..-5C"), "true crr %.5f" % crr_true_w))
+check("Q5b winter day with no HvacPower sample (NULL is off; aux 2000 W vs p_aux 350 W) still inflates Crr by > 0.003", bool(q5.get("2: -15..-5C") and q5["2: -15..-5C"]["crr"] and q5["2: -15..-5C"]["crr"] > crr_true_w + 0.003), (q5.get("2: -15..-5C"), "true crr %.5f" % crr_true_w))
+gated = q5.get("1: <=-15C")
+check("Q5b heater-on band (HvacPowerStatePrecondition + BatteryHeaterOn) is insufficient clean data, not a fit", bool(gated and gated.get("reliability") == "insufficient clean data" and gated.get("crr") is None and gated.get("cda_m2") is None and (gated.get("n_heater_ticks") or 0) > 0 and (gated.get("n_clean_ticks") or 0) == 0), gated)
+offband = q5.get("5: >15C")
+check("Q5b HvacPowerStateOff is clean (not counted as heater)", bool(offband and (offband.get("n_heater_ticks") or 0) == 0 and (offband.get("n_clean_ticks") or 0) > 0), offband)
 q3a = {(r["t_band"], r["band"]): r for r in rs(res, "Q3a")}
+q3h = q3a.get(("1: <=-15C", "Highway"))
+check("Q3a heater-on highway band is insufficient clean data and has no Wh/km", bool(q3h and q3h["reliability"] == "insufficient clean data" and q3h["wh_km_normalized"] is None and q3h["n_heater_excluded"] > 0 and q3h["n_ticks"] == 0), q3h)
 w_, s_ = q3a.get(("2: -15..-5C", "Highway")), q3a.get(("5: >15C", "Highway"))
 if w_ and s_:
     cond = "gate_aero=1 AND gear='D' AND g_imu=1 AND p_w IS NOT NULL AND a_ms2 IS NOT NULL AND ABS(a_ms2)<=0.15 AND v_kmh>=80"
