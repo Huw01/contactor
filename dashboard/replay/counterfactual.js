@@ -45,7 +45,7 @@ export function attachCounterfactuals(env) {
   let ribbons = [];
   let scenarios = [];
   let read = null;
-  let enabled = true;
+  let enabled = false;
   let hoverUntil = 0;
 
   function paintRotor(mat, rim, dt) {

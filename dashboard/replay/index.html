@@ -6,51 +6,105 @@
 <link rel="icon" href="data:,">
 <title>Contactor replay</title>
 <style>
-html,body{margin:0;height:100%;background:#0c1016;overflow:hidden}
-canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
-#card{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity 1.8s ease}
+@font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:500;font-display:swap;src:url("/replay/fonts/barlow-condensed-500.woff2") format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-style:normal;font-weight:600;font-display:swap;src:url("/replay/fonts/barlow-condensed-600.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url("/replay/fonts/ibm-plex-mono-400.woff2") format("woff2")}
+:root{--bg:#0a0b0e;--cyan:#50e6dc;--amber:#ffbe46;--orange:#ff5c38;--label:#7f8a96;--num:#f4f7fb}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;color:var(--num)}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#vignette{position:fixed;inset:0;pointer-events:none;z-index:2;background:linear-gradient(to bottom,rgba(0,0,0,.72),rgba(0,0,0,0) 34%)}
+#card{position:fixed;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity 1.6s ease}
 #card.out{opacity:0}
-.cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:56px;text-align:center;color:#e7eef6;font:500 28px/1.2 "Segoe UI",system-ui,sans-serif}
-.cols span{display:block;margin-top:10px;color:#93a0b0;font:500 12px/1.3 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase}
-.hint{margin-top:36px;text-align:center;color:#7e8b9c;font:500 13px/1.4 "Segoe UI",system-ui,sans-serif;letter-spacing:.04em}
-#bench{position:fixed;inset:0;background:#0c1016;display:none;z-index:2}
-#bench.open{display:grid;grid-template-rows:auto auto 1fr 1fr 1fr;gap:8px;padding:18px 22px 22px}
-#bench h1{margin:0;color:#d5dee8;font:500 13px/1 ui-monospace,monospace;letter-spacing:.18em;text-transform:uppercase;font-weight:500}
-.panel{min-height:0;display:flex;flex-direction:column;gap:6px}
-.panel b{color:#9aa6b5;font:500 11px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;font-weight:500}
-.panel canvas{width:100%;height:100%;background:#121820;border-radius:2px}
-#file{display:none}
-#cf{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:4;border:1px solid rgba(186,204,222,.38);background:rgba(12,16,22,.55);color:#d5dee8;font:500 12px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:9px 16px;border-radius:999px;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .45s ease}
-#cf.show{opacity:1;pointer-events:auto}
-#cf.on{border-color:rgba(158,196,222,.85)}
-#cf.on::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:#9ec4de;vertical-align:1px;box-shadow:0 0 8px #9ec4de}
-#back{position:fixed;left:18px;bottom:18px;z-index:6;color:#d5dee8;text-decoration:none;font:500 12px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:9px 14px;border-radius:999px;border:1px solid rgba(186,204,222,.38);background:rgba(12,16,22,.55);opacity:0;pointer-events:none;transition:opacity .45s ease}
-#back.show{opacity:1;pointer-events:auto}
-#insights{margin:0;color:#9aa6b5;font:500 13px/1.45 "Segoe UI",system-ui,sans-serif;max-width:920px}
+#card-kicker{font:600 64px/0.9 "Barlow Condensed",sans-serif;letter-spacing:.04em;text-transform:uppercase;text-align:center}
+#card-sub{margin-top:14px;text-align:center;color:var(--label);font:400 13px/1.4 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.22em;text-transform:uppercase}
+.slot{position:fixed;z-index:4;color:var(--num);font:500 28px/1 "Barlow Condensed",sans-serif;letter-spacing:.04em}
+#elapsed{top:22px;left:22px}
+#clock{top:22px;right:22px;text-align:right}
+.slot i{display:block;margin-bottom:4px;color:var(--label);font:400 11px/1 "IBM Plex Mono",ui-monospace,monospace;font-style:normal;letter-spacing:.18em}
+#drives{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:4;color:var(--label);text-decoration:none;font:400 11px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.18em;text-transform:uppercase}
+#left{position:fixed;left:18px;bottom:78px;z-index:4;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:220px}
+.graph{width:188px;padding:6px 8px 4px;background:rgba(10,11,14,.42);border:1px solid rgba(127,138,150,.28);cursor:pointer}
+.graph b{display:flex;justify-content:space-between;gap:8px;color:var(--label);font:400 10px/1.2 "IBM Plex Mono",ui-monospace,monospace;font-weight:400;letter-spacing:.14em;text-transform:uppercase}
+.graph b span{color:var(--num);letter-spacing:0;text-transform:none;font-family:"Barlow Condensed",sans-serif;font-size:16px;font-weight:600}
+.graph canvas{width:100%;height:36px;display:block;margin-top:4px}
+.graph i{color:var(--label);font:400 9px/1 "IBM Plex Mono",ui-monospace,monospace;font-style:normal;letter-spacing:.12em}
+#speed-readout{font:600 92px/0.82 "Barlow Condensed",sans-serif;letter-spacing:-.02em}
+#speed-readout small{display:block;margin-top:4px;color:var(--label);font:400 12px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.2em}
+#pedal{width:140px}
+#pedal i{color:var(--label);font:400 10px/1 "IBM Plex Mono",ui-monospace,monospace;font-style:normal;letter-spacing:.16em}
+#pedal b{display:block;height:6px;margin-top:6px;background:rgba(127,138,150,.25)}
+#pedal b span{display:block;height:100%;width:0;background:var(--cyan)}
+#mass-label{color:var(--label);font:400 10px/1.35 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.08em;max-width:220px}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px 16px 12px;background:linear-gradient(to top,rgba(10,11,14,.88),rgba(10,11,14,0))}
+#scrub-wrap{position:relative;height:22px}
+#markers{position:absolute;left:0;right:0;top:0;height:10px;pointer-events:none}
+#markers button{position:absolute;top:0;width:8px;height:8px;margin-left:-4px;padding:0;border:0;border-radius:50%;pointer-events:auto;cursor:pointer}
+#scrub{width:100%;accent-color:var(--cyan)}
+#controls{display:flex;align-items:center;gap:8px}
+#controls button,#cf{border:1px solid rgba(127,138,150,.4);background:rgba(10,11,14,.45);color:var(--num);font:400 11px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;padding:7px 10px;cursor:pointer}
+#controls button.on,#cf.on{color:var(--bg);background:var(--cyan);border-color:var(--cyan)}
+#rates{display:flex;gap:4px}
+#settings{margin-left:auto;position:relative}
+#popover{position:absolute;right:0;bottom:36px;width:240px;padding:12px;background:rgba(10,11,14,.94);border:1px solid rgba(127,138,150,.35);display:none}
+#popover.open{display:block}
+#popover p{margin:0 0 8px;color:var(--label);font:400 10px/1.3 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase}
+.presets{display:flex;gap:4px;margin-bottom:8px}
+.row{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--num);font:400 11px/1.3 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.06em}
+.row.off{color:var(--label)}
+#detail{position:fixed;top:64px;right:16px;z-index:7;width:min(380px,calc(100% - 32px));max-height:calc(100% - 160px);overflow:auto;padding:14px 14px 16px;background:rgba(10,11,14,.92);border:1px solid rgba(127,138,150,.35);display:none}
+#detail.open{display:block}
+#detail h2{margin:0;font:600 22px/1 "Barlow Condensed",sans-serif;letter-spacing:.04em;text-transform:uppercase}
+#detail .sub{margin:6px 0 10px;color:var(--label);font:400 11px/1.4 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.08em}
+#detail button{float:right;border:0;background:transparent;color:var(--label);font:400 11px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.12em;cursor:pointer}
+#detail ul{list-style:none;margin:0;padding:0}
+#detail li{padding:6px 0;border-top:1px solid rgba(127,138,150,.2);font:400 12px/1.35 "IBM Plex Mono",ui-monospace,monospace}
+#detail li b{font-weight:400;color:var(--num)}
+#detail li span{color:var(--label)}
+.tag{color:var(--amber)}
+.hidden{display:none !important}
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
+<div id="vignette"></div>
 <div id="card">
   <div>
-    <div class="cols">
-      <div id="col-real">Real<span>telemetry</span></div>
-      <div>Calculated<span>speed · power · metres</span></div>
-      <div>Inferred<span>grade · pitch · signals</span></div>
-    </div>
-    <div class="hint" id="blurb">drop a telemetry file</div>
+    <div id="card-kicker">Real telemetry</div>
+    <div id="card-sub">calculated vs inferred labeled</div>
   </div>
 </div>
-<div id="bench">
-  <h1>Bench</h1>
-  <p id="insights"></p>
-  <div class="panel"><b>Speed</b><canvas id="speed" width="1200" height="220"></canvas></div>
-  <div class="panel"><b>Force</b><canvas id="force" width="1200" height="220"></canvas></div>
-  <div class="panel"><b>Brake energy</b><canvas id="energy" width="1200" height="220"></canvas></div>
+<a id="drives" href="/">Drives</a>
+<div id="elapsed" class="slot"><i>T+</i><b>0</b></div>
+<div id="clock" class="slot"><i>Toronto</i><b>—</b></div>
+<div id="left">
+  <div id="graphs"></div>
+  <div id="speed-readout">0<small>KM/H</small></div>
+  <div id="pedal" class="hidden"><i>ACCEL</i><b><span></span></b></div>
+  <div id="mass-label">1,992 kg curb, no occupants</div>
 </div>
-<input id="file" type="file" accept="application/json,.json">
-<a id="back" href="/">Drives</a>
-<button id="cf" type="button" aria-hidden="true">Counterfactuals</button>
+<div id="bar">
+  <div id="scrub-wrap">
+    <div id="markers"></div>
+    <input id="scrub" type="range" min="0" max="10000" value="0" aria-label="Playback position">
+  </div>
+  <div id="controls">
+    <button id="play" type="button">Pause</button>
+    <div id="rates" role="group" aria-label="Playback rate">
+      <button type="button" data-rate="1" class="on">1x</button>
+      <button type="button" data-rate="4">4x</button>
+      <button type="button" data-rate="16">16x</button>
+      <button type="button" data-rate="60">60x</button>
+    </div>
+    <button id="cf" type="button">Counterfactuals</button>
+    <div id="settings">
+      <button id="hud-settings" type="button" aria-expanded="false">HUD</button>
+      <div id="popover" role="dialog" aria-label="HUD settings"></div>
+    </div>
+  </div>
+</div>
+<aside id="detail" aria-live="polite"></aside>
+<input id="file" type="file" accept="application/json,.json" hidden>
 <script type="module" src="/replay/app.js"></script>
 </body>
 </html>

@@ -1515,6 +1515,12 @@ impl LiveSource {
             _ => None,
         };
         let outs = self.num(c, vin, "OutsideTemp", t0, t1, 0)?;
+        let soc = pairs_of(&self.num(c, vin, "Soc", t0, t1, 0)?);
+        let pedal = self.num_any(c, vin, &["AcceleratorPedalPosition", "PedalPosition"], t0, t1)?;
+        let pack_min = pairs_of(&self.num(c, vin, "ModuleTempMin", t0, t1, 0)?);
+        let pack_max = pairs_of(&self.num(c, vin, "ModuleTempMax", t0, t1, 0)?);
+        let inside = pairs_of(&self.num(c, vin, "InsideTemp", t0, t1, 0)?);
+        let heading = pairs_of(&self.num(c, vin, "GpsHeading", t0, t1, 0)?);
         Ok(super::drives::FleetSeries {
             speed_mph: speed,
             volts,
@@ -1532,6 +1538,14 @@ impl LiveSource {
             avg_temp_c: mean(&outs.v),
             home: self.home,
             sei: self.sei_fixes(c, vin, t0, t1)?,
+            soc,
+            pedal,
+            pack_min_c: pack_min,
+            pack_max_c: pack_max,
+            inside_c: inside,
+            outside_c: pairs_of(&outs),
+            heading_deg: heading,
+            headwind_kmh: None,
         })
     }
 
