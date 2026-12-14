@@ -52,6 +52,12 @@ binary dashboard/replay/contactor_physics_bg.wasm ef1bdf2b058c9b5fee426ace5d2e58
 path COPYRIGHT-HOLDER dashboard/replay/three.module.js
 path REAL-TELEMETRY-FLOAT dashboard/replay/three.module.js
 
+# Self-hosted HUD fonts. Latin woff2 subsets of Barlow Condensed and IBM Plex Mono (SIL OFL). Checked with `file`: Web Open Font Format, no telemetry.
+path COPYRIGHT-HOLDER dashboard/replay/fonts/OFL.txt
+binary dashboard/replay/fonts/barlow-condensed-500.woff2 460f141ec8f6c9a1516bfd2bd9fe71656246d7a9d04a0955faf53158d8970c4c
+binary dashboard/replay/fonts/barlow-condensed-600.woff2 215a93c696f442034a46fbb382958f753fda60e30490683aeea6b235fcbb2b66
+binary dashboard/replay/fonts/ibm-plex-mono-400.woff2 08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7
+
 # Computed trig results (headwind/crosswind of a synthetic 12.5 km/h wind), compared against Python output. Not telemetry.
 token REAL-TELEMETRY-FLOAT 8.034845121081743   # engine/src/weather.rs test
 token REAL-TELEMETRY-FLOAT 9.575555538987226   # engine/src/weather.rs test

@@ -1,20 +1,53 @@
 {
   "id": "model-y-juniper",
-  "length_mm": 4797,
-  "width_excl_mirrors_mm": 1920,
-  "width_mirrors_folded_mm": 1982,
-  "width_mirrors_out_mm": 2129,
-  "height_mm": 1624,
-  "wheelbase_mm": 2890,
-  "overhang_front_mm": 896,
-  "overhang_rear_mm": 1011,
-  "ground_clearance_mm": 167,
-  "track_mm": 1636,
-  "tire_od_mm": 712,
-  "cd": 0.22,
-  "pack_height_mm": 140,
-  "rotor_front_od_mm": 355,
-  "rotor_rear_od_mm": 335,
-  "rotor_front_thick_mm": 28,
-  "rotor_rear_thick_mm": 20
+  "default_variant": "standard",
+  "notes": [
+    "standard is the 2027 Model Y Standard (Berlin). Length excludes the plate bracket. Dimensions are the Tesla owner's manuals (EU/US), Model Y Standard table.",
+    "premium keeps the previous juniper.json figures, including the full-width front light bar.",
+    "Mirror widths, pack height and rotor sizes are shared. They are not in the Standard table. Arrow mass and CdA stay in the physics kernel."
+  ],
+  "shared": {
+    "width_mirrors_folded_mm": 1982,
+    "width_mirrors_out_mm": 2129,
+    "cd": 0.22,
+    "pack_height_mm": 140,
+    "rotor_front_od_mm": 355,
+    "rotor_rear_od_mm": 335,
+    "rotor_front_thick_mm": 28,
+    "rotor_rear_thick_mm": 20
+  },
+  "variants": {
+    "standard": {
+      "length_mm": 4794,
+      "length_excludes": "plate bracket",
+      "width_excl_mirrors_mm": 1920,
+      "height_mm": 1621,
+      "wheelbase_mm": 2890,
+      "overhang_front_mm": 893,
+      "overhang_rear_mm": 1011,
+      "track_front_mm": 1655,
+      "track_rear_mm": 1655,
+      "ground_clearance_mm": 152,
+      "ground_clearance": "unladen",
+      "tire": "235/55R18",
+      "tire_od_mm": 716.6,
+      "tire_width_mm": 235,
+      "front_light_bar": false
+    },
+    "premium": {
+      "length_mm": 4797,
+      "width_excl_mirrors_mm": 1920,
+      "height_mm": 1624,
+      "wheelbase_mm": 2890,
+      "overhang_front_mm": 896,
+      "overhang_rear_mm": 1011,
+      "ground_clearance_mm": 167,
+      "track_mm": 1636,
+      "track_front_mm": 1636,
+      "track_rear_mm": 1636,
+      "tire_od_mm": 712,
+      "tire_width_mm": 255,
+      "front_light_bar": true
+    }
+  }
 }

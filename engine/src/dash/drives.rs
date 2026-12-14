@@ -9,6 +9,7 @@ const SPEED_CAP_MS: f64 = 39.5;
 const PLAYBACK_STEP_S: f64 = 1.0;
 const MAX_SAMPLES: usize = 20_000;
 const HARD_DECEL_MPS2: f64 = -3.5;
+const AX_GLITCH_MPS2: f64 = -21.4;
 
 #[derive(Clone)]
 struct Raw {
@@ -44,6 +45,7 @@ struct Tick {
     blink_r: bool,
     hvac_on: bool,
     heat: bool,
+    interpolated: bool,
 }
 
 struct Ev {
@@ -67,6 +69,17 @@ pub struct Draft {
     events: Vec<Ev>,
     blink_measured: bool,
     grade_measured: bool,
+    signals: Vec<Signal>,
+    headwind_kmh: Option<f64>,
+}
+
+struct Signal {
+    id: &'static str,
+    kind: &'static str,
+    unit: &'static str,
+    source: &'static str,
+    held: bool,
+    points: Vec<(f64, f64)>,
 }
 
 pub struct SeiFix {
@@ -99,6 +112,14 @@ pub struct FleetSeries {
     pub avg_temp_c: Option<f64>,
     pub home: Option<(f64, f64)>,
     pub sei: Vec<SeiFix>,
+    pub soc: Vec<(i64, f64)>,
+    pub pedal: Vec<(i64, f64)>,
+    pub pack_min_c: Vec<(i64, f64)>,
+    pub pack_max_c: Vec<(i64, f64)>,
+    pub inside_c: Vec<(i64, f64)>,
+    pub outside_c: Vec<(i64, f64)>,
+    pub heading_deg: Vec<(i64, f64)>,
+    pub headwind_kmh: Option<f64>,
 }
 
 pub fn leaks(v: &Value) -> bool {
@@ -112,6 +133,8 @@ pub fn from_fixture(fx: &Value, id: Option<&str>) -> Option<Value> {
 
 pub fn from_fleet(id: &str, t0: i64, t1: i64, synthetic: bool, series: FleetSeries) -> Draft {
     let (raws, blink_measured, grade_measured) = fleet_raws(&series, t0, t1);
+    let signals = fleet_signals(&series, t0);
+    let headwind_kmh = series.headwind_kmh;
     assemble(Built {
         id: id.to_string(),
         t0,
@@ -124,6 +147,8 @@ pub fn from_fleet(id: &str, t0: i64, t1: i64, synthetic: bool, series: FleetSeri
         blink_measured,
         grade_measured,
         raws,
+        signals,
+        headwind_kmh,
     })
 }
 
@@ -212,7 +237,81 @@ fn detail_doc(d: &Draft, drafts: &[&Draft], mode: &str) -> Value {
         "drive": drive_body(d, drafts),
         "columns": columns,
         "samples": samples,
+        "signals": signal_doc(d, &samples),
     })
+}
+
+fn signal_doc(d: &Draft, samples: &[Value]) -> Vec<Value> {
+    let lo = samples.first().and_then(|s| s.get("t_s")).and_then(Value::as_f64);
+    let hi = samples.last().and_then(|s| s.get("t_s")).and_then(Value::as_f64);
+    let Some((lo, hi)) = lo.zip(hi) else { return Vec::new() };
+    let mut out = Vec::new();
+    for s in &d.signals {
+        if let Some(v) = one_signal(s, lo, hi) {
+            out.push(v);
+        }
+    }
+    if let Some(w) = d.headwind_kmh.filter(|n| n.is_finite()) {
+        out.push(json!({
+            "id": "headwind_kmh",
+            "kind": "inferred",
+            "unit": "km/h",
+            "source": "weather",
+            "held": true,
+            "samples": [{"t_s": rnd(lo, 3), "v": rnd(w, 2)}, {"t_s": rnd(hi, 3), "v": rnd(w, 2)}],
+        }));
+    }
+    out
+}
+
+fn one_signal(s: &Signal, lo: f64, hi: f64) -> Option<Value> {
+    let samples: Vec<Value> = s
+        .points
+        .iter()
+        .filter(|(t, v)| v.is_finite() && *t + 1e-6 >= lo && *t <= hi + 1e-6)
+        .map(|(t, v)| json!({"t_s": rnd(*t, 3), "v": rnd(*v, 3)}))
+        .collect();
+    if samples.len() < 2 {
+        return None;
+    }
+    let mut body = json!({
+        "id": s.id,
+        "kind": s.kind,
+        "unit": s.unit,
+        "held": s.held,
+        "samples": samples,
+    });
+    if !s.source.is_empty() {
+        body["source"] = json!(s.source);
+    }
+    Some(body)
+}
+
+fn fleet_signals(series: &FleetSeries, t0: i64) -> Vec<Signal> {
+    let mut out = Vec::new();
+    push_measured(&mut out, "soc_pct", "%", &series.soc, t0);
+    push_measured(&mut out, "pedal_pct", "%", &series.pedal, t0);
+    push_measured(&mut out, "pack_min_c", "C", &series.pack_min_c, t0);
+    push_measured(&mut out, "pack_max_c", "C", &series.pack_max_c, t0);
+    push_measured(&mut out, "inside_c", "C", &series.inside_c, t0);
+    push_measured(&mut out, "outside_c", "C", &series.outside_c, t0);
+    push_measured(&mut out, "heading_deg", "deg", &series.heading_deg, t0);
+    out
+}
+
+fn push_measured(out: &mut Vec<Signal>, id: &'static str, unit: &'static str, pairs: &[(i64, f64)], t0: i64) {
+    let points = rel_points(pairs, t0);
+    if points.len() < 2 {
+        return;
+    }
+    out.push(Signal { id, kind: "telemetry", unit, source: "", held: false, points });
+}
+
+fn rel_points(pairs: &[(i64, f64)], t0: i64) -> Vec<(f64, f64)> {
+    let mut pts: Vec<(f64, f64)> = pairs.iter().filter(|p| p.1.is_finite()).map(|p| ((p.0 - t0) as f64, p.1)).collect();
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    pts.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-4);
+    pts
 }
 
 fn drive_body(d: &Draft, peers: &[&Draft]) -> Value {
@@ -325,6 +424,7 @@ fn sample_json(ticks: &[Tick]) -> Vec<Value> {
                 "accel": t.p_w > 500.0 && !t.brake,
                 "blinker_on_left": t.blink_l,
                 "blinker_on_right": t.blink_r,
+                "interpolated": t.interpolated,
             })
         })
         .collect()
@@ -480,6 +580,8 @@ struct Built {
     blink_measured: bool,
     grade_measured: bool,
     raws: Vec<Raw>,
+    signals: Vec<Signal>,
+    headwind_kmh: Option<f64>,
 }
 
 fn assemble(built: Built) -> Draft {
@@ -511,6 +613,8 @@ fn assemble(built: Built) -> Draft {
         events,
         blink_measured: built.blink_measured,
         grade_measured: built.grade_measured,
+        signals: built.signals,
+        headwind_kmh: built.headwind_kmh,
     }
 }
 
@@ -718,6 +822,7 @@ fn to_ticks(rows: &[Raw]) -> Vec<Tick> {
             blink_r: r.blink_r,
             hvac_on: r.hvac_on,
             heat: r.heat,
+            interpolated: false,
         });
     }
     out
@@ -828,6 +933,7 @@ fn lerp(a: &Tick, b: &Tick, u: f64) -> Tick {
         blink_r: a.blink_r,
         hvac_on: a.hvac_on,
         heat: a.heat,
+        interpolated: true,
     }
 }
 
@@ -929,7 +1035,7 @@ fn hard_events(raws: &[Raw]) -> Vec<Ev> {
             continue;
         }
         let a = (w[1].v_ms - w[0].v_ms) / dt;
-        if a >= HARD_DECEL_MPS2 {
+        if a >= HARD_DECEL_MPS2 || (a - AX_GLITCH_MPS2).abs() <= 0.05 {
             continue;
         }
         let ev = Ev { t_s: w[1].t_s, decel: a, v_ms: w[0].v_ms };
@@ -1018,6 +1124,11 @@ fn fixture_trip(trip: &Value) -> Option<Draft> {
     let energy = trip.get("energy_used_kwh").and_then(Value::as_f64);
     let temp = trip.get("avg_temp_c").and_then(Value::as_f64);
     let grade_measured = raws.iter().any(|r| r.elev.is_some());
+    let mut signals = Vec::new();
+    if let Some(points) = paired(series, "t_s", "soc_pct") {
+        signals.push(Signal { id: "soc_pct", kind: "telemetry", unit: "%", source: "", held: false, points });
+    }
+    let headwind = trip.get("avg_headwind_kmh").and_then(Value::as_f64).filter(|n| n.is_finite());
     Some(assemble(Built {
         id: id.to_string(),
         t0,
@@ -1030,7 +1141,25 @@ fn fixture_trip(trip: &Value) -> Option<Draft> {
         blink_measured: false,
         grade_measured,
         raws,
+        signals,
+        headwind_kmh: headwind,
     }))
+}
+
+fn paired(series: &Value, t_key: &str, v_key: &str) -> Option<Vec<(f64, f64)>> {
+    let ts = series.get(t_key)?.as_array()?;
+    let vs = series.get(v_key)?.as_array()?;
+    if ts.len() != vs.len() || ts.len() < 2 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for i in 0..ts.len() {
+        let (Some(t), Some(v)) = (ts[i].as_f64(), vs[i].as_f64()) else { continue };
+        if t.is_finite() && v.is_finite() {
+            out.push((t, v));
+        }
+    }
+    (out.len() >= 2).then_some(out)
 }
 
 fn at(series: &Value, key: &str, i: usize) -> Option<f64> {
@@ -1096,6 +1225,14 @@ mod tests {
             avg_temp_c: Some(4.0),
             home: None,
             sei: Vec::new(),
+            soc: Vec::new(),
+            pedal: Vec::new(),
+            pack_min_c: Vec::new(),
+            pack_max_c: Vec::new(),
+            inside_c: Vec::new(),
+            outside_c: Vec::new(),
+            heading_deg: Vec::new(),
+            headwind_kmh: None,
         }
     }
 
@@ -1202,6 +1339,74 @@ mod tests {
         assert!(!body.contains("latitude"));
         assert!(!leaks(&one));
         assert!(from_fixture(&fx, Some("missing")).is_none());
+        let signals = one["signals"].as_array().unwrap();
+        assert!(signals.iter().any(|s| s["id"] == "soc_pct" && s["kind"] == "telemetry"));
+        assert!(signals.iter().any(|s| s["id"] == "headwind_kmh" && s["kind"] == "inferred" && s["source"] == "weather"));
+        assert!(samples.iter().any(|s| s["interpolated"] == true));
+        assert!(samples.iter().any(|s| s["interpolated"] == false));
+        let spec: Value = serde_json::from_slice(include_bytes!("../../../dashboard/replay/juniper.json")).unwrap();
+        assert_eq!(spec["default_variant"], "standard");
+        let standard = &spec["variants"]["standard"];
+        assert_eq!(standard["length_mm"], 4794);
+        assert_eq!(standard["width_excl_mirrors_mm"], 1920);
+        assert_eq!(standard["height_mm"], 1621);
+        assert_eq!(standard["wheelbase_mm"], 2890);
+        assert_eq!(standard["overhang_front_mm"], 893);
+        assert_eq!(standard["overhang_rear_mm"], 1011);
+        assert_eq!(
+            standard["overhang_front_mm"].as_i64().unwrap() + standard["wheelbase_mm"].as_i64().unwrap() + standard["overhang_rear_mm"].as_i64().unwrap(),
+            4794
+        );
+        assert_eq!(standard["track_front_mm"], 1655);
+        assert_eq!(standard["track_rear_mm"], 1655);
+        assert_eq!(standard["ground_clearance_mm"], 152);
+        assert_eq!(standard["tire"], "235/55R18");
+        assert_eq!(standard["tire_od_mm"], 716.6);
+        assert_eq!(standard["tire_width_mm"], 235);
+        assert_eq!(standard["front_light_bar"], false);
+        let premium = &spec["variants"]["premium"];
+        assert_eq!(premium["length_mm"], 4797);
+        assert_eq!(premium["height_mm"], 1624);
+        assert_eq!(premium["track_mm"], 1636);
+        assert_eq!(premium["front_light_bar"], true);
+        let app = include_str!("../../../dashboard/replay/app.js");
+        assert!(app.contains("setScalar(1)"));
+        assert!(!app.contains("1.04"));
+        assert!(app.contains("1,992 kg curb, no occupants"));
+        assert!(app.contains("f_aero_n") && app.contains("f_roll_n"));
+        assert!(app.contains("CURB_MASS_KG = 1992"));
+        assert!(!app.contains("CDA_PRIOR"));
+    }
+
+    #[test]
+    fn glitch_decel_is_not_published_as_a_hard_brake() {
+        let t0 = 1_700_000_000;
+        let mut series = northbound(t0, 80, 1, 50.0, 11.0);
+        let mph0 = 60.0;
+        series.speed_mph[40].1 = mph0;
+        series.speed_mph[41].1 = mph0 + AX_GLITCH_MPS2 * 3.6 / MI;
+        series.speed_mph[60].1 = 40.0;
+        series.speed_mph[61].1 = 40.0 + (-6.0) * 3.6 / MI;
+        let draft = from_fleet("trip-glitch", t0, t0 + 80, false, series);
+        let doc = response(std::slice::from_ref(&draft), Some("trip-glitch"), "live").unwrap();
+        let events = doc["drive"]["events"].as_array().unwrap();
+        assert!(events.iter().all(|e| (e["decel_mps2"].as_f64().unwrap() - AX_GLITCH_MPS2).abs() > 0.2));
+        assert!(events.iter().any(|e| e["decel_mps2"].as_f64().unwrap() < -3.5));
+    }
+
+    #[test]
+    fn ten_second_samples_are_marked_when_filled_to_one_second() {
+        let t0 = 1_700_000_000;
+        let series = northbound(t0, 40, 10, 40.0, 11.0);
+        let draft = from_fleet("trip-sparse", t0, t0 + 400, false, series);
+        let doc = response(std::slice::from_ref(&draft), Some("trip-sparse"), "live").unwrap();
+        let samples = doc["samples"].as_array().unwrap();
+        assert!(samples.iter().any(|s| s["interpolated"] == true));
+        assert!(samples.iter().any(|s| s["interpolated"] == false));
+        let raw: Vec<f64> = samples.iter().filter(|s| s["interpolated"] == false).map(|s| s["t_s"].as_f64().unwrap()).collect();
+        assert!(raw.len() >= 3, "{}", raw.len());
+        let gap = raw[1] - raw[0];
+        assert!(gap > 8.0 && gap < 12.0, "{gap}");
     }
 
     #[test]

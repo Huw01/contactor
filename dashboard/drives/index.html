@@ -47,7 +47,7 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
 <main>
   <section>
     <h1>Drive Reviewer</h1>
-    <p class="lead">Pick a recorded drive. Stats and insights stay here. The 1:1 replay opens with the ends withheld.</p>
+    <p class="lead">Pick a recorded drive. Stats and insights stay here. The 3D replay is 1:1 and opens with the ends withheld.</p>
     <div id="list" class="list" role="list"></div>
   </section>
   <section class="panel" id="detail" aria-live="polite">
@@ -140,7 +140,7 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
     var play = document.createElement("a");
     play.className = "play";
     play.href = "/replay?trip=" + encodeURIComponent(d.id);
-    play.textContent = d.track === "published" ? "Open 1:1 replay" : "Open replay";
+    play.textContent = "Open 3D replay";
     var track = document.createElement("span");
     track.className = "muted";
     track.textContent = d.track === "published" ? "First and last 500 m withheld" : "Track withheld, drive is too short";

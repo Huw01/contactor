@@ -14,6 +14,11 @@ const REPLAY_FIXTURE: &[u8] = include_bytes!("../../../dashboard/replay/fixture.
 const REPLAY_JUNIPER: &[u8] = include_bytes!("../../../dashboard/replay/juniper.json");
 const REPLAY_CF: &[u8] = include_bytes!("../../../dashboard/replay/counterfactual.js");
 const REPLAY_LEGAL: &[u8] = include_bytes!("../../../dashboard/replay/legal-speed.json");
+const REPLAY_SPEC: &[u8] = include_bytes!("../../../dashboard/replay/spec.js");
+const REPLAY_GLB: &[u8] = include_bytes!("../../../dashboard/replay/glb.js");
+const FONT_BARLOW_500: &[u8] = include_bytes!("../../../dashboard/replay/fonts/barlow-condensed-500.woff2");
+const FONT_BARLOW_600: &[u8] = include_bytes!("../../../dashboard/replay/fonts/barlow-condensed-600.woff2");
+const FONT_PLEX: &[u8] = include_bytes!("../../../dashboard/replay/fonts/ibm-plex-mono-400.woff2");
 const SCHEMA: &[u8] = include_bytes!("../../../dashboard/api/schema.json");
 const REGISTRY: &[u8] = include_bytes!("../../../vehicles/registry.json");
 pub const FIXTURE: &[u8] = include_bytes!("../../../dashboard/api/replay-fixture.json");
@@ -50,6 +55,12 @@ pub struct Site {
     pub replay_juniper: Asset,
     pub replay_counterfactual: Asset,
     pub replay_legal: Asset,
+    pub replay_spec: Asset,
+    pub replay_glb_js: Asset,
+    pub font_barlow_500: Asset,
+    pub font_barlow_600: Asset,
+    pub font_plex: Asset,
+    pub model_glb: Option<Asset>,
     pub schema: Asset,
     pub registry: Asset,
 }
@@ -95,6 +106,12 @@ impl Site {
                 replay_juniper: Asset::Embedded(REPLAY_JUNIPER),
                 replay_counterfactual: Asset::Embedded(REPLAY_CF),
                 replay_legal: Asset::Embedded(REPLAY_LEGAL),
+                replay_spec: Asset::Embedded(REPLAY_SPEC),
+                replay_glb_js: Asset::Embedded(REPLAY_GLB),
+                font_barlow_500: Asset::Embedded(FONT_BARLOW_500),
+                font_barlow_600: Asset::Embedded(FONT_BARLOW_600),
+                font_plex: Asset::Embedded(FONT_PLEX),
+                model_glb: optional_model(None),
                 schema: Asset::Embedded(SCHEMA),
                 registry,
             }),
@@ -112,6 +129,12 @@ impl Site {
                 replay_juniper: Asset::from_disk(d.join("replay/juniper.json"))?,
                 replay_counterfactual: Asset::from_disk(d.join("replay/counterfactual.js"))?,
                 replay_legal: Asset::from_disk(d.join("replay/legal-speed.json"))?,
+                replay_spec: Asset::from_disk(d.join("replay/spec.js"))?,
+                replay_glb_js: Asset::from_disk(d.join("replay/glb.js"))?,
+                font_barlow_500: Asset::from_disk(d.join("replay/fonts/barlow-condensed-500.woff2"))?,
+                font_barlow_600: Asset::from_disk(d.join("replay/fonts/barlow-condensed-600.woff2"))?,
+                font_plex: Asset::from_disk(d.join("replay/fonts/ibm-plex-mono-400.woff2"))?,
+                model_glb: optional_model(Some(d)),
                 schema: Asset::from_disk(d.join("api/schema.json"))?,
                 registry,
             }),
@@ -141,7 +164,22 @@ impl Site {
             "/replay/juniper.json" => Some((&self.replay_juniper, json)),
             "/replay/counterfactual.js" => Some((&self.replay_counterfactual, js)),
             "/replay/legal-speed.json" => Some((&self.replay_legal, json)),
+            "/replay/spec.js" => Some((&self.replay_spec, js)),
+            "/replay/glb.js" => Some((&self.replay_glb_js, js)),
+            "/replay/fonts/barlow-condensed-500.woff2" => Some((&self.font_barlow_500, "font/woff2")),
+            "/replay/fonts/barlow-condensed-600.woff2" => Some((&self.font_barlow_600, "font/woff2")),
+            "/replay/fonts/ibm-plex-mono-400.woff2" => Some((&self.font_plex, "font/woff2")),
+            "/assets/model-y.glb" => self.model_glb.as_ref().map(|a| (a, "model/gltf-binary")),
             _ => None,
         }
     }
+}
+
+fn optional_model(dashboard_dir: Option<&Path>) -> Option<Asset> {
+    let mut paths = Vec::new();
+    if let Some(d) = dashboard_dir {
+        paths.push(d.join("assets/model-y.glb"));
+    }
+    paths.push(PathBuf::from("dashboard/assets/model-y.glb"));
+    paths.into_iter().find(|p| p.is_file()).map(Asset::Disk)
 }
