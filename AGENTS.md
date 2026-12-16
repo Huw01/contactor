@@ -20,7 +20,7 @@ Run `scripts/gates.sh` (or `make gates`). It runs all of these, and all of them 
 |---|------|----------------|
 | 1 | `cd engine && cargo clippy --all-targets --locked -- -D warnings` | no lint warnings, tests included |
 | 2 | `cd engine && cargo test --locked` | unit, replay, energy, comment and integration tests |
-| 3 | `scripts/verify-kernel.sh` | physics kernel tests, clippy, `parity.py`, and a byte-identical `wasm32` replay package (wasm-bindgen 0.2.100) |
+| 3 | `scripts/verify-kernel.sh` | physics kernel tests, clippy, `parity.py`, a byte-identical `wasm32` replay package, and the dashcam parser (native tests, clippy, byte-identical `wasm32` package, wasm-bindgen 0.2.100) |
 | 4 | `scripts/lint-invariants.sh` | structural invariants: bind and Host guards, energy tagging, pinned ingest guards, privacy as the only path (live server check), zero comments, clippy |
 | 5 | `python3 scripts/check-api-schema.py` | replay fixture matches `dashboard/api/schema.json` (gate 4 also checks a live snapshot) |
 | 6 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights query pack against the real schema |

@@ -24,6 +24,9 @@ const REPLAY_GLB: &[u8] = include_bytes!("../../../dashboard/replay/glb.js");
 const FONT_BARLOW_500: &[u8] = include_bytes!("../../../dashboard/replay/fonts/barlow-condensed-500.woff2");
 const FONT_BARLOW_600: &[u8] = include_bytes!("../../../dashboard/replay/fonts/barlow-condensed-600.woff2");
 const FONT_PLEX: &[u8] = include_bytes!("../../../dashboard/replay/fonts/ibm-plex-mono-400.woff2");
+const DASHCAM: &[u8] = include_bytes!("../../../dashboard/dashcam/index.html");
+const DASHCAM_JS: &[u8] = include_bytes!("../../../dashboard/dashcam/contactor_dashcam.js");
+const DASHCAM_WASM: &[u8] = include_bytes!("../../../dashboard/dashcam/contactor_dashcam_bg.wasm");
 const SCHEMA: &[u8] = include_bytes!("../../../dashboard/api/schema.json");
 const REGISTRY: &[u8] = include_bytes!("../../../vehicles/registry.json");
 pub const FIXTURE: &[u8] = include_bytes!("../../../dashboard/api/replay-fixture.json");
@@ -70,6 +73,9 @@ pub struct Site {
     pub font_barlow_500: Asset,
     pub font_barlow_600: Asset,
     pub font_plex: Asset,
+    pub dashcam: Asset,
+    pub dashcam_js: Asset,
+    pub dashcam_wasm: Asset,
     pub model_glb: Option<Asset>,
     pub schema: Asset,
     pub registry: Asset,
@@ -84,6 +90,7 @@ pub enum Page {
     Consumer,
     Wiki,
     Replay,
+    Dashcam,
 }
 
 pub fn page_for(path: &str) -> Option<Page> {
@@ -94,6 +101,7 @@ pub fn page_for(path: &str) -> Option<Page> {
         "/consumer" | "/consumer/" => Some(Page::Consumer),
         "/wiki" | "/wiki/" => Some(Page::Wiki),
         "/replay" | "/replay/" | "/replay/index.html" => Some(Page::Replay),
+        "/dashcam" | "/dashcam/" | "/dashcam/index.html" => Some(Page::Dashcam),
         _ => None,
     }
 }
@@ -129,6 +137,9 @@ impl Site {
                 font_barlow_500: Asset::Embedded(FONT_BARLOW_500),
                 font_barlow_600: Asset::Embedded(FONT_BARLOW_600),
                 font_plex: Asset::Embedded(FONT_PLEX),
+                dashcam: Asset::Embedded(DASHCAM),
+                dashcam_js: Asset::Embedded(DASHCAM_JS),
+                dashcam_wasm: Asset::Embedded(DASHCAM_WASM),
                 model_glb: optional_model(None),
                 schema: Asset::Embedded(SCHEMA),
                 registry,
@@ -158,6 +169,9 @@ impl Site {
                 font_barlow_500: Asset::from_disk(d.join("replay/fonts/barlow-condensed-500.woff2"))?,
                 font_barlow_600: Asset::from_disk(d.join("replay/fonts/barlow-condensed-600.woff2"))?,
                 font_plex: Asset::from_disk(d.join("replay/fonts/ibm-plex-mono-400.woff2"))?,
+                dashcam: Asset::from_disk(d.join("dashcam/index.html"))?,
+                dashcam_js: Asset::from_disk(d.join("dashcam/contactor_dashcam.js"))?,
+                dashcam_wasm: Asset::from_disk(d.join("dashcam/contactor_dashcam_bg.wasm"))?,
                 model_glb: optional_model(Some(d)),
                 schema: Asset::from_disk(d.join("api/schema.json"))?,
                 registry,
@@ -174,6 +188,7 @@ impl Site {
             Page::Consumer => &self.consumer,
             Page::Wiki => &self.wiki,
             Page::Replay => &self.replay,
+            Page::Dashcam => &self.dashcam,
         }
     }
 
@@ -196,6 +211,8 @@ impl Site {
             "/lab/map.js" => Some((&self.home_map, js)),
             "/lab/copy.js" => Some((&self.home_copy, js)),
             "/replay/glb.js" => Some((&self.replay_glb_js, js)),
+            "/dashcam/contactor_dashcam.js" => Some((&self.dashcam_js, js)),
+            "/dashcam/contactor_dashcam_bg.wasm" => Some((&self.dashcam_wasm, wasm)),
             "/replay/fonts/barlow-condensed-500.woff2" => Some((&self.font_barlow_500, "font/woff2")),
             "/replay/fonts/barlow-condensed-600.woff2" => Some((&self.font_barlow_600, "font/woff2")),
             "/replay/fonts/ibm-plex-mono-400.woff2" => Some((&self.font_plex, "font/woff2")),

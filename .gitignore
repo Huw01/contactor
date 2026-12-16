@@ -42,3 +42,6 @@ states/
 *.glb
 # Self-hosted map extracts. Fetch with `contactor tiles fetch`. Never commit a tile archive.
 *.pmtiles
+# Dashcam clips and local exports. Synthetic fixtures are built in memory, not stored as MP4.
+*.mp4
+dashcam-export/
