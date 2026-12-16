@@ -364,6 +364,36 @@ def stack_at(temp, v_kmh=95.0):
     }
 
 
+PHRASE = "demo data, speed-rescaled"
+
+
+def label_doc(doc):
+    trips = ((doc.get("physics_trips") or {}).get("trips")) or []
+    speed_trips = [t for t in trips if isinstance(t, dict) and isinstance(t.get("series"), dict) and "speed_kmh" in t["series"]]
+    if not speed_trips:
+        return
+    src = doc.get("source")
+    if isinstance(src, dict):
+        src["demo_label"] = PHRASE
+    phys = doc.get("physics_trips")
+    if isinstance(phys, dict):
+        phys["demo_label"] = PHRASE
+    for trip in speed_trips:
+        trip["demo_label"] = PHRASE
+        if isinstance(trip.get("fit"), dict):
+            trip["fit"]["demo_label"] = PHRASE
+        for point in trip.get("pv_points") or []:
+            if isinstance(point, dict):
+                point["demo_label"] = PHRASE
+    graph = doc.get("metagraph")
+    if isinstance(graph, dict):
+        graph["demo_label"] = PHRASE
+        for node in graph.get("nodes") or []:
+            props = node.get("props") if isinstance(node, dict) else None
+            if isinstance(props, dict) and "max_speed_kmh" in props:
+                props["demo_label"] = PHRASE
+
+
 def retarget_doc(doc):
     trips = ((doc.get("physics_trips") or {}).get("trips")) or []
     reports = []
@@ -380,6 +410,7 @@ def retarget_doc(doc):
         phys["winter_stack"] = [stack_at(float(row["temp_c"])) for row in rows]
     if doc.get("metagraph"):
         sync_metagraph(doc, old_peaks)
+    label_doc(doc)
     return reports
 
 
@@ -411,8 +442,9 @@ def main():
         if not m:
             continue
         doc = json.loads(m.group(1))
-        if not ((doc.get("physics_trips") or {}).get("trips")):
-            print(rel, "no trips")
+        speed_trips = [t for t in ((doc.get("physics_trips") or {}).get("trips") or []) if isinstance(t, dict) and isinstance(t.get("series"), dict) and "speed_kmh" in t["series"]]
+        if not speed_trips:
+            print(rel, "no speed series")
             continue
         print(rel, json.dumps(retarget_doc(doc)))
         pages.append((path, doc))

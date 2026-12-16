@@ -3,6 +3,7 @@ import json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIMIT_KMH = 100.0
+PHRASE = "demo data, speed-rescaled"
 MS = ("v_dash_ms", "v_real_ms", "v_ms", "vehicle_speed_mps", "speed_mps")
 MPH = ("speed_mph",)
 KMH = ("speed_kmh", "max_speed_kmh", "avg_speed_kmh", "v_kmh")
@@ -81,6 +82,44 @@ def trace_text(text):
     return [word for word in ("lat", "lon", "vin", "home") if word in low]
 
 
+def speed_trips(doc):
+    trips = ((doc.get("physics_trips") or {}).get("trips")) or []
+    return [t for t in trips if isinstance(t, dict) and isinstance(t.get("series"), dict) and "speed_kmh" in t["series"]]
+
+
+def label_gaps(doc):
+    trips = speed_trips(doc)
+    if not trips:
+        return []
+    gaps = []
+    src = doc.get("source") if isinstance(doc.get("source"), dict) else {}
+    if src.get("demo_label") != PHRASE:
+        gaps.append("source.demo_label")
+    phys = doc.get("physics_trips") if isinstance(doc.get("physics_trips"), dict) else {}
+    if phys.get("demo_label") != PHRASE:
+        gaps.append("physics_trips.demo_label")
+    for i, trip in enumerate(trips):
+        if trip.get("demo_label") != PHRASE:
+            gaps.append("trips[%d].demo_label" % i)
+        fit = trip.get("fit") if isinstance(trip.get("fit"), dict) else {}
+        if fit and fit.get("demo_label") != PHRASE:
+            gaps.append("trips[%d].fit.demo_label" % i)
+        for j, point in enumerate(trip.get("pv_points") or []):
+            if isinstance(point, dict) and point.get("demo_label") != PHRASE:
+                gaps.append("trips[%d].pv_points[%d]" % (i, j))
+                break
+    graph = doc.get("metagraph") if isinstance(doc.get("metagraph"), dict) else None
+    if graph is not None:
+        if graph.get("demo_label") != PHRASE:
+            gaps.append("metagraph.demo_label")
+        for node in graph.get("nodes") or []:
+            props = node.get("props") if isinstance(node, dict) else None
+            if isinstance(props, dict) and "max_speed_kmh" in props and props.get("demo_label") != PHRASE:
+                gaps.append("metagraph trip node")
+                break
+    return gaps
+
+
 def self_check():
     over = speeds({"speed_kmh": [50, 107.4], "wind_speed_kmh": 140, "v_dash_ms": 10})
     peaks = [n for _, n in over]
@@ -91,6 +130,10 @@ def self_check():
     assert not coord_keys({"x_m": 12.0, "y_m": 4.0, "v_dash_ms": 20})
     assert trace_text('{"lat": 1}') == ["lat"]
     assert trace_text('{"trace": "local-metres", "synthetic": true}') == []
+    bare = {"physics_trips": {"trips": [{"series": {"speed_kmh": [40]}, "pv_points": [{}], "fit": {}}]}, "source": {}}
+    assert "source.demo_label" in label_gaps(bare)
+    labeled = {"source": {"demo_label": PHRASE}, "physics_trips": {"demo_label": PHRASE, "trips": [{"demo_label": PHRASE, "series": {"speed_kmh": [40]}, "fit": {"demo_label": PHRASE}, "pv_points": [{"demo_label": PHRASE}]}]}}
+    assert label_gaps(labeled) == []
 
 
 def load_json(path):
@@ -141,6 +184,13 @@ def main():
             failures.append("%s peaks at %.1f km/h" % (os.path.relpath(label, ROOT) if label.startswith(ROOT) else label, peak))
         if strict and coord_keys(doc):
             failures.append("%s has lat/lon fields" % os.path.relpath(label, ROOT))
+        if strict and str(label).endswith("legal-speed.json"):
+            if not (isinstance(doc, dict) and doc.get("synthetic") is True):
+                failures.append("%s is not marked synthetic" % os.path.relpath(label, ROOT))
+        gaps = label_gaps(doc) if not strict else []
+        if gaps:
+            shown = os.path.relpath(label, ROOT) if str(label).startswith(ROOT) else label
+            failures.append("%s missing %s" % (shown, ", ".join(gaps[:6])))
     if failures:
         print("FAIL  public fixtures stay at or under 100 km/h and replay traces carry no coordinates")
         for line in failures:

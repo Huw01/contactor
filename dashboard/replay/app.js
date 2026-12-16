@@ -1302,7 +1302,7 @@ card.addEventListener("transitionend", () => {
 function describe(drive) {
   driveMeta = drive || null;
   const kicker = document.getElementById("card-kicker");
-  kicker.textContent = drive && drive.synthetic ? "Synthetic telemetry" : "Real telemetry";
+  kicker.textContent = drive && drive.synthetic ? "synthetic" : "Real telemetry";
   document.getElementById("card-sub").textContent = "calculated vs inferred labeled";
 }
 
