@@ -56,7 +56,7 @@ flowchart LR
   S -->|"episodes only"| N[("Neo4j metagraph")]
   S --> A["contactor serve (read-only API)"]
   N -.-> A
-  A --> D["Dashboard: Lab / Drives / Cockpit / Consumer / Wiki"]
+  A --> D["Dashboard: Lab / Drives / Cockpit / Consumer / Wiki / Dashcam"]
   O["Open-Meteo weather"] --> C
 ```
 
@@ -83,8 +83,9 @@ The code finds your data through one variable and ships only *templates* (`confi
 
 | Path | What |
 |---|---|
-| `engine/` | The one `contactor` binary: engine (`server.log` to SQLite to Neo4j), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`. Tests and a Python parity harness. |
-| `dashboard/` | Cockpit, consumer, wiki, and `/replay` (wasm-driven Juniper view). `api/` holds the contract, JSON schema, and replay fixture. Embedded in the binary at build time. |
+| `engine/` | The one `contactor` binary: engine (`server.log` to SQLite to Neo4j), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`, `contactor dashcam`. Tests and a Python parity harness. |
+| `dashboard/` | Cockpit, consumer, wiki, `/replay` (wasm-driven Juniper view), and `/dashcam` (local MP4 SEI preview). `api/` holds the contract, JSON schema, and replay fixture. Embedded in the binary at build time. |
+| `dashcam/` | Dashcam MP4 SEI parser. Native library for the CLI and `wasm32-unknown-unknown` for `/dashcam`. |
 | `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 157 states, 0 violations. |
 | `formal/layers/contactor-precharge/` | HV contactor and precharge TLA+ layer. |
 | `formal/brake-economics/` | Friction-versus-regen bookkeeping, checked by TLC. |
@@ -101,6 +102,8 @@ The code finds your data through one variable and ships only *templates* (`confi
 Decode a VIN: `contactor decode-vin <VIN>` (JSON out; `--self-test` runs the 16 synthetic cases).
 
 Critical windows from a telemetry DB or a 30-36 Hz dashcam JSONL stream: `contactor critical-segments --db PATH` or `--jsonl PATH` (`--self-test` uses synthetic frames only). The same summary is `GET /api/critical-segments` on `contactor serve`. Absolute GPS is not emitted.
+
+Dashcam clip import (local file only): `contactor dashcam <file.mp4> [more.mp4 ...] --format csv|json [--out PATH]`. See [docs/dashcam.md](docs/dashcam.md). The same parser runs in the browser at `/dashcam`.
 
 ## Make targets
 

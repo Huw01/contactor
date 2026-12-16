@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const USAGE: &str = "usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline] [--dry-run]\n       contactor serve [--help]\n       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR]\n       contactor decode-vin <VIN> [--json] | --self-test\n       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] | --self-test";
+const USAGE: &str = "usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline] [--dry-run]\n       contactor serve [--help]\n       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR]\n       contactor decode-vin <VIN> [--json] | --self-test\n       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] | --self-test\n       contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]";
 
 #[derive(Default)]
 struct Args {
@@ -60,6 +60,7 @@ fn main() {
         Some("tiles") => std::process::exit(contactor::tiles::run(&argv[1..])),
         Some("decode-vin") => std::process::exit(contactor::vin::run_cli(&argv[1..])),
         Some("critical-segments") => std::process::exit(contactor::critical_events::run_cli(&argv[1..])),
+        Some("dashcam") => std::process::exit(contactor_dashcam::run_cli(&argv[1..])),
         _ => {}
     }
     let a = match parse_args() {

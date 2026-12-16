@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Contactor · Dashcam</title>
+<style>
+:root{--bg:#070b11;--pn:#10161f;--pn2:#17202b;--ln:#243140;--tx:#d5dee8;--hi:#f2f6fb;--mu:#8b9aab;--cy:#7eb6d6}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+a{color:var(--cy);text-decoration:none}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 22px;border-bottom:1px solid var(--ln)}
+.brand{font:600 13px/1 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--hi)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a{color:var(--mu);font:600 11px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;padding:8px 10px;border-radius:999px}
+nav a.on,nav a:hover{color:var(--hi);background:var(--pn2)}
+main{padding:18px 22px 40px;max-width:1100px}
+h1{margin:0 0 6px;font-size:22px;color:var(--hi)}
+.lead,.note{color:var(--mu);font-size:13px}
+.drop{margin:16px 0;padding:28px 16px;border:1px dashed var(--ln);border-radius:16px;background:var(--pn);text-align:center}
+.drop.over{border-color:var(--cy);background:var(--pn2)}
+input[type=file]{margin-top:10px;color:var(--mu)}
+.clip{margin-top:18px;background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:14px 16px}
+.clip h2{margin:0 0 6px;font-size:16px;color:var(--hi)}
+table{width:100%;border-collapse:collapse;font:12px/1.35 ui-monospace,monospace;margin-top:10px}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--ln);white-space:nowrap}
+th{color:var(--mu);font-weight:600}
+.err{color:#e08a7a}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Contactor</div>
+  <nav aria-label="Views"><a href="/">Lab</a><a href="/drives">Drives</a><a href="/cockpit">Cockpit</a><a href="/consumer">Consumer</a><a href="/wiki">Wiki</a><a href="/replay">Replay</a><a href="/dashcam" class="on" aria-current="page">Dashcam</a></nav>
+</header>
+<main>
+  <h1>Dashcam clip</h1>
+  <p class="lead">Reads the SEI telemetry in a Tesla MP4 on this machine. Nothing is uploaded.</p>
+  <p class="note">Firmware 2025.44.25 or later, HW3 or newer. A parked clip may have no SEI. This preview is the first rows only.</p>
+  <div class="drop" id="drop">
+    <div>Drop an MP4 here</div>
+    <input id="file" type="file" accept="video/mp4,.mp4">
+  </div>
+  <div id="out"></div>
+</main>
+<script type="module">
+import init, { parse_mp4 } from "/dashcam/contactor_dashcam.js";
+const ready = init();
+const drop = document.getElementById("drop");
+const file = document.getElementById("file");
+const out = document.getElementById("out");
+
+function cell(v) {
+  if (v === null || v === undefined) return "";
+  return String(v);
+}
+function preview(name, doc) {
+  const box = document.createElement("section");
+  box.className = "clip";
+  const h = document.createElement("h2");
+  h.textContent = name;
+  box.appendChild(h);
+  const p = document.createElement("p");
+  p.className = "note";
+  if (doc.result === "error") {
+    p.className = "err";
+    p.textContent = doc.message || doc.error || "parse error";
+    box.appendChild(p);
+    return box;
+  }
+  const v = doc.video || {};
+  const n = (doc.frames || []).length;
+  const bits = [doc.result, n + " frames"];
+  if (v.width && v.height) bits.push(v.width + "×" + v.height);
+  if (v.duration_s != null) bits.push(v.duration_s + " s");
+  p.textContent = bits.join(" · ");
+  box.appendChild(p);
+  if (doc.explanation) {
+    const e = document.createElement("p");
+    e.className = "note";
+    e.textContent = doc.explanation;
+    box.appendChild(e);
+  }
+  const rows = (doc.frames || []).slice(0, 12);
+  if (rows.length) {
+    const table = document.createElement("table");
+    const head = ["#", "t_s", "gear", "m/s", "km/h", "brake", "autopilot"];
+    table.innerHTML = "<thead><tr>" + head.map(function (c) { return "<th>" + c + "</th>"; }).join("") + "</tr></thead>";
+    const body = document.createElement("tbody");
+    rows.forEach(function (r) {
+      const sei = r.sei || {};
+      const tr = document.createElement("tr");
+      [r.index, r.t_s, sei.gear_state, sei.vehicle_speed_mps, r.speed_kmh, sei.brake_applied, sei.autopilot_state].forEach(function (value) {
+        const td = document.createElement("td");
+        td.textContent = cell(value);
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    box.appendChild(table);
+    if (n > rows.length) {
+      const more = document.createElement("p");
+      more.className = "note";
+      more.textContent = "Showing " + rows.length + " of " + n + ".";
+      box.appendChild(more);
+    }
+  }
+  return box;
+}
+async function run(list) {
+  await ready;
+  out.replaceChildren();
+  for (const item of list) {
+    try {
+      const bytes = new Uint8Array(await item.arrayBuffer());
+      const doc = JSON.parse(parse_mp4(bytes));
+      out.appendChild(preview(item.name, doc));
+    } catch (err) {
+      const box = document.createElement("section");
+      box.className = "clip";
+      const p = document.createElement("p");
+      p.className = "err";
+      p.textContent = item.name + ": " + err;
+      box.appendChild(p);
+      out.appendChild(box);
+    }
+  }
+}
+file.addEventListener("change", function () { if (file.files.length) run(file.files); });
+drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
+drop.addEventListener("drop", function (e) {
+  e.preventDefault();
+  drop.classList.remove("over");
+  if (e.dataTransfer.files.length) run(e.dataTransfer.files);
+});
+</script>
+</body>
+</html>

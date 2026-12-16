@@ -50,5 +50,29 @@ else
   fail=1
 fi
 
+run "dashcam cargo test --locked" bash -c 'cd dashcam && cargo test --locked'
+run "dashcam cargo test --release --locked" bash -c 'cd dashcam && cargo test --release --locked'
+run "dashcam cargo clippy" bash -c 'cd dashcam && cargo clippy --all-targets --locked -- -D warnings'
+run "dashcam wasm32 clippy" bash -c 'cd dashcam && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings'
+
+echo "== wasm32 dashcam package (remap CARGO_HOME and the repo root)"
+if make dashcam-wasm "DASHCAM_OUT=$out"; then
+  for f in contactor_dashcam_bg.wasm contactor_dashcam.js; do
+    if cmp -s "$out/$f" "dashboard/dashcam/$f"; then
+      echo "PASS  dashboard/dashcam/$f matches the remapped build"
+    else
+      echo "FAIL  dashboard/dashcam/$f drifted from the remapped wasm32 build" >&2
+      if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$out/$f" "dashboard/dashcam/$f" >&2 || true
+      fi
+      echo "  refresh with: make dashcam-wasm" >&2
+      fail=1
+    fi
+  done
+else
+  echo "FAIL  make dashcam-wasm" >&2
+  fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then echo "verify-kernel: PASS"; else echo "verify-kernel: FAILED" >&2; fi
 exit "$fail"
