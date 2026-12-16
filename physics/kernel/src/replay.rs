@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(v["ok"], true);
         assert!(keys_clean(&v));
         let peak = v["peak_v_ms"].as_f64().unwrap();
-        assert!(peak > 25.0 && peak < 40.0, "{peak}");
+        assert!(peak > 24.0 && peak * 3.6 < 95.0, "{peak}");
         assert_eq!(v["stride"], 28);
         let cf = &v["counterfactuals"];
         assert!((cf["mu_cold"].as_f64().unwrap() - 0.35).abs() < 1e-12);
@@ -629,9 +629,9 @@ mod tests {
         let cap = delta("speed-capped");
         assert!(regen > cold + 5.0, "regen {regen} cold {cold}");
         assert!(cold > 5.0, "{cold}");
-        assert!(cap < -5.0, "{cap}");
+        assert!(cap < -2.0, "{cap}");
         let obs = cf["observed_stop_m"].as_f64().unwrap();
-        assert!(obs > 30.0 && obs < 160.0, "{obs}");
+        assert!(obs > 20.0 && obs < 220.0, "{obs}");
         let cold_s = scenarios.iter().find(|s| s["id"] == "cold-road").unwrap();
         let re = cold_s["ribbon_east_m"].as_array().unwrap();
         let rn = cold_s["ribbon_north_m"].as_array().unwrap();

@@ -248,6 +248,10 @@
       "synthetic": {
        "type": "boolean"
       },
+      "demo_label": {
+       "type": "string",
+       "const": "demo data, speed-rescaled"
+      },
       "db_basename": {
        "type": [
         "string",
@@ -1738,6 +1742,10 @@
     "physics_trips": {
      "type": "object",
      "properties": {
+      "demo_label": {
+       "type": "string",
+       "const": "demo data, speed-rescaled"
+      },
       "model": {
        "type": "object",
        "properties": {
@@ -1906,6 +1914,10 @@
          "synthetic": {
           "type": "boolean"
          },
+         "demo_label": {
+          "type": "string",
+          "const": "demo data, speed-rescaled"
+         },
          "decomposition": {
           "type": [
            "object",
@@ -2022,6 +2034,10 @@
              "number",
              "null"
             ]
+           },
+           "demo_label": {
+            "type": "string",
+            "const": "demo data, speed-rescaled"
            }
           },
           "required": [
@@ -2066,6 +2082,10 @@
             },
             "clean": {
              "type": "boolean"
+            },
+            "demo_label": {
+             "type": "string",
+             "const": "demo data, speed-rescaled"
             }
            },
            "required": [
@@ -2949,6 +2969,10 @@
       "scope": {
        "type": "string"
       },
+      "demo_label": {
+       "type": "string",
+       "const": "demo data, speed-rescaled"
+      },
       "label_map_note": {
        "type": "string"
       },
@@ -3653,6 +3677,10 @@
                "number",
                "null"
               ]
+             },
+             "demo_label": {
+              "type": "string",
+              "const": "demo data, speed-rescaled"
              },
              "avg_temp_c": {
               "type": [

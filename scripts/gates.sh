@@ -46,6 +46,7 @@ gate "cargo test --locked"                       bash -c 'cd engine && cargo tes
 gate "physics/kernel (test, clippy, parity, wasm)" scripts/verify-kernel.sh
 gate "scripts/lint-invariants.sh"                scripts/lint-invariants.sh
 gate "scripts/check-api-schema.py (fixture)"     python3 scripts/check-api-schema.py
+gate "scripts/check-public-fixtures.py"         python3 scripts/check-public-fixtures.py
 gate "scripts/verify-insights.sh"                scripts/verify-insights.sh
 gate "scripts/verify-tla.sh --full"              scripts/verify-tla.sh --full
 if [ "$PERSONAL" = 1 ] && ! denylist_present; then

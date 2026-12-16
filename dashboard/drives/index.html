@@ -110,7 +110,7 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
     detail.innerHTML = "";
     var kicker = document.createElement("div");
     kicker.className = "tag";
-    kicker.textContent = d.synthetic ? "Synthetic demo" : "Real telemetry";
+    kicker.textContent = d.synthetic ? "demo data, speed-rescaled" : "Real telemetry";
     var h = document.createElement("h1");
     h.textContent = text(d.started_at);
     var p = document.createElement("p");
@@ -159,6 +159,9 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
     return r.json();
   }).then(function (doc) {
     drives = (doc && doc.drives) || [];
+    if (drives.length && drives.every(function (d) { return d.synthetic; })) {
+      document.querySelector("p.lead").textContent = "demo data, speed-rescaled. Stats and insights stay here. The 3D replay is 1:1 and opens with the ends withheld.";
+    }
     renderList();
     if (drives[0]) select(drives[0].id);
   }).catch(function () {

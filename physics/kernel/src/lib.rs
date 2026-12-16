@@ -4,6 +4,8 @@ mod counterfactual;
 mod error;
 mod ghost_track;
 mod grade;
+#[cfg(not(target_arch = "wasm32"))]
+mod legal_drive;
 mod ode;
 mod privacy;
 mod replay;
@@ -22,6 +24,8 @@ pub use const_set::{
 pub use counterfactual::solve_counterfactual_json;
 pub use error::{fused_var, ivw, sigma_quad};
 pub use grade::rts_grade;
+#[cfg(not(target_arch = "wasm32"))]
+pub use legal_drive::legal_drive_json;
 pub use ode::{accel, dash_accel, f_aero, rk4, DriveStep, Vehicle};
 pub use privacy::{relative_track_from_degrees, strip_local, LocalMeters};
 pub use replay::{replay_json, Replay};
