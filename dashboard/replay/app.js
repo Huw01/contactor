@@ -1,14 +1,11 @@
 import * as THREE from "/replay/three.module.js";
-import init, { replay } from "/replay/contactor_physics.js";
+import init, { replay, solve_counterfactual_json } from "/replay/contactor_physics.js";
 import { attachCounterfactuals, loadLegalPreset } from "/replay/counterfactual.js";
 import { resolveJuniper } from "/replay/spec.js";
-import { hasGlbWheels, parseGlb, placeCentered, spinGlbWheels } from "/replay/glb.js";
+import { hasGlbWheels, parseGlb, placeContract, spinGlbWheels, tireRadiusM, wheelAngleRad } from "/replay/glb.js";
 
-const CURB_MASS_KG = 1992;
-const ROTATION = 0.04;
 const G_MPS2 = 9.80665;
 const AX_GLITCH = -21.4;
-const MASS_EFF = CURB_MASS_KG * (1 + ROTATION);
 const HUD_KEY = "contactor.replay.hud";
 const GRAPH_DEFS = [
   { id: "speed", label: "Speed", unit: "km/h", kind: "calculated", color: "#f4f7fb" },
@@ -31,25 +28,46 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor(0x0a0b0e, 1);
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0a0b0e, 0.011);
-scene.add(new THREE.AmbientLight(0xc5d0dc, 0.55));
-const sun = new THREE.DirectionalLight(0xfff4e8, 2.15);
-sun.position.set(18, 28, 12);
-scene.add(sun);
-const rim = new THREE.DirectionalLight(0x50e6dc, 0.55);
-rim.position.set(-16, 8, -18);
+scene.add(new THREE.HemisphereLight(0xf4f7fb, 0x1c1e24, 0.28));
+const key = new THREE.DirectionalLight(0xfff1e4, 2.35);
+key.position.set(6.2, 10.5, 4.2);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.bias = -0.0002;
+key.shadow.normalBias = 0.035;
+key.shadow.radius = 3.5;
+const shadowCam = key.shadow.camera;
+shadowCam.near = 0.4;
+shadowCam.far = 36;
+shadowCam.left = -7;
+shadowCam.right = 7;
+shadowCam.top = 7;
+shadowCam.bottom = -7;
+shadowCam.updateProjectionMatrix();
+scene.add(key);
+scene.add(key.target);
+const fill = new THREE.DirectionalLight(0xd5e0ee, 0.72);
+fill.position.set(-7.5, 5.5, -3.5);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0x9fd8d4, 0.32);
+rim.position.set(-3, 4, -12);
 scene.add(rim);
 
 const ground = new THREE.Mesh(
   new THREE.CircleGeometry(900, 64),
-  new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 1, metalness: 0 })
+  new THREE.MeshStandardMaterial({ color: 0x3c4450, roughness: 0.92, metalness: 0.04 })
 );
 ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
 scene.add(ground);
+installEnvironment();
 
 const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.08, 900);
 camera.position.set(0, 3.2, 11);
@@ -85,8 +103,147 @@ let markers = [];
 let detailOpen = false;
 let last = performance.now();
 let cardTimer = 0;
-const smoke = { frames: 0, ready: false };
+const smoke = {
+  frames: 0,
+  ready: false,
+  env: scene.environment != null,
+  tone: renderer.toneMapping === THREE.ACESFilmicToneMapping ? "ACESFilmic" : "",
+  output: renderer.outputColorSpace === THREE.SRGBColorSpace ? "srgb" : "",
+  glb: false,
+};
 window.__replaySmoke = smoke;
+let curbKg = null;
+let gamma = null;
+let massEffKg = null;
+
+function roomEnvironment() {
+  // Studio PMREM room. Same layout as three.js r170 RoomEnvironment (MIT), from model-viewer EnvironmentScene.
+  const geometry = new THREE.BoxGeometry();
+  geometry.deleteAttribute("uv");
+  const roomMaterial = new THREE.MeshStandardMaterial({ side: THREE.BackSide });
+  const boxMaterial = new THREE.MeshStandardMaterial();
+  const env = new THREE.Scene();
+  const mainLight = new THREE.PointLight(0xffffff, 900, 28, 2);
+  mainLight.position.set(0.418, 16.199, 0.300);
+  env.add(mainLight);
+  const room = new THREE.Mesh(geometry, roomMaterial);
+  room.position.set(-0.757, 13.219, 0.717);
+  room.scale.set(31.713, 28.305, 28.591);
+  env.add(room);
+  [
+    [-10.906, 2.009, 1.846, 0, -0.195, 0, 2.328, 7.905, 4.651],
+    [-5.607, -0.754, -0.758, 0, 0.994, 0, 1.970, 1.534, 3.955],
+    [6.167, 0.857, 7.803, 0, 0.561, 0, 3.927, 6.285, 3.687],
+    [-2.017, 0.018, 6.124, 0, 0.333, 0, 2.002, 4.566, 2.064],
+    [2.291, -0.756, -2.621, 0, -0.286, 0, 1.546, 1.552, 1.496],
+    [-2.193, -0.369, -5.547, 0, 0.516, 0, 3.875, 3.487, 2.986],
+  ].forEach((b) => {
+    const mesh = new THREE.Mesh(geometry, boxMaterial);
+    mesh.position.set(b[0], b[1], b[2]);
+    mesh.rotation.set(b[3], b[4], b[5]);
+    mesh.scale.set(b[6], b[7], b[8]);
+    env.add(mesh);
+  });
+  const area = (intensity, x, y, z, sx, sy, sz) => {
+    const material = new THREE.MeshBasicMaterial();
+    material.color.setScalar(intensity);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    env.add(mesh);
+  };
+  area(50, -16.116, 14.37, 8.208, 0.1, 2.428, 2.739);
+  area(50, -16.109, 18.021, -8.207, 0.1, 2.425, 2.751);
+  area(17, 14.904, 12.198, -1.832, 0.15, 4.265, 6.331);
+  area(43, -0.462, 8.89, 14.520, 4.38, 5.441, 0.088);
+  area(20, 3.235, 11.486, -12.541, 2.5, 2.0, 0.1);
+  area(100, 0.0, 20.0, 0.0, 1.0, 0.1, 1.0);
+  env.dispose = () => {
+    const resources = new Set();
+    env.traverse((object) => {
+      if (!object.isMesh) return;
+      resources.add(object.geometry);
+      resources.add(object.material);
+    });
+    resources.forEach((resource) => resource.dispose());
+  };
+  return env;
+}
+
+function installEnvironment() {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = roomEnvironment();
+  scene.environment = pmrem.fromScene(room, 0.04).texture;
+  scene.environmentIntensity = 0.9;
+  room.dispose();
+  pmrem.dispose();
+}
+
+function contactShadow() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext("2d");
+  const grd = g.createRadialGradient(128, 128, 16, 128, 128, 122);
+  grd.addColorStop(0, "rgba(0,0,0,0.78)");
+  grd.addColorStop(0.42, "rgba(0,0,0,0.4)");
+  grd.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.4, 2.6),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9 })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.03;
+  mesh.renderOrder = 1;
+  mesh.userData.contact = true;
+  return mesh;
+}
+
+function shadowCasters(obj) {
+  obj.traverse((n) => {
+    if (!n.isMesh || n.userData.contact) return;
+    n.castShadow = true;
+    n.receiveShadow = true;
+  });
+}
+
+function aimKey(pos) {
+  key.target.position.set(pos.x, pos.y + 0.7, pos.z);
+  key.position.set(pos.x + 6.2, pos.y + 10.5, pos.z + 4.2);
+}
+
+function groupedKg(kg) {
+  return String(Math.round(kg)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function applyMassLabel() {
+  const el = document.getElementById("mass-label");
+  if (!el || curbKg == null) return;
+  el.textContent = `${groupedKg(curbKg)} kg curb, no occupants`;
+}
+
+function readKernelMass() {
+  const probe = JSON.stringify({
+    target_speed_ms: 10,
+    samples: [
+      { t_s: 0, v_ms: 10, pack_power_w: 0, grade_pct: 0 },
+      { t_s: 1, v_ms: 10, pack_power_w: 0, grade_pct: 0 },
+    ],
+  });
+  let out = null;
+  try { out = JSON.parse(solve_counterfactual_json(probe)); } catch (e) { out = null; }
+  const veh = out && out.ok && out.vehicle;
+  if (!veh || !Number.isFinite(veh.mass_kg) || !Number.isFinite(veh.gamma) || !Number.isFinite(veh.mass_eff_kg)) return;
+  curbKg = veh.mass_kg;
+  gamma = veh.gamma;
+  massEffKg = veh.mass_eff_kg;
+  smoke.curbKg = curbKg;
+  smoke.gamma = gamma;
+  applyMassLabel();
+}
 
 function mm(v) { return v * 0.001; }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -285,6 +442,7 @@ function makeCar(ghost, wireColor) {
   const trackF = mm(spec.track_front_mm);
   const trackR = mm(spec.track_rear_mm);
   const tireR = mm(spec.tire_od_mm) / 2;
+  const spinR = tireRadiusM(spec) || tireR;
   const tireW = mm(spec.tire_width_mm);
   const packH = mm(spec.pack_height_mm);
   const x0 = -(wb / 2 + orr);
@@ -457,7 +615,7 @@ function makeCar(ghost, wireColor) {
   group.userData.belly = belly;
   group.userData.packMat = packMat;
   group.userData.blurMat = blurMat;
-  group.userData.tireR = tireR;
+  group.userData.tireR = spinR;
   group.userData.contacts = wheels.map((w) => mounts[wheels.indexOf(w)].position.clone().setY(0.05));
   if (!ghost && !wire) {
     addRotors(group);
@@ -480,15 +638,18 @@ async function adoptModel(group) {
     const res = await fetch("/assets/model-y.glb", { cache: "no-store" });
     if (!res.ok) return;
     const buf = await res.arrayBuffer();
-    const model = parseGlb(THREE, buf);
+    const requested = new URLSearchParams(window.location.search).get("paint");
+    const model = await parseGlb(THREE, buf, { paint: requested || "" });
     if (!model) return;
-    placeCentered(THREE, model, spec);
+    placeContract(THREE, model, spec);
     group.userData.shell.forEach((mesh) => { mesh.visible = false; });
     if (hasGlbWheels(model)) group.userData.wheelMounts.forEach((mesh) => { mesh.visible = false; });
     group.add(model);
     group.userData.glb = model;
+    shadowCasters(model);
+    smoke.glb = true;
   } catch (e) {
-    return;
+    smoke.glb = false;
   }
 }
 
@@ -534,7 +695,8 @@ function buildPath() {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.96, metalness: 0 }));
+  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x46505c, roughness: 0.94, metalness: 0.02 }));
+  road.receiveShadow = true;
   scene.add(road);
   const linePos = [];
   for (let i = 0; i < count; i += 1) linePos.push(at(i, "east_m"), at(i, "up_m") + 0.05, -at(i, "north_m"));
@@ -664,7 +826,7 @@ function updateForces(i, u) {
   if (!arrows) return;
   const a = accelAt(i);
   const power = mix(i, u, "p_wheel_w");
-  const per = a == null ? 0 : (MASS_EFF * a) / 4;
+  const per = a == null || massEffKg == null ? 0 : (massEffKg * a) / 4;
   const len = Math.min(6, Math.abs(per) / 1000);
   let color = 0x7f8a96;
   if (a != null && a > 0.15 && power >= -50) color = 0xff5c38;
@@ -1098,7 +1260,9 @@ function openDetail(sim) {
   const pedal = signalAt(signalById("pedal_pct"), t);
   if (pedal) add("Accelerator", `${pedal.v.toFixed(0)}`, provenanceBits(pedal.interpolated, "telemetry"));
   const mass = document.createElement("li");
-  mass.appendChild(tag("1,992 kg curb, no occupants. Wheel force uses that curb mass and the kernel rotational factor 0.04. Aero and rolling resistance are the kernel forces."));
+  const kg = curbKg == null ? "curb" : `${groupedKg(curbKg)} kg curb`;
+  const factor = gamma == null ? "the kernel rotational factor" : `the kernel rotational factor ${gamma.toFixed(2)}`;
+  mass.appendChild(tag(`${kg}, no occupants. Wheel force uses that curb mass and ${factor}. Aero and rolling resistance are the kernel forces.`));
   list.appendChild(mass);
   const raw = apiSamples.filter((s) => !s.interpolated);
   const around = raw.filter((s) => Math.abs(s.t_s - t) < 40).slice(0, 6);
@@ -1301,9 +1465,10 @@ function tick(now) {
       place(ghostCar, mix(i, u, "ghost_east_m"), mix(i, u, "ghost_north_m"), mix(i, u, "ghost_up_m"), aimed.yaw, grade);
     }
     const v = mix(i, u, "v_real_ms");
-    const angle = mix(i, u, "s_m") / realCar.userData.tireR;
+    const distance = mix(i, u, "s_m");
+    const angle = -wheelAngleRad(distance, realCar.userData.tireR);
     realCar.userData.wheels.forEach((w) => { w.rotation.z = angle; });
-    if (realCar.userData.glb) spinGlbWheels(THREE, realCar.userData.glb, angle);
+    if (realCar.userData.glb) spinGlbWheels(THREE, realCar.userData.glb, distance);
     const kmh = v * 3.6;
     const blur = clamp((kmh - 24) / 46, 0, 1);
     if (realCar.userData.blurMat) realCar.userData.blurMat.opacity = blur * 0.55;
@@ -1363,6 +1528,7 @@ function tick(now) {
     camera.lookAt(lookTarget);
     smoke.frames += 1;
   }
+  if (realCar) aimKey(realCar.position);
   if (cf) cf.hud({ paused: !playing, bench: false });
   renderer.render(scene, camera);
 }
@@ -1397,6 +1563,7 @@ async function loadLatest() {
 
 const boot = async () => {
   await init();
+  readKernelMass();
   const doc = await fetch("/replay/juniper.json").then((r) => r.json());
   spec = resolveJuniper(doc);
   smoke.variant = spec && spec.variant;
@@ -1408,6 +1575,8 @@ const boot = async () => {
     return;
   }
   realCar = makeCar(false);
+  realCar.add(contactShadow());
+  shadowCasters(realCar);
   ghostCar = makeCar(true);
   ghostCar.scale.setScalar(1);
   scene.add(realCar);

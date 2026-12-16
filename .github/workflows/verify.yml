@@ -7,6 +7,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
+      # 2026-12-16: github.com/tlaplus/tlaplus tag v1.8.0 replaced tla2tools.jar.
+      # The download matches that release's asset digest and the sha1 published in the release notes.
+      # Pin moved from a44d1d017b5f3c3c3e55434793e4ab35e740d08f3da2327b4733a184f90ed8b6.
       - name: Get TLC v1.8.0 (sha256-pinned)
         run: scripts/fetch-tla-tools.sh
       - uses: dtolnay/rust-toolchain@1.100.1
