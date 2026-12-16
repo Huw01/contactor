@@ -59,7 +59,12 @@ h1{margin:0;font:600 clamp(56px,7vw,108px)/.86 var(--disp);letter-spacing:.01em;
 .ring{width:54px;height:54px}
 .ring circle{fill:none;stroke:rgba(255,255,255,.16);stroke-width:3}
 html.light .ring circle{stroke:rgba(16,24,32,.12)}
-.ring .val{stroke:var(--mint);stroke-linecap:round;transform:rotate(-90deg);transform-origin:18px 18px}
+.ring .val{stroke:var(--mint);stroke-linecap:round}
+.mk{width:16px;height:16px;border-radius:50%;border:3px solid #fff;background:#c7d0dc;box-shadow:0 0 0 6px rgba(199,208,220,.35)}
+.mk.driving{background:#6fb4ff;box-shadow:0 0 0 6px rgba(111,180,255,.35)}
+.mk.charging{background:#ffc15a;box-shadow:0 0 0 6px rgba(255,193,90,.45)}
+.mk.asleep,.mk.parked{background:#c7d0dc}
+.mkc{width:14px;height:14px;border-radius:50%;background:#ffc15a;border:2px solid #fff}
 .cta{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
 .btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:12px 18px;border:1px solid var(--line);background:var(--glass);text-decoration:none;font:600 16px/1 var(--disp);letter-spacing:.08em;text-transform:uppercase}
 .btn.primary{background:var(--mint);color:#04110f;border-color:var(--mint)}
