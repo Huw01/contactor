@@ -27,6 +27,7 @@ jobs:
           cargo run --locked --quiet -- decode-vin --self-test
           cargo build --release --locked
       - run: python3 scripts/check-api-schema.py
+      - run: python3 scripts/check-public-fixtures.py
       - run: scripts/lint-invariants.sh
       - run: scripts/verify-tla.sh --full
       - run: scripts/verify-insights.sh

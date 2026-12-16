@@ -13,6 +13,7 @@ const HVAC_PRE_W: f64 = 3500.0;
 const PACK_HEAT_W: f64 = 2500.0;
 pub const CDA_PRIOR: f64 = 0.58;
 pub const CRR_PRIOR: f64 = 0.0095;
+const STACK_CRUISE_KMH: f64 = 95.0;
 
 pub fn hvac_leaf(state: &str) -> &str {
     let s = state.trim();
@@ -199,7 +200,7 @@ pub fn pv_and_fit(tr: &Trace) -> (Vec<Value>, Value) {
 }
 
 pub fn model_stack_wh_km(temp_c: f64) -> Value {
-    let (v_kmh, headwind_kmh) = (105.0, 0.0);
+    let (v_kmh, headwind_kmh) = (STACK_CRUISE_KMH, 0.0);
     let v = v_kmh / 3.6;
     let rho = 101000.0 / (287.05 * (temp_c + 273.15));
     let crr = 0.0092 * (1.0 + 0.0075 * (15.0 - temp_c).max(0.0));
