@@ -367,15 +367,26 @@ impl<S: GraphSink> Engine<S> {
                 self.step(vin, ts, st, Event::Gear(gear), &at)?;
             }
         }
-        if let Some(cs) = sigs.get("DetailedChargeState").or_else(|| sigs.get("ChargeState")) {
+        let detailed = sigs.get("DetailedChargeState").map(|cs| {
             let raw = value_str(cs);
-            let s = norm_enum(norm_enum(&raw, "DetailedChargeState"), "ChargeState").to_string();
+            norm_enum(&raw, "DetailedChargeState").to_string()
+        });
+        let closed = detailed.as_deref().is_some_and(|s| matches!(ChargeEvent::parse(s), ChargeEvent::End(_)));
+        if let Some(s) = detailed {
             st.charge_state = Some(s.clone());
             let ev = ChargeEvent::parse(&s);
             let key = self.vehicle_key(vin)?;
-                let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
+            let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
             self.step(vin, ts, st, Event::Charge(ev), &at)?;
             if ev == ChargeEvent::Charging && st.active.episode(EpisodeKind::Charge).is_some() {
+                st.last_charging_ts = Some(ts);
+            }
+        }
+        if !closed && crate::charge::frame_power_open(sigs) {
+            let key = self.vehicle_key(vin)?;
+            let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
+            self.step(vin, ts, st, Event::Charge(ChargeEvent::Charging), &at)?;
+            if st.active.episode(EpisodeKind::Charge).is_some() {
                 st.last_charging_ts = Some(ts);
             }
         }
@@ -794,38 +805,33 @@ impl<S: GraphSink> Engine<S> {
 
     fn close_charge(&mut self, vin: &str, ts: i64, st: &mut VehicleState, c: &Episode, end_state: ChargeEnd) -> R<()> {
         let t0 = c.start;
-        let lp: Option<i64> = self
-            .db
-            .query_row(
-                "SELECT max(ts) FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name IN ('DCChargingPower','ACChargingPower') AND num>0 AND ts BETWEEN ? AND ?",
-                params![vin, t0, ts],
-                |r| r.get(0),
-            )
-            .s()?;
-        let t_end = lp.filter(|&t| t != 0).or(st.last_charging_ts).unwrap_or(ts);
+        let t_end = ts;
         let (soc0, soc1) = (self.val(vin, "Soc", t0)?, self.val(vin, "Soc", t_end)?);
-        let dc: Vec<(i64, f64)> = self.nums(vin, "DCChargingPower", t0, t_end)?.into_iter().filter(|p| p.1 > 0.0).collect();
-        let ac: Vec<(i64, f64)> = self.nums(vin, "ACChargingPower", t0, t_end)?.into_iter().filter(|p| p.1 > 0.0).collect();
-        let mut kw: Vec<(i64, f64)> = dc.iter().chain(ac.iter()).copied().collect();
-        kw.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let dc: Vec<(i64, f64)> = self.nums(vin, "DCChargingPower", t0, t_end)?;
+        let ac: Vec<(i64, f64)> = self.nums(vin, "ACChargingPower", t0, t_end)?;
         let fast = self.exists("SELECT 1 FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name='FastChargerPresent' AND ts BETWEEN ? AND ? AND num=1 LIMIT 1", params![vin, t0, t_end])?;
-        let kind = if fast || (!dc.is_empty() && ac.is_empty()) { "DC" } else { "AC" };
-        let span = |s: &Self, n: &str| -> R<Option<f64>> {
-            let rs: Vec<f64> = s.nums(vin, n, t0, ts)?.into_iter().map(|(_, v)| v).collect();
-            Ok(if rs.len() >= 2 { Some(rs.iter().copied().fold(f64::MIN, f64::max) - rs.iter().copied().fold(f64::MAX, f64::min)) } else { None })
-        };
-        let e_in = span(self, if kind == "DC" { "DCChargingEnergyIn" } else { "ACChargingEnergyIn" })?;
+        let dc_pos = dc.iter().any(|p| p.1 > 0.0);
+        let ac_pos = ac.iter().any(|p| p.1 > 0.0);
+        let kind = if fast || (dc_pos && !ac_pos) { "DC" } else { "AC" };
+        let mut kw: Vec<(i64, f64)> = if kind == "DC" { dc } else { ac };
+        kw.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let counter = self.nums(vin, if kind == "DC" { "DCChargingEnergyIn" } else { "ACChargingEnergyIn" }, t0, t_end)?;
+        let energy = crate::charge::session_energy(&counter, &kw, t_end);
         let er = both(self.num(vin, "EnergyRemaining", t0)?, self.num(vin, "EnergyRemaining", t_end)?);
-        let e_added = e_in.or(er.map(|(a, b)| b - a));
+        let e_added = energy.kwh.or(er.map(|(a, b)| b - a));
+        let source = energy.source.or(er.map(|_| "calculated"));
+        let (rr0, rr1) = (self.num(vin, "RatedRange", t0)?, self.num(vin, "RatedRange", t_end)?);
+        let rated = both(rr0, rr1).map(|(a, b)| py_round((b - a) * MI, 1));
         let ftype = self.val(vin, "FastChargerType", t_end)?;
         let lim = self.num(vin, "ChargeLimitSoc", t_end)?;
         let pre = self.exists(
             "SELECT 1 FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name IN ('PreconditioningEnabled','BatteryHeaterOn') AND ts BETWEEN ? AND ? AND num=1 LIMIT 1",
             params![vin, t0, t_end],
         )?;
-        let step = (kw.len() / 60).max(1);
+        let positive: Vec<(i64, f64)> = kw.iter().copied().filter(|p| p.1 > 0.0).collect();
+        let step = (positive.len() / 60).max(1);
         let (mut curve_soc, mut curve_kw) = (Vec::new(), Vec::new());
-        for &(t, p) in kw.iter().step_by(step) {
+        for &(t, p) in positive.iter().step_by(step) {
             if let Some(s) = self.num(vin, "Soc", t)? {
                 curve_soc.push(s);
                 curve_kw.push(py_round(p, 2));
@@ -836,8 +842,10 @@ impl<S: GraphSink> Engine<S> {
             "fast_charger_type": ftype.as_ref().and_then(Val::txt), "duration_min": py_round((t_end - t0) as f64 / 60.0, 1),
             "plugged_until": iso(ts), "start_soc": opt_json(&soc0), "end_soc": opt_json(&soc1),
             "energy_added_kwh": e_added.map(|v| py_round(v, 3)),
+            "energy_source": source,
+            "rated_range_added_km": rated,
             "peak_kw": kw.iter().map(|p| p.1).reduce(f64::max).map(|v| py_round(v, 2)),
-            "avg_kw": avg(&kw.iter().map(|p| p.1).collect::<Vec<_>>()).map(|v| py_round(v, 2)),
+            "avg_kw": crate::charge::time_weighted_kw(&kw).map(|v| py_round(v, 2)),
             "preconditioned": pre, "charge_limit_soc": lim,
             "curve_soc": curve_soc, "curve_kw": curve_kw,
         }));
@@ -1513,5 +1521,115 @@ mod tests {
         let n = e.g.calls.len();
         assert_eq!(frame(&mut e, "V7", 1000, json!({"Gear": "ShiftStateP"})), 0);
         assert_eq!(e.g.calls.len(), n);
+    }
+
+    fn file_engine(path: &std::path::Path) -> Engine<FakeSink> {
+        let db = store::open_db(path).unwrap();
+        let mut e = Engine::new(db, FakeSink::default(), true, true);
+        e.fetch = Box::new(|_, _, _| Err("offline".into()));
+        e
+    }
+
+    fn num_of(p: &Map<String, Value>, k: &str) -> f64 {
+        p.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN)
+    }
+
+    #[test]
+    fn dc_fast_charge_keeps_the_tail_and_the_counter_reset() {
+        let path = std::env::temp_dir().join(format!("contactor-charge-{}-{}.db", std::process::id(), now_unix()));
+        let vin = "SYNTHCHARGE0000001";
+        let t0 = 1_700_000_000i64;
+        let end = t0 + 2640;
+        {
+            let mut e = file_engine(&path);
+            frame(&mut e, vin, t0 - 120, json!({"Gear": "ShiftStateP", "Soc": 22.6, "RatedRange": 80.0, "NominalFullPackEnergyKwh": 54.0, "ChargeState": "ChargeStateIdle", "PackVoltage": 390.0}));
+            frame(&mut e, vin, t0, json!({"DetailedChargeState": "DetailedChargeStateStarting", "FastChargerPresent": true, "FastChargerType": "FastChargerTesla", "BatteryHeaterOn": 1.0, "DCChargingPower": 10.0, "Soc": 22.6, "ChargeState": "ChargeStateClearFaults"}));
+            frame(&mut e, vin, t0 + 60, json!({"DetailedChargeState": "DetailedChargeStateCharging", "BatteryHeaterOn": 1.0, "DCChargingPower": 30.0, "DCChargingEnergyIn": 0.22, "Soc": 24.0}));
+            frame(&mut e, vin, t0 + 120, json!({"BatteryHeaterOn": 0.0, "DCChargingPower": 120.0, "Soc": 30.0}));
+            frame(&mut e, vin, t0 + 600, json!({"DCChargingPower": 100.0, "DCChargingEnergyIn": 10.0, "Soc": 40.0, "ChargeState": "ChargeStateIdle"}));
+            frame(&mut e, vin, t0 + 1000, json!({"ChargeState": "ChargeStateClearFaults"}));
+            frame(&mut e, vin, t0 + 1200, json!({"DCChargingPower": 80.0, "DCChargingEnergyIn": 22.0, "Soc": 55.0}));
+            frame(&mut e, vin, t0 + 1500, json!({"ChargeState": "ChargeStateIdle"}));
+            frame(&mut e, vin, t0 + 1800, json!({"DCChargingPower": 60.0, "DCChargingEnergyIn": 34.0, "Soc": 70.0}));
+            frame(&mut e, vin, t0 + 2100, json!({"DCChargingPower": 50.0, "DCChargingEnergyIn": 40.0, "Soc": 85.0}));
+            frame(&mut e, vin, t0 + 2200, json!({"DCChargingPower": 40.0, "Soc": 92.0}));
+            frame(&mut e, vin, t0 + 2280, json!({"DCChargingPower": 20.0, "Soc": 98.6}));
+            frame(&mut e, vin, end, json!({"DetailedChargeState": "DetailedChargeStateComplete", "DCChargingPower": 0.0, "Soc": 100.0, "RatedRange": 280.0}));
+            assert_eq!(e.graph_errors, 0);
+            let ch = props(&e, "ChargeSession", "closed");
+            assert_eq!(ch.len(), 1);
+            let c = ch[0];
+            assert_eq!(c["end_state"], "Complete");
+            assert_eq!(c["charger_kind"], "DC");
+            assert_eq!(c["fast_charger_type"], "FastChargerTesla");
+            assert_eq!(num_of(c, "duration_min"), 44.0);
+            assert_eq!(num_of(c, "start_soc"), 22.6);
+            assert_eq!(num_of(c, "end_soc"), 100.0);
+            assert!((num_of(c, "energy_added_kwh") - 42.917).abs() < 0.01, "{}", c["energy_added_kwh"]);
+            assert_eq!(c["energy_source"], "calculated");
+            assert_eq!(num_of(c, "peak_kw"), 120.0);
+            assert!((num_of(c, "avg_kw") - 68.75).abs() < 0.01, "{}", c["avg_kw"]);
+            assert!((num_of(c, "rated_range_added_km") - 321.9).abs() < 0.05, "{}", c["rated_range_added_km"]);
+            let from_soc = (100.0 - 22.6) / 100.0 * 54.0;
+            assert!((num_of(c, "energy_added_kwh") - from_soc).abs() < 1.5);
+            let ended = e.g.calls.iter().rev().find(|(q, p)| q.contains("MERGE (e:ChargeSession ") && p["props"]["status"] == "closed").unwrap().1["ended"].as_str().unwrap();
+            assert_eq!(ended, iso(end));
+        }
+        let salt = std::env::temp_dir().join(format!("contactor-charge-salt-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&salt);
+        let live = crate::dash::live::LiveSource::new(&path, Some(vin.into()), None, crate::dash::live::Clock::new(Some(end + 120)), &salt);
+        let snap = live.snapshot().unwrap();
+        let sessions = snap["charge_sessions"]["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 1);
+        let s = &sessions[0];
+        assert_eq!(s["ended_ts"], end);
+        assert_eq!(s["end_soc"], 100.0);
+        assert_eq!(s["start_soc"], 22.6);
+        assert_eq!(s["fast_charger_type"], "FastChargerTesla");
+        assert_eq!(s["energy_source"], "calculated");
+        assert!((s["energy_added_kwh"].as_f64().unwrap() - 42.917).abs() < 0.01);
+        assert!((s["avg_kw_raw"].as_f64().unwrap() - 68.75).abs() < 0.01);
+        assert!((s["avg_kw_clean"].as_f64().unwrap() - 69.76).abs() < 0.02, "{}", s["avg_kw_clean"]);
+        assert!(s["avg_kw_raw"] != s["avg_kw_clean"]);
+        assert_eq!(s["duration_min"], 44.0);
+        let from_soc = (100.0 - 22.6) / 100.0 * 54.0;
+        assert!((s["energy_added_kwh"].as_f64().unwrap() - from_soc).abs() < 1.5);
+        assert!(!snap.to_string().contains(vin));
+        let drives = live.drives(None).unwrap().unwrap();
+        let list = drives["drives"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["kind"], "charge");
+        assert_eq!(list[0]["charger_kind"], "DC");
+        assert_eq!(list[0]["end_soc"], 100.0);
+        assert!(list[0]["summary"].as_str().unwrap().contains("Tesla"));
+        assert!(list[0]["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap_or("").contains("battery-heater")));
+        let one = live.drives(Some(list[0]["id"].as_str().unwrap())).unwrap().unwrap();
+        assert_eq!(one["kind"], "charge");
+        assert!(one["samples"].as_array().unwrap().is_empty());
+        drop(live);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        let _ = std::fs::remove_dir_all(&salt);
+    }
+
+    #[test]
+    fn charge_state_alone_does_not_open_and_power_does() {
+        let mut e = engine();
+        let vin = "SYNTHCHARGE0000002";
+        frame(&mut e, vin, 1_000, json!({"Gear": "ShiftStateP", "Soc": 40.0}));
+        frame(&mut e, vin, 1_100, json!({"ChargeState": "ChargeStateCharging"}));
+        frame(&mut e, vin, 1_150, json!({"ChargeState": "ChargeStateIdle"}));
+        assert!(props(&e, "ChargeSession", "open").is_empty());
+        frame(&mut e, vin, 1_200, json!({"DCChargingPower": 40.0, "Soc": 41.0}));
+        assert_eq!(props(&e, "ChargeSession", "open").len(), 1);
+        frame(&mut e, vin, 1_500, json!({"DetailedChargeState": "DetailedChargeStateNoPower", "Soc": 44.0, "DCChargingEnergyIn": 1.5}));
+        let closed = props(&e, "ChargeSession", "closed");
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0]["end_state"], "NoPower");
+        assert_eq!(num_of(closed[0], "duration_min"), 5.0);
+        assert_eq!(closed[0]["energy_source"], "reported");
+        assert_eq!(num_of(closed[0], "energy_added_kwh"), 1.5);
+        assert_eq!(num_of(closed[0], "end_soc"), 44.0);
     }
 }

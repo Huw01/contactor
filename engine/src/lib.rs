@@ -1,3 +1,4 @@
+pub mod charge;
 pub mod critical_events;
 pub mod dash;
 pub mod dashcam_sei;

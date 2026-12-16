@@ -2527,6 +2527,29 @@
            "null"
           ]
          },
+         "energy_source": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "enum": [
+           "reported",
+           "calculated",
+           null
+          ]
+         },
+         "rated_range_added_km": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "duration_min": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
          "peak_kw": {
           "type": [
            "number",
@@ -3985,6 +4008,23 @@
               ]
              },
              "energy_added_kwh": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "energy_source": {
+              "type": [
+               "string",
+               "null"
+              ],
+              "enum": [
+               "reported",
+               "calculated",
+               null
+              ]
+             },
+             "rated_range_added_km": {
               "type": [
                "number",
                "null"

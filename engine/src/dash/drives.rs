@@ -128,7 +128,8 @@ pub fn leaks(v: &Value) -> bool {
 
 pub fn from_fixture(fx: &Value, id: Option<&str>) -> Option<Value> {
     let drafts = fixture_drafts(fx);
-    response(&drafts, id, "replay")
+    let charges = charges_of(fx.get("charge_sessions").and_then(|c| c.get("sessions")).unwrap_or(&json!([])));
+    timeline(&drafts, &charges, id, "replay")
 }
 
 pub fn from_fleet(id: &str, t0: i64, t1: i64, synthetic: bool, series: FleetSeries) -> Draft {
@@ -152,11 +153,41 @@ pub fn from_fleet(id: &str, t0: i64, t1: i64, synthetic: bool, series: FleetSeri
     })
 }
 
+pub struct ChargeStop {
+    pub id: String,
+    pub started_ts: i64,
+    pub ended_ts: i64,
+    pub charger_kind: String,
+    pub fast_charger_type: Option<String>,
+    pub peak_kw: Option<f64>,
+    pub avg_kw: Option<f64>,
+    pub avg_kw_clean: Option<f64>,
+    pub energy_added_kwh: Option<f64>,
+    pub energy_source: Option<String>,
+    pub start_soc: Option<f64>,
+    pub end_soc: Option<f64>,
+    pub rated_range_added_km: Option<f64>,
+    pub synthetic: bool,
+}
+
+pub fn charges_of(sessions: &Value) -> Vec<ChargeStop> {
+    sessions.as_array().map(|a| a.iter().filter_map(charge_stop).collect()).unwrap_or_default()
+}
+
 pub fn response(drafts: &[Draft], id: Option<&str>, mode: &str) -> Option<Value> {
+    timeline(drafts, &[], id, mode)
+}
+
+pub fn timeline(drafts: &[Draft], charges: &[ChargeStop], id: Option<&str>, mode: &str) -> Option<Value> {
     let ordered = ordered(drafts);
     match id {
-        None => Some(list_doc(&ordered, mode)),
-        Some(want) => ordered.iter().copied().find(|d| d.id == want).map(|d| detail_doc(d, &ordered, mode)),
+        None => Some(list_doc(&ordered, charges, mode)),
+        Some(want) => {
+            if let Some(c) = charges.iter().find(|c| c.id == want) {
+                return Some(charge_detail(c, mode));
+            }
+            ordered.iter().copied().find(|d| d.id == want).map(|d| detail_doc(d, &ordered, mode))
+        }
     }
 }
 
@@ -214,13 +245,19 @@ fn ordered(drafts: &[Draft]) -> Vec<&Draft> {
     v
 }
 
-fn list_doc(drafts: &[&Draft], mode: &str) -> Value {
+fn list_doc(drafts: &[&Draft], charges: &[ChargeStop], mode: &str) -> Value {
+    let mut rows: Vec<Value> = drafts.iter().map(|d| drive_body(d, drafts)).chain(charges.iter().map(charge_body)).collect();
+    rows.sort_by(|a, b| {
+        let ka = (a["started_ts"].as_i64().unwrap_or(0), a["id"].as_str().unwrap_or(""));
+        let kb = (b["started_ts"].as_i64().unwrap_or(0), b["id"].as_str().unwrap_or(""));
+        kb.cmp(&ka)
+    });
     json!({
         "privacy": true,
         "mode": mode,
         "coordinates": "relative_meters_only",
         "strip_m": HOME_TRIM_M,
-        "drives": drafts.iter().map(|d| drive_body(d, drafts)).collect::<Vec<_>>(),
+        "drives": rows,
     })
 }
 
@@ -342,6 +379,7 @@ fn drive_body(d: &Draft, peers: &[&Draft]) -> Value {
     let summary = summary_line(dist_km, dur_min, wh, &base, events.len());
     json!({
         "id": d.id,
+        "kind": "drive",
         "started_ts": d.started_ts,
         "ended_ts": d.ended_ts,
         "started_at": iso_local(d.started_ts),
@@ -1082,6 +1120,114 @@ fn median(xs: &mut [f64]) -> Option<f64> {
     if n % 2 == 1 { Some(xs[n / 2]) } else { Some(0.5 * (xs[n / 2 - 1] + xs[n / 2])) }
 }
 
+fn charge_stop(v: &Value) -> Option<ChargeStop> {
+    let id = v.get("session_id").and_then(Value::as_str)?.to_string();
+    let started_ts = v.get("started_ts").and_then(Value::as_i64)?;
+    let ended_ts = v.get("ended_ts").and_then(Value::as_i64).unwrap_or(started_ts);
+    let num = |k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
+    Some(ChargeStop {
+        id,
+        started_ts,
+        ended_ts,
+        charger_kind: v.get("charger_kind").and_then(Value::as_str).unwrap_or("AC").to_string(),
+        fast_charger_type: v.get("fast_charger_type").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
+        peak_kw: num("peak_kw"),
+        avg_kw: num("avg_kw").or_else(|| num("avg_kw_raw")),
+        avg_kw_clean: num("avg_kw_clean"),
+        energy_added_kwh: num("energy_added_kwh"),
+        energy_source: v.get("energy_source").and_then(Value::as_str).map(str::to_string),
+        start_soc: num("start_soc"),
+        end_soc: num("end_soc"),
+        rated_range_added_km: num("rated_range_added_km"),
+        synthetic: v.get("synthetic").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn charge_body(c: &ChargeStop) -> Value {
+    let dur = (c.ended_ts - c.started_ts).max(0) as f64 / 60.0;
+    json!({
+        "id": c.id,
+        "kind": "charge",
+        "started_ts": c.started_ts,
+        "ended_ts": c.ended_ts,
+        "started_at": iso_local(c.started_ts),
+        "duration_min": rnd(dur, 1),
+        "charger_kind": c.charger_kind,
+        "fast_charger_type": c.fast_charger_type,
+        "peak_kw": num_opt(c.peak_kw, 2),
+        "avg_kw": num_opt(c.avg_kw, 2),
+        "avg_kw_clean": num_opt(c.avg_kw_clean, 2),
+        "energy_added_kwh": num_opt(c.energy_added_kwh, 3),
+        "energy_source": c.energy_source,
+        "start_soc": num_opt(c.start_soc, 1),
+        "end_soc": num_opt(c.end_soc, 1),
+        "rated_range_added_km": num_opt(c.rated_range_added_km, 1),
+        "summary": charge_summary(c, dur),
+        "notes": charge_notes(c, dur),
+        "synthetic": c.synthetic,
+    })
+}
+
+fn charge_detail(c: &ChargeStop, mode: &str) -> Value {
+    json!({
+        "privacy": true,
+        "mode": mode,
+        "kind": "charge",
+        "coordinates": "relative_meters_only",
+        "strip_m": HOME_TRIM_M,
+        "ends_stripped": false,
+        "charge": charge_body(c),
+        "samples": [],
+    })
+}
+
+fn charger_label(raw: &str) -> &str {
+    raw.strip_prefix("FastCharger").filter(|s| !s.is_empty()).unwrap_or(raw)
+}
+
+fn charge_summary(c: &ChargeStop, dur_min: f64) -> String {
+    let typ = c.fast_charger_type.as_deref().map(charger_label).unwrap_or("");
+    let type_bit = if typ.is_empty() { String::new() } else { format!(" {typ}") };
+    let soc = match (c.start_soc, c.end_soc) {
+        (Some(a), Some(b)) => format!("{a:.1}% to {b:.1}%"),
+        _ => "session".into(),
+    };
+    let kwh = c.energy_added_kwh.map(|k| format!("{k:.1} kWh")).unwrap_or_else(|| "energy withheld".into());
+    let avg = c.avg_kw.map(|k| format!(", {k:.0} kW average")).unwrap_or_default();
+    format!("{}{type_bit} charge, {soc}, {kwh} in {dur_min:.0} min{avg}", c.charger_kind)
+}
+
+fn charge_notes(c: &ChargeStop, dur_min: f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    lines.push(format!("{} charge from {} to {}, {:.0} min.", c.charger_kind, iso_local(c.started_ts), iso_local(c.ended_ts), dur_min));
+    if let (Some(a), Some(b)) = (c.start_soc, c.end_soc) {
+        lines.push(format!("State of charge {a:.1}% to {b:.1}%."));
+    }
+    match c.energy_source.as_deref() {
+        Some("reported") => lines.push("Energy is the charging counter from its plug-in reset, baseline 0, through the last counter reading.".into()),
+        Some("calculated") => lines.push("Energy is the charging counter from its plug-in reset, baseline 0, plus power integrated after the last counter reading.".into()),
+        _ => {
+            if c.energy_added_kwh.is_some() {
+                lines.push(format!("Energy added {} kWh.", shown(&json!(c.energy_added_kwh.unwrap_or(0.0)))));
+            }
+        }
+    }
+    if let Some(k) = c.peak_kw {
+        let avg = c.avg_kw.map(|a| format!(", time-weighted average {a:.1} kW")).unwrap_or_default();
+        lines.push(format!("Peak {k:.1} kW{avg}. The average includes battery-heater samples."));
+    }
+    if let Some(clean) = c.avg_kw_clean {
+        lines.push(format!("Clean average {clean:.1} kW excludes battery-heater samples."));
+    }
+    if let Some(kind) = c.fast_charger_type.as_deref() {
+        lines.push(format!("Charger type {}.", charger_label(kind)));
+    }
+    if let Some(km) = c.rated_range_added_km {
+        lines.push(format!("Rated range added {km:.1} km."));
+    }
+    lines
+}
+
 fn fixture_drafts(fx: &Value) -> Vec<Draft> {
     let trips = fx.get("physics_trips").and_then(|p| p.get("trips")).and_then(Value::as_array);
     let Some(trips) = trips else { return Vec::new() };
@@ -1324,8 +1470,17 @@ mod tests {
         assert!(!text.contains("Central Market"));
         assert!(!text.contains("\"lat\""));
         let drives = list["drives"].as_array().unwrap();
-        assert_eq!(drives.len(), 3);
-        let id = drives[0]["id"].as_str().unwrap();
+        assert_eq!(drives.iter().filter(|d| d["kind"] == "drive").count(), 3);
+        let charge = drives.iter().find(|d| d["kind"] == "charge").unwrap();
+        assert_eq!(charge["charger_kind"], "AC");
+        assert!(charge["duration_min"].as_f64().unwrap() > 300.0);
+        assert!(charge["start_soc"].as_f64().unwrap() < charge["end_soc"].as_f64().unwrap());
+        assert!(charge["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap_or("").contains("battery-heater")));
+        let charge_doc = from_fixture(&fx, Some(charge["id"].as_str().unwrap())).unwrap();
+        assert_eq!(charge_doc["kind"], "charge");
+        assert!(charge_doc["samples"].as_array().unwrap().is_empty());
+        assert!(!charge_doc.to_string().contains("\"lat\""));
+        let id = drives.iter().find(|d| d["kind"] == "drive").unwrap()["id"].as_str().unwrap();
         let one = from_fixture(&fx, Some(id)).unwrap();
         let samples = one["samples"].as_array().unwrap();
         assert!(samples.len() > 100, "{}", samples.len());

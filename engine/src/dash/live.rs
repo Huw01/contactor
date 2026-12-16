@@ -341,7 +341,8 @@ impl LiveSource {
         })?;
         let mut e = Eps::default();
         let (mut cur_trip, mut cur_park): (Option<Ep>, Option<Ep>) = (None, None);
-        for (ts, g) in gear {
+        for (ts, g) in &gear {
+            let ts = *ts;
             if GEAR_DRIVE.contains(&g.as_str()) {
                 if cur_trip.is_none() {
                     if let Some(mut p) = cur_park.take() {
@@ -362,21 +363,47 @@ impl LiveSource {
         }
         e.trips.extend(cur_trip);
         e.parks.extend(cur_park);
-        let nm = self.charge_name(c, vin)?;
-        let frames = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, nm, t0, horizon], |r| {
-            Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default()))
-        })?;
+        let detailed = rows(
+            c,
+            "SELECT ts, txt FROM samples WHERE vin=? AND name='DetailedChargeState' AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
+            rusqlite::params![vin, t0, horizon],
+            |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
+        )?;
+        let dc = self.num(c, vin, "DCChargingPower", t0, horizon, 0)?;
+        let ac = self.num(c, vin, "ACChargingPower", t0, horizon, 0)?;
+        let mut state_at: HashMap<i64, String> = HashMap::new();
+        let mut times: BTreeSet<i64> = BTreeSet::new();
+        for (ts, txt) in &detailed {
+            state_at.insert(*ts, txt.clone());
+            times.insert(*ts);
+        }
+        let mut power_on: HashSet<i64> = HashSet::new();
+        for (ts, kw) in dc.rows(t0, horizon).into_iter().chain(ac.rows(t0, horizon)) {
+            if *kw > 0.0 {
+                power_on.insert(ts);
+                times.insert(ts);
+            }
+        }
+        for (ts, g) in &gear {
+            if GEAR_DRIVE.contains(&g.as_str()) {
+                times.insert(*ts);
+            }
+        }
+        let gear_drive = |ts: i64| gear.iter().rev().find(|(t, _)| *t <= ts).is_some_and(|(_, g)| GEAR_DRIVE.contains(&g.as_str()));
         let mut cur: Option<Ep> = None;
-        for (ts, s) in frames {
-            let on = charging(&s);
-            let in_trip = e.trips.iter().any(|t| t.contains(ts));
-            if on && cur.is_none() && !in_trip {
-                cur = Some(Ep::new("ChargeSession", "charge", &key, ts));
-            } else if !on {
+        for ts in times {
+            let state = state_at.get(&ts).map(String::as_str);
+            let close_state = state.is_some_and(crate::charge::detailed_charge_close);
+            let open_state = state.is_some_and(crate::charge::detailed_charge_open);
+            let driving = gear_drive(ts);
+            if cur.is_some() && (driving || close_state) {
                 if let Some(mut ch) = cur.take() {
                     ch.end = Some(ts);
                     e.charges.push(ch);
                 }
+            }
+            if cur.is_none() && !driving && !close_state && (open_state || power_on.contains(&ts)) {
+                cur = Some(Ep::new("ChargeSession", "charge", &key, ts));
             }
         }
         e.charges.extend(cur);
@@ -1126,7 +1153,7 @@ impl LiveSource {
                 })
                 .collect();
             let kws: Vec<f64> = smp.iter().map(|s| s.kw).collect();
-            let ok: Vec<f64> = smp.iter().filter(|s| s.reason.is_none()).map(|s| s.kw).collect();
+            let keep: Vec<bool> = smp.iter().map(|s| s.reason.is_none()).collect();
             let mut dts: Vec<i64> = rs.windows(2).map(|w| w[1].0 - w[0].0).collect();
             dts.sort();
             let dt = if dts.is_empty() { 0 } else { dts[dts.len() / 2] } as f64;
@@ -1134,21 +1161,38 @@ impl LiveSource {
             let peak = first_max(&kws);
             let knee = peak.filter(|(_, p)| *p != 0.0).and_then(|(pi, p)| smp[pi..].iter().find(|s| s.kw < 0.8 * p && s.soc.is_some()).and_then(|s| s.soc));
             let en = self.num(c, vin, if kind == "DC" { "DCChargingEnergyIn" } else { "ACChargingEnergyIn" }, t0, t1, 0)?;
-            let en_rows = en.rows(t0, t1);
+            let counter: Vec<(i64, f64)> = en.rows(t0, t1).into_iter().map(|(t, v)| (t, *v)).collect();
+            let added = crate::charge::session_energy(&counter, &rs, t1);
             let lim = self.num(c, vin, "ChargeLimitSoc", t0, t1, DAY)?.f(t1, None);
-            let socs: Vec<f64> = smp.iter().filter_map(|s| s.soc).collect();
+            let ftypes = self.txt(c, vin, "FastChargerType", t0, t1, 3600)?;
+            let fast = ftypes.s(t1, Some((t1 - t0).saturating_add(3600))).filter(|s| !s.is_empty()).map(str::to_string);
+            let rated = self.num(c, vin, "RatedRange", t0, t1, 3600)?;
+            let r0 = rated.f(t0, Some(3600));
+            let r1 = rated.rows(t0, t1).last().map(|(_, v)| **v).or(rated.f(t1, Some(3600)));
+            let rated_added = match (r0, r1) {
+                (Some(a), Some(b)) => Some(rnd((b - a) * MI, 1)),
+                _ => None,
+            };
+            let soc_rows = soc.rows(t0, t1);
+            let start_soc = soc.f(t0, Some(3600)).or(soc_rows.first().map(|(_, v)| **v));
+            let end_soc = soc_rows.last().map(|(_, v)| **v).or(soc.f(t1, Some(3600)));
+            let raw_avg = crate::charge::time_weighted_kw(&rs);
+            let clean_avg = crate::charge::time_weighted_kw_masked(&rs, &keep);
             let preconditioned = !pre_s.is_empty();
             let preheat_minutes = if preconditioned { rnd(pre_s.len() as f64 * dt / 60.0, 1) } else { 0.0 };
             let preheat_kwh = if preconditioned { rnd(fsum(pre_s.iter().map(|s| s.kw)) * dt / 3600.0, 3) } else { 0.0 };
             let smp: Vec<&S> = if smp.len() > 300 { smp.iter().step_by((smp.len() / 300).max(1)).collect() } else { smp.iter().collect() };
-            let energy = if en_rows.len() >= 2 { Some(rnd(en_rows[en_rows.len() - 1].1 - en_rows[0].1, 3)) } else { None };
+            let reached = soc_rows.iter().any(|(_, s)| **s >= 99.5) || end_soc.is_some_and(|s| s >= 99.5);
             sessions.push(json!({
-                "session_id": ch.id, "started_ts": t0, "ended_ts": t1, "charger_kind": kind, "fast_charger_type": null,
-                "start_soc": socs.first(), "end_soc": socs.last(), "energy_added_kwh": energy, "peak_kw": peak.map(|p| rnd(p.1, 2)),
-                "avg_kw_raw": rnd_opt(mean(&kws), 2), "avg_kw_clean": rnd_opt(mean(&ok), 2), "preconditioned": preconditioned,
+                "session_id": ch.id, "started_ts": t0, "ended_ts": t1, "duration_min": rnd((t1 - t0) as f64 / 60.0, 1),
+                "charger_kind": kind, "fast_charger_type": fast,
+                "start_soc": rnd_opt(start_soc, 1), "end_soc": rnd_opt(end_soc, 1),
+                "energy_added_kwh": added.kwh.map(|v| rnd(v, 3)), "energy_source": added.source,
+                "rated_range_added_km": rated_added, "peak_kw": peak.map(|p| rnd(p.1, 2)),
+                "avg_kw_raw": rnd_opt(raw_avg, 2), "avg_kw_clean": rnd_opt(clean_avg, 2), "preconditioned": preconditioned,
                 "preheat_minutes": preheat_minutes, "preheat_kwh": preheat_kwh, "pack_temp_start_c": smp.iter().find_map(|s| s.pack),
                 "outside_temp_c": rnd_opt(outs.f(t0, Some(3600)), 1), "charge_limit_soc": lim, "taper_knee_soc": knee,
-                "reached_100": socs.iter().any(|s| *s >= 99.5), "synthetic": false,
+                "reached_100": reached, "synthetic": false,
                 "samples": smp.iter().map(|s| json!({"ts": s.ts, "t_min": rnd((s.ts - t0) as f64 / 60.0, 2), "soc_pct": s.soc, "power_kw": s.kw, "pack_temp_c": s.pack,
                                                      "preheat": s.pre, "gate_accepted": s.reason.is_none(), "reason": s.reason})).collect::<Vec<_>>(),
             }));
@@ -1340,9 +1384,12 @@ impl LiveSource {
                     let empty = json!({});
                     let s = charges.get(&e.id).copied().unwrap_or(&empty);
                     let g = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
-                    json!({"session_id": e.id, "status": status, "end_state": null, "charger_kind": g("charger_kind"), "fast_charger_type": null,
-                           "duration_min": rnd((e.end.unwrap_or(now) - e.start) as f64 / 60.0, 1), "start_soc": g("start_soc"), "end_soc": g("end_soc"),
-                           "energy_added_kwh": g("energy_added_kwh"), "peak_kw": g("peak_kw"), "avg_kw": g("avg_kw_clean"), "preconditioned": g("preconditioned"),
+                    let duration = g("duration_min");
+                    let duration_min = if duration.is_null() { json!(rnd((e.end.unwrap_or(now) - e.start) as f64 / 60.0, 1)) } else { duration };
+                    json!({"session_id": e.id, "status": status, "end_state": null, "charger_kind": g("charger_kind"), "fast_charger_type": g("fast_charger_type"),
+                           "duration_min": duration_min, "start_soc": g("start_soc"), "end_soc": g("end_soc"),
+                           "energy_added_kwh": g("energy_added_kwh"), "energy_source": g("energy_source"), "rated_range_added_km": g("rated_range_added_km"),
+                           "peak_kw": g("peak_kw"), "avg_kw": g("avg_kw_raw"), "preconditioned": g("preconditioned"),
                            "charge_limit_soc": g("charge_limit_soc")})
                 }
             };
@@ -1378,7 +1425,7 @@ impl LiveSource {
         let by_type: Map<String, Value> = types.iter().map(|t| (t.to_string(), json!(nodes.iter().filter(|n| n["type"] == *t).count()))).collect();
         let counts = json!({"nodes": nodes.len(), "edges": edges.len(), "by_type": by_type});
         Ok(json!({
-            "scope": "derived from SQLite (episodes re-derived from Gear/ChargeState frames, weather_cache, Version); Neo4j is never queried, so BatterySnapshot nodes are absent in live mode",
+            "scope": "derived from SQLite (episodes re-derived from Gear, DetailedChargeState and charging power, weather_cache, Version); Neo4j is never queried, so BatterySnapshot nodes are absent in live mode",
             "label_map_note": "API type -> Neo4j label: Firmware=FirmwareVersion, Location=Place, WeatherObs=WeatherObservation; others identical",
             "nodes": nodes, "edges": edges, "counts": counts,
         }))
@@ -1484,7 +1531,9 @@ impl LiveSource {
             let series = self.fleet_series(&c, &vin, tr.start, t1)?;
             drafts.push(super::drives::from_fleet(&tr.id, tr.start, t1, false, series));
         }
-        let doc = super::drives::response(&drafts, id, "live");
+        let charge = self.charge_section(&c, &vin, now, &eps)?;
+        let charges = super::drives::charges_of(charge.get("sessions").unwrap_or(&json!([])));
+        let doc = super::drives::timeline(&drafts, &charges, id, "live");
         if let Some(ref d) = doc {
             let text = d.to_string();
             if super::drives::leaks(d) || (vin.len() >= 11 && text.contains(&vin)) {
