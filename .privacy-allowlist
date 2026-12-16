@@ -103,6 +103,10 @@ binary dashboard/vendor/assets/sprites/v4/light.png b6a34640917bdc57d0bd080836db
 binary dashboard/vendor/assets/sprites/v4/dark.png 8920f68e8f9f7a4188da43e62a81bbc426532579fff7b5f27aad09e130f4246e   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/sprites/v4/black.png 1d4e9829b8eb06cf146dfceb72ff2b32aa966164acdfa2df95ee7d17db372589   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/sprites/v4/grayscale.png 245818d5aa6aaa8e2aa78035cb958930fd8d252324864e5dddd097f1cf81cb9c   # vendored map asset, no telemetry
+binary dashboard/vendor/assets/sprites/v4/dark@2x.png 6e01b4e366d304f27bbd55390511a3d4e39aa1d03eb3e82f873f7ea32e74cbe4   # retina sprite, no telemetry
+binary dashboard/vendor/assets/sprites/v4/light@2x.png 23f6e9df27c2e9a14385763980a24e3608966bfc8192a106058bc2ca959ab563   # retina sprite, no telemetry
+path EMAIL dashboard/vendor/assets/sprites/v4/*@2x.json
+path EMAIL dashboard/vendor/assets/sprites/v4/*@2x.png
 binary dashboard/vendor/assets/fonts/NotoSansMedium/50688-50943.pbf fbbe07b41e02f6943d7de54337e2ff7c5dba499f42535d2d2567fbf7c26bfa20   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansMedium/58368-58623.pbf e7ec5ec357ec61224e2946a716a3c8c86d9d701a7dc2ec6fbbf9f17de831672a   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansMedium/18688-18943.pbf f3baceb09531a1e619e0bb1a9c805765aad4219bdfc2298f5cfe50afe64c5d01   # vendored map asset, no telemetry
