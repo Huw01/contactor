@@ -40,3 +40,5 @@ states/
 *.whl
 # Local vehicle meshes. The server reads dashboard/assets/model-y.glb when that file is on disk. Never commit a mesh.
 *.glb
+# Self-hosted map extracts. Fetch with `contactor tiles fetch`. Never commit a tile archive.
+*.pmtiles

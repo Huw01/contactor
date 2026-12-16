@@ -454,7 +454,7 @@ function renderBar() {
   var st = staleNow();
   var h = '';
   h += '<div class="cell brand"><div class="logo"><i>◆</i> CONTACTOR</div><div class="k" style="margin:0" title="firmware ' + E(v.firmware) + '">' + E(v.vin) + '</div></div>';
-  h += '<nav class="cell vnav" aria-label="Views"><span class="k">View</span><span class="vnavp"><a href="/">Drives</a><a href="/cockpit" class="on" aria-current="page">Cockpit</a><a href="/consumer">Consumer</a><a href="/wiki">Wiki</a><a href="/replay">Replay</a></span></nav>';
+  h += '<nav class="cell vnav" aria-label="Views"><span class="k">View</span><span class="vnavp"><a href="/">Lab</a><a href="/drives">Drives</a><a href="/cockpit" class="on" aria-current="page">Cockpit</a><a href="/consumer">Consumer</a><a href="/wiki">Wiki</a><a href="/replay">Replay</a></span></nav>';
   h += '<div class="cell"><div class="k">' + psub + '</div><div class="pill ' + pc + '" id="srcPill"><i></i>' + pt + '</div></div>';
   h += '<div class="cell" id="stCell"><div class="k">State · .tla</div><div class="v"><b style="color:' + col + '">' + E(Lv.state_id) + '</b> ' + E(Lv.state_label) + ' <small>' + E(Lv.episode) + '</small></div></div>';
   h += '<div class="cell"><div class="k">HV bus · BMS ' + E(V.bms_state) + '</div><div class="vb"><span class="' + (b === 'open' ? 'on open' : '') + '">&lt;200</span><span class="' + (b === 'ramp' ? 'on ramp' : '') + '">200–330</span><span class="' + (b === 'hv' ? 'on hv' : '') + '">≥330</span><b>' + f(V.latest_v, 1) + ' V</b></div></div>';

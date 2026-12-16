@@ -1,21 +1,21 @@
 use super::assets::{self, Site};
 use super::live::{Clock, LiveSource};
 use super::replay::ReplaySource;
-use super::util::DashError;
+use super::util::{DashError, DR};
 use super::{API_VERSION, App, ENGINE, SECTIONS, Source};
 use crate::critical_events::{self, SegmentQuery};
 use crate::paths::{self, Overrides};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN]";
+pub const USAGE: &str = "usage: contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN]";
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 pub const SECURITY_HEADERS: [(&str, &str); 6] = [
     ("Content-Security-Policy", CSP),
@@ -64,6 +64,7 @@ pub struct Config {
     pub vehicles: Option<PathBuf>,
     pub fake_now: Option<i64>,
     pub data_dir: PathBuf,
+    pub tiles_dir: PathBuf,
 }
 
 #[derive(Default)]
@@ -72,7 +73,7 @@ struct Flags {
     privacy: bool,
 }
 
-const VALUE_FLAGS: [&str; 11] = ["--port", "--host", "--mode", "--db", "--data-dir", "--dashboard-dir", "--vehicles", "--fixture", "--home", "--vin", "--fake-now"];
+const VALUE_FLAGS: [&str; 12] = ["--port", "--host", "--mode", "--db", "--data-dir", "--dashboard-dir", "--tiles-dir", "--vehicles", "--fixture", "--home", "--vin", "--fake-now"];
 
 fn parse_flags(args: &[String]) -> Result<Flags, String> {
     let mut f = Flags::default();
@@ -201,6 +202,8 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
         Some(v) => Some(v.trim().parse::<i64>().ok().filter(|t| (0..=FAKE_NOW_MAX).contains(t)).ok_or(format!("--fake-now must be a unix timestamp in seconds (got {v:?})"))?),
     };
     let opt_path = |flag: &str, var: &str| flag_path(flag).or_else(|| get(var).map(|v| expand(&v, home_dir.as_ref())));
+    let home_path = home_dir.as_ref().map(PathBuf::from);
+    let tiles_dir = flag_path("--tiles-dir").or_else(|| get("CONTACTOR_TILES_DIR").map(|v| expand(&v, home_dir.as_ref()))).unwrap_or_else(|| crate::tiles::default_tiles_dir(home_path.as_deref()));
     Ok(Config {
         bind,
         port,
@@ -214,6 +217,7 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
         vehicles: opt_path("--vehicles", "CONTACTOR_VEHICLES_REGISTRY"),
         fake_now,
         data_dir: p.data_dir.clone(),
+        tiles_dir,
     })
 }
 
@@ -222,6 +226,7 @@ pub struct Server {
     pub port: u16,
     pub app: Arc<App>,
     pub site: Arc<Site>,
+    pub tiles: PathBuf,
 }
 
 pub fn build(cfg: &Config) -> Result<Server, String> {
@@ -244,7 +249,7 @@ pub fn build(cfg: &Config) -> Result<Server, String> {
     };
     let listener = TcpListener::bind((cfg.bind, cfg.port)).map_err(|e| format!("cannot bind {}:{}: {e}", cfg.bind, cfg.port))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    Ok(Server { listener, port, app: Arc::new(App::new(src, cfg.home)), site: Arc::new(site) })
+    Ok(Server { listener, port, app: Arc::new(App::new(src, cfg.home, cfg.privacy)), site: Arc::new(site), tiles: cfg.tiles_dir.clone() })
 }
 
 pub fn serve_forever(s: Server) {
@@ -255,9 +260,9 @@ pub fn serve_forever(s: Server) {
             continue;
         }
         active.fetch_add(1, Ordering::SeqCst);
-        let (app, site, active, port) = (s.app.clone(), s.site.clone(), active.clone(), s.port);
+        let (app, site, active, port, tiles) = (s.app.clone(), s.site.clone(), active.clone(), s.port, s.tiles.clone());
         std::thread::spawn(move || {
-            handle_connection(stream, &app, &site, port);
+            handle_connection(stream, &app, &site, port, &tiles);
             active.fetch_sub(1, Ordering::SeqCst);
         });
     }
@@ -281,9 +286,10 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     println!(
-        "LISTENING http://127.0.0.1:{}  Drives /  Cockpit /cockpit  Consumer /consumer  Wiki /wiki  Replay /replay  mode={} privacy=True",
+        "LISTENING http://127.0.0.1:{}  Lab /  Drives /drives  Cockpit /cockpit  Consumer /consumer  Wiki /wiki  Replay /replay  mode={} privacy=True location={}",
         server.port,
-        server.app.mode()
+        server.app.mode(),
+        if server.app.omit_location() { "omitted" } else { "local" }
     );
     let _ = std::io::stdout().flush();
     serve_forever(server);
@@ -373,7 +379,9 @@ fn reason(code: u16) -> &'static str {
         503 => "Service Unavailable",
         403 => "Forbidden",
         404 => "Not Found",
+        206 => "Partial Content",
         405 => "Method Not Allowed",
+        416 => "Range Not Satisfiable",
         _ => "Internal Server Error",
     }
 }
@@ -393,7 +401,7 @@ fn head_bytes(code: u16, ctype: &str, len: Option<usize>, allow: bool, extra: &[
     h.into_bytes()
 }
 
-pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
+pub fn route(req: &Request, app: &App, site: &Site, port: u16, tiles: &Path) -> Response {
     if req.method != "GET" && req.method != "HEAD" {
         return error_resp(405, "read-only dashboard: GET only");
     }
@@ -414,6 +422,12 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
     if let Some((asset, ctype)) = site.extra(path) {
         return file(asset, ctype);
     }
+    if let Some((vendor, ctype)) = site.vendor_file(path) {
+        return match std::fs::read(vendor) {
+            Ok(b) => Response { code: 200, ctype, body: b, allow: false },
+            Err(e) => internal_error(&DashError::from(e)),
+        };
+    }
     match path {
         "/api/vehicles" | "/api/vehicles/" => file(&site.registry, JSON),
         "/api/schema" => file(&site.schema, JSON),
@@ -426,6 +440,19 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
             Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
             Err(e) => internal_error(&e),
         },
+        "/api/car" => api_value(app.car()),
+        "/api/charges" | "/api/charges/" => api_opt(app.charges(None)),
+        "/api/timeline" => {
+            let days = match req.query("days") {
+                None => 14,
+                Some(v) => match v.trim().parse::<i64>() {
+                    Ok(n) if (1..=120).contains(&n) => n,
+                    _ => return error_resp(400, "days must be an integer from 1 to 120"),
+                },
+            };
+            api_value(app.timeline_days(days))
+        }
+        "/api/tiles" => json_resp(200, &app.tile_index(tile_names(tiles))),
         "/api/drives" | "/api/drives/" => match app.drives(None) {
             Ok(Some(v)) => json_resp(200, &v),
             Ok(None) => error_resp(404, "not found"),
@@ -444,7 +471,21 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
             Err(msg) => error_resp(400, &msg),
         },
         other => {
+            if let Some(raw) = other.strip_prefix("/api/charges/") {
+                let id = percent_decode(raw.trim_end_matches('/'));
+                if id.is_empty() || id.contains('/') {
+                    return error_resp(404, "not found");
+                }
+                return api_opt(app.charges(Some(&id)));
+            }
             if let Some(raw) = other.strip_prefix("/api/drives/") {
+                if let Some(id_raw) = raw.strip_suffix("/track") {
+                    let id = percent_decode(id_raw.trim_end_matches('/'));
+                    if id.is_empty() || id.contains('/') {
+                        return error_resp(404, "not found");
+                    }
+                    return api_track(app.track(&id));
+                }
                 if raw.is_empty() || raw.contains('/') {
                     return error_resp(404, "not found");
                 }
@@ -461,6 +502,149 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16) -> Response {
                 };
             }
             error_resp(404, "not found")
+        }
+    }
+}
+
+fn api_value(r: DR<Value>) -> Response {
+    match r {
+        Ok(v) => json_resp(200, &v),
+        Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
+        Err(e) => internal_error(&e),
+    }
+}
+
+fn api_opt(r: DR<Option<Value>>) -> Response {
+    match r {
+        Ok(Some(v)) => json_resp(200, &v),
+        Ok(None) => error_resp(404, "not found"),
+        Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
+        Err(e) => internal_error(&e),
+    }
+}
+
+fn api_track(r: DR<super::lab::TrackOut>) -> Response {
+    match r {
+        Ok(super::lab::TrackOut::Ready(v)) => json_resp(200, &v),
+        Ok(super::lab::TrackOut::Missing) => error_resp(404, "not found"),
+        Ok(super::lab::TrackOut::Omitted) => json_resp(404, &super::lab::omitted_track()),
+        Err(e) if e.kind == "DbUnavailable" => json_resp(503, &json!({"error": "db_unavailable"})),
+        Err(e) => internal_error(&e),
+    }
+}
+
+fn tile_names(dir: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for ent in rd.flatten() {
+            let name = ent.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".pmtiles") && !name.contains('/') && !name.contains("..") {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+enum ByteRange {
+    Full,
+    Part(u64, u64),
+    Bad,
+}
+
+fn byte_range(header: Option<&str>, len: u64) -> ByteRange {
+    let Some(h) = header else { return ByteRange::Full };
+    let Some(spec) = h.trim().strip_prefix("bytes=") else { return ByteRange::Bad };
+    let spec = spec.split(',').next().unwrap_or(spec).trim();
+    let Some((a, b)) = spec.split_once('-') else { return ByteRange::Bad };
+    if len == 0 {
+        return ByteRange::Bad;
+    }
+    if a.is_empty() {
+        let Ok(n) = b.parse::<u64>() else { return ByteRange::Bad };
+        if n == 0 {
+            return ByteRange::Bad;
+        }
+        return ByteRange::Part(len.saturating_sub(n), len - 1);
+    }
+    let Ok(start) = a.parse::<u64>() else { return ByteRange::Bad };
+    if start >= len {
+        return ByteRange::Bad;
+    }
+    let end = if b.is_empty() {
+        len - 1
+    } else {
+        let Ok(n) = b.parse::<u64>() else { return ByteRange::Bad };
+        n.min(len - 1)
+    };
+    if end < start { ByteRange::Bad } else { ByteRange::Part(start, end) }
+}
+
+fn tile_head(code: u16, len: u64, content_range: Option<&str>) -> Vec<u8> {
+    let mut h = format!(
+        "HTTP/1.1 {code} {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\n",
+        reason(code)
+    );
+    if let Some(r) = content_range {
+        h.push_str(&format!("Content-Range: {r}\r\n"));
+    }
+    for (k, v) in SECURITY_HEADERS {
+        h.push_str(&format!("{k}: {v}\r\n"));
+    }
+    h.push_str("Connection: close\r\n\r\n");
+    h.into_bytes()
+}
+
+fn serve_pmtiles(stream: &mut TcpStream, req: &Request, dir: &Path, head_only: bool) {
+    let name = req.path().trim_start_matches("/tiles/");
+    let ok_name = !name.is_empty()
+        && !name.contains('/')
+        && !name.contains("..")
+        && name.ends_with(".pmtiles")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if !ok_name {
+        let r = error_resp(404, "not found");
+        let mut out = head_bytes(r.code, r.ctype, Some(r.body.len()), false, &[]);
+        if !head_only {
+            out.extend_from_slice(&r.body);
+        }
+        let _ = stream.write_all(&out);
+        return;
+    }
+    let mut file = match std::fs::File::open(dir.join(name)) {
+        Ok(f) => f,
+        Err(_) => {
+            let r = error_resp(404, "not found");
+            let mut out = head_bytes(r.code, r.ctype, Some(r.body.len()), false, &[]);
+            if !head_only {
+                out.extend_from_slice(&r.body);
+            }
+            let _ = stream.write_all(&out);
+            return;
+        }
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    match byte_range(req.header("range"), len) {
+        ByteRange::Bad => {
+            let _ = stream.write_all(&tile_head(416, 0, Some(&format!("bytes */{len}"))));
+        }
+        ByteRange::Full => {
+            let _ = stream.write_all(&tile_head(200, len, None));
+            if !head_only {
+                let _ = std::io::copy(&mut file, stream);
+            }
+        }
+        ByteRange::Part(start, end) => {
+            let n = end - start + 1;
+            let _ = stream.write_all(&tile_head(206, n, Some(&format!("bytes {start}-{end}/{len}"))));
+            if head_only {
+                return;
+            }
+            if file.seek(SeekFrom::Start(start)).is_err() {
+                return;
+            }
+            let _ = std::io::copy(&mut file.take(n), stream);
         }
     }
 }
@@ -500,7 +684,7 @@ fn read_head(stream: &mut TcpStream) -> Option<String> {
     Some(String::from_utf8_lossy(&buf[..end]).into_owned())
 }
 
-fn handle_connection(mut stream: TcpStream, app: &App, site: &Site, port: u16) {
+fn handle_connection(mut stream: TcpStream, app: &App, site: &Site, port: u16, tiles: &Path) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let Some(req) = read_head(&mut stream).and_then(|h| Request::parse(&h)) else { return };
@@ -513,7 +697,11 @@ fn handle_connection(mut stream: TcpStream, app: &App, site: &Site, port: u16) {
         stream_events(&mut stream, &req, app, head_only);
         return;
     }
-    let r = route(&req, app, site, port);
+    if req.path().starts_with("/tiles/") && origin_ok(&req, port) && (req.method == "GET" || head_only) {
+        serve_pmtiles(&mut stream, &req, tiles, head_only);
+        return;
+    }
+    let r = route(&req, app, site, port, tiles);
     let mut out = head_bytes(r.code, r.ctype, Some(r.body.len()), r.allow, &[]);
     if !head_only {
         out.extend_from_slice(&r.body);
@@ -599,6 +787,13 @@ fn pump(em: &mut Emitter, app: &App, p: &StreamParams) -> Result<&'static str, S
             return Ok("error");
         }
     }
+    match app.car() {
+        Ok(c) => em.ev("car", c)?,
+        Err(e) => {
+            internal_error(&e);
+            return Ok("error");
+        }
+    }
     let (mut last_snap, mut last_hb) = (Instant::now(), Instant::now());
     let mut since = app.stream_cursor();
     loop {
@@ -614,6 +809,13 @@ fn pump(em: &mut Emitter, app: &App, p: &StreamParams) -> Result<&'static str, S
             since = Some(c);
         }
         em.ev("live", json!({"cursor_ts": live["ts"], "live": live}))?;
+        match app.car() {
+            Ok(c) => em.ev("car", c)?,
+            Err(e) => {
+                internal_error(&e);
+                return Ok("error");
+            }
+        }
         for t in tr {
             em.ev("transition", t)?;
         }

@@ -31,7 +31,9 @@ Needs Rust 1.85+ (offline build, no extra crates). Everything runs from one bina
   <img src="docs/assets/consumer-obsidian.png" width="49%" alt="Consumer view, Obsidian theme">
 </p>
 
-**Cockpit**: the engineer's view. Live statechart, invariants, voltage band, outbox depth, battery and physics panels, episode metagraph. (`/`)
+**Lab**: the home screen. Live car state, chapters, charge detail and a self-hosted map. (`/`)
+
+**Cockpit**: the engineer's view. Live statechart, invariants, voltage band, outbox depth, battery and physics panels, episode metagraph. (`/cockpit`)
 
 ![Cockpit overview](docs/assets/cockpit-overview.png)
 
@@ -54,7 +56,7 @@ flowchart LR
   S -->|"episodes only"| N[("Neo4j metagraph")]
   S --> A["contactor serve (read-only API)"]
   N -.-> A
-  A --> D["Dashboard: Cockpit / Consumer / Wiki"]
+  A --> D["Dashboard: Lab / Drives / Cockpit / Consumer / Wiki"]
   O["Open-Meteo weather"] --> C
 ```
 

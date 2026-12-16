@@ -75,4 +75,45 @@ if errs:
     print("API schema check FAILED (%s): %d error(s)" % (how, len(errs)))
     for e in errs[:20]: print("  " + e)
     sys.exit(1)
+
+samples = {
+    "car": {
+        "api_version": "1.0.0", "contract": "contactor-dashboard-api/1", "mode": "replay", "synthetic": True,
+        "coordinates": "synthetic", "demo_label": "demo data, speed-rescaled", "as_of_ts": 1, "as_of": "2025-12-13T09:00:00-05:00",
+        "phase": "Asleep", "state_label": "Car asleep", "headline": "ASLEEP", "gear": "P",
+        "soc_pct": 50, "range_km": 200, "inside_temp_c": 20, "outside_temp_c": 1,
+        "charging": None,
+        "location": {"lat": 49.5, "lon": -84.5, "as_of_ts": 1, "stale_sec": 0, "label": "Home (demo)"},
+        "provenance": {"phase": "synthetic", "state_label": "synthetic", "gear": "synthetic", "soc_pct": "synthetic", "range_km": "synthetic", "inside_temp_c": "synthetic", "outside_temp_c": "synthetic", "charging": "none", "location": "synthetic"},
+    },
+    "charges": {
+        "api_version": "1.0.0", "contract": "contactor-dashboard-api/1", "mode": "replay", "synthetic": True,
+        "coordinates": "omitted", "demo_label": "demo data, speed-rescaled",
+        "sessions": [{
+            "id": "c-1", "alias": "c-1", "started_ts": 1, "ended_ts": 2, "started_at": "t", "ended_at": "t",
+            "charger_kind": "AC", "fast_charger_type": None, "start_soc": 40, "end_soc": 80,
+            "energy_added_kwh": 10, "energy_source": "calculated", "peak_kw": 7, "avg_kw_raw": 6, "avg_kw_clean": 6,
+            "duration_min": 30, "duration_source": "derived", "preconditioned": False, "synthetic": True,
+            "location": None, "samples": [{"ts": 1, "t_min": 0, "soc_pct": 40, "power_kw": 7, "pack_temp_c": 10, "preheat": False, "gate_accepted": True, "reason": None}],
+        }],
+    },
+    "timeline": {
+        "api_version": "1.0.0", "contract": "contactor-dashboard-api/1", "mode": "replay", "synthetic": True,
+        "coordinates": "synthetic", "demo_label": "demo data, speed-rescaled", "days": 14,
+        "episodes": [{"kind": "drive", "id": "d", "alias": "d-1", "started_ts": 1, "ended_ts": 2, "started_at": "t", "ended_at": "t", "open": False, "title": "Drive", "place_label": None, "synthetic": True, "distance_km": 10, "wh_per_km": 140}],
+    },
+    "drive_track": {
+        "api_version": "1.0.0", "contract": "contactor-dashboard-api/1", "mode": "replay", "synthetic": True,
+        "coordinates": "absolute", "strip_m": 500, "id": "d", "alias": "d-1", "demo_label": "demo data, speed-rescaled",
+        "reason": None, "points": [{"lat": 49.51, "lon": -84.2, "t_s": 1}],
+    },
+    "tiles_index": {"files": ["region.pmtiles"], "ready": True},
+}
+for name, example in samples.items():
+    sub = []
+    validate(example, {"$ref": "#/$defs/" + name}, "$", sub)
+    if sub:
+        print("API schema check FAILED: $defs/%s" % name)
+        for e in sub[:12]: print("  " + e)
+        sys.exit(1)
 print("API schema check OK (%s): %s matches %s" % (how, os.path.basename(src) if not src.startswith("http") else src, schema.get("$id", "schema.json")))

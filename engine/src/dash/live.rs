@@ -333,7 +333,10 @@ impl LiveSource {
     }
 
     fn episodes(&self, c: &Connection, vin: &str, now: i64) -> DR<Eps> {
-        let t0 = now - 60 * DAY;
+        self.episodes_since(c, vin, now, now - 60 * DAY)
+    }
+
+    fn episodes_since(&self, c: &Connection, vin: &str, now: i64, t0: i64) -> DR<Eps> {
         let horizon = now.saturating_add(ingest::FUTURE_SKEW_S);
         let key = self.key(c, vin);
         let gear = rows(c, "SELECT ts, txt FROM samples WHERE vin=? AND name='Gear' AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts", rusqlite::params![vin, t0, horizon], |r| {
@@ -1116,10 +1119,16 @@ impl LiveSource {
         Ok(json!({"all_clear": !warn, "chips": chips}))
     }
 
-    fn charge_section(&self, c: &Connection, vin: &str, now: i64, eps: &Eps) -> DR<Value> {
+    fn charge_section(&self, c: &Connection, vin: &str, now: i64, eps: &Eps, cap: Option<usize>) -> DR<Value> {
         let mut sessions = Vec::new();
-        let skip = eps.charges.len().saturating_sub(6);
-        for ch in &eps.charges[skip..] {
+        let slice: &[Ep] = match cap {
+            Some(n) => {
+                let skip = eps.charges.len().saturating_sub(n);
+                &eps.charges[skip..]
+            }
+            None => eps.charges.as_slice(),
+        };
+        for ch in slice {
             let (t0, t1) = (ch.start, ch.end.unwrap_or(now));
             let ac = self.num(c, vin, "ACChargingPower", t0, t1, 0)?;
             let dc = self.num(c, vin, "DCChargingPower", t0, t1, 0)?;
@@ -1467,7 +1476,7 @@ impl LiveSource {
             }
         }
         let cells = physics::repeat_cells(&raws);
-        let charge = self.charge_section(&c, &vin, now, &eps)?;
+        let charge = self.charge_section(&c, &vin, now, &eps, Some(6))?;
         let lfp = self.lfp_section(&c, &vin, now, &raws, &d.volt)?;
         let trips_by: HashMap<String, &Value> = trips.iter().map(|t| (t["trip_id"].as_str().unwrap_or("").to_string(), t)).collect();
         let empty = Vec::new();
@@ -1531,7 +1540,7 @@ impl LiveSource {
             let series = self.fleet_series(&c, &vin, tr.start, t1)?;
             drafts.push(super::drives::from_fleet(&tr.id, tr.start, t1, false, series));
         }
-        let charge = self.charge_section(&c, &vin, now, &eps)?;
+        let charge = self.charge_section(&c, &vin, now, &eps, Some(6))?;
         let charges = super::drives::charges_of(charge.get("sessions").unwrap_or(&json!([])));
         let doc = super::drives::timeline(&drafts, &charges, id, "live");
         if let Some(ref d) = doc {
@@ -1657,6 +1666,205 @@ impl LiveSource {
         }
         out.sort_by_key(|s| s.ts);
         Ok(out)
+    }
+
+    pub fn consumer_car(&self, omit: bool) -> DR<Value> {
+        self.check_db()?;
+        let now = self.clock.now() as i64;
+        let c = self.conn()?;
+        let vin = self.pick_vin(&c, now)?;
+        let eps = self.episodes(&c, &vin, now)?;
+        let (_, trans, d) = self.timeline(&c, &vin, now, &eps)?;
+        let live = self.live_section(&c, &vin, now, &eps, &d, &trans)?;
+        let fix = self.latest_fix(&c, &vin, now)?;
+        let label = match fix {
+            Some((_, la, lo)) if !omit => self.place_name(&c, &vin, now, la, lo)?,
+            _ => None,
+        };
+        let charging = self.charging_now(&c, &vin, now, &eps, &live)?;
+        Ok(super::lab::car_doc(&super::lab::CarIn {
+            mode: "live",
+            synthetic: false,
+            omit,
+            as_of_ts: now,
+            phase: live["phase"].as_str().unwrap_or("Parked"),
+            state_label: live["state_label"].as_str().unwrap_or("Parked"),
+            gear: live["gear"].as_str(),
+            soc_pct: live["soc_pct"].as_f64(),
+            range_km: live["range_km"].as_f64(),
+            inside_temp_c: live["inside_temp_c"].as_f64(),
+            outside_temp_c: live["outside_temp_c"].as_f64(),
+            charging,
+            fix: fix.map(|(ts, lat, lon)| super::lab::Fix { ts, lat, lon, label: label.clone() }),
+            demo_label: None,
+        }))
+    }
+
+    pub fn consumer_charges(&self, id: Option<&str>, omit: bool) -> DR<Option<Value>> {
+        self.check_db()?;
+        let now = self.clock.now() as i64;
+        let c = self.conn()?;
+        let vin = self.pick_vin(&c, now)?;
+        let eps = self.episodes(&c, &vin, now)?;
+        let charge = self.charge_section(&c, &vin, now, &eps, None)?;
+        let mut rows = Vec::new();
+        let sessions = charge.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
+        for session in sessions.iter().rev() {
+            let started = session.get("started_ts").and_then(Value::as_i64).unwrap_or(0);
+            let alias = super::lab::charge_alias(started);
+            let sid = session.get("session_id").and_then(Value::as_str).unwrap_or("");
+            if let Some(want) = id {
+                let ts = want.strip_prefix("c-").and_then(|s| s.parse::<i64>().ok());
+                if want != sid && want != alias && ts != Some(started) {
+                    continue;
+                }
+            }
+            let ended = session.get("ended_ts").and_then(Value::as_i64).unwrap_or(now);
+            let loc = self.loc_ser(&c, &vin, started, ended, 0)?;
+            let mid = started + (ended - started) / 2;
+            let fix = loc.at(mid, Some((ended - started).saturating_add(3600))).copied().or_else(|| loc.v.first().copied());
+            let label = match fix {
+                Some((la, lo)) if !omit => self.place_name(&c, &vin, now, la, lo)?,
+                _ => None,
+            };
+            let location = super::lab::location_value(omit, fix, label);
+            rows.push(super::lab::charge_view(session, &alias, location, false));
+        }
+        if id.is_some() {
+            return Ok(rows.into_iter().next());
+        }
+        Ok(Some(super::lab::envelope("live", false, omit, "sessions", rows)))
+    }
+
+    pub fn consumer_timeline(&self, days: i64, omit: bool) -> DR<Value> {
+        self.check_db()?;
+        let now = self.clock.now() as i64;
+        let c = self.conn()?;
+        let vin = self.pick_vin(&c, now)?;
+        let cutoff = now - days.saturating_mul(DAY);
+        let eps = self.episodes_since(&c, &vin, now, cutoff)?;
+        let mut episodes = Vec::new();
+        for tr in &eps.trips {
+            let end = tr.end.unwrap_or(now);
+            if end < cutoff && tr.start < cutoff {
+                continue;
+            }
+            let series = self.fleet_series(&c, &vin, tr.start, end)?;
+            let draft = super::drives::from_fleet(&tr.id, tr.start, end, false, series);
+            let body = super::drives::response(std::slice::from_ref(&draft), Some(&tr.id), "live").unwrap_or(json!({}));
+            let drive = body.get("drive").cloned().unwrap_or(json!({}));
+            let mut fields = serde_json::Map::new();
+            for k in ["distance_km", "duration_min", "wh_per_km", "top_speed_kmh", "avg_speed_kmh", "start_soc", "end_soc"] {
+                if let Some(v) = drive.get(k) {
+                    fields.insert(k.to_string(), v.clone());
+                }
+            }
+            if let Some(v) = drive.get("energy_used_kwh") {
+                fields.insert("energy_kwh".into(), v.clone());
+            }
+            fields.insert("energy_source".into(), drive.get("energy_source").cloned().unwrap_or(Value::Null));
+            let alias = super::lab::drive_alias(tr.start);
+            episodes.push(super::lab::episode(super::lab::Episode { kind: "drive", id: &tr.id, alias: &alias, started: tr.start, ended: tr.end, title: "Drive", place: None, fields, synthetic: false }));
+        }
+        let charge = self.charge_section(&c, &vin, now, &eps, None)?;
+        if let Some(sessions) = charge.get("sessions").and_then(Value::as_array) {
+            for session in sessions {
+                let started = session.get("started_ts").and_then(Value::as_i64).unwrap_or(0);
+                if started < cutoff {
+                    continue;
+                }
+                let ended = session.get("ended_ts").and_then(Value::as_i64);
+                let mut fields = serde_json::Map::new();
+                for k in ["energy_added_kwh", "energy_source", "start_soc", "end_soc", "peak_kw", "avg_kw_raw", "avg_kw_clean", "charger_kind", "fast_charger_type", "duration_min", "preconditioned", "preheat_minutes"] {
+                    if let Some(v) = session.get(k) {
+                        fields.insert(k.to_string(), v.clone());
+                    }
+                }
+                let alias = super::lab::charge_alias(started);
+                let id = session.get("session_id").and_then(Value::as_str).unwrap_or("").to_string();
+                episodes.push(super::lab::episode(super::lab::Episode { kind: "charge", id: &id, alias: &alias, started, ended, title: "Charge", place: None, fields, synthetic: false }));
+            }
+        }
+        for p in &eps.parks {
+            let end = p.end.unwrap_or(now);
+            if end < cutoff && p.start < cutoff {
+                continue;
+            }
+            let props = self.park_props(&c, &vin, p, now, &eps.charges)?;
+            let mut fields = serde_json::Map::new();
+            for k in ["duration_min", "start_soc", "end_soc", "energy_drain_kwh", "included_charging"] {
+                if let Some(v) = props.get(k) {
+                    fields.insert(k.to_string(), v.clone());
+                }
+            }
+            let alias = super::lab::park_alias(p.start);
+            episodes.push(super::lab::episode(super::lab::Episode { kind: "park", id: &p.id, alias: &alias, started: p.start, ended: p.end, title: "Parked", place: None, fields, synthetic: false }));
+        }
+        Ok(super::lab::timeline_doc("live", false, omit, days, episodes))
+    }
+
+    pub fn consumer_track(&self, id: &str, omit: bool) -> DR<super::lab::TrackOut> {
+        if omit {
+            return Ok(super::lab::TrackOut::Omitted);
+        }
+        self.check_db()?;
+        let now = self.clock.now() as i64;
+        let c = self.conn()?;
+        let vin = self.pick_vin(&c, now)?;
+        let eps = self.episodes(&c, &vin, now)?;
+        let want_ts = id.strip_prefix("d-").and_then(|s| s.parse::<i64>().ok());
+        let Some(tr) = eps.trips.iter().find(|t| t.id == id || want_ts == Some(t.start)) else {
+            return Ok(super::lab::TrackOut::Missing);
+        };
+        let end = tr.end.unwrap_or(now);
+        let series = self.fleet_series(&c, &vin, tr.start, end)?;
+        let points: Vec<super::lab::TrackPoint> = series
+            .loc
+            .iter()
+            .map(|(ts, la, lo)| super::lab::TrackPoint { lat: *la, lon: *lo, t_s: (*ts - tr.start) as f64 })
+            .collect();
+        let kept = super::lab::kept_track(&points);
+        Ok(super::lab::TrackOut::Ready(super::lab::track_doc("live", false, &tr.id, &super::lab::drive_alias(tr.start), &kept)))
+    }
+
+    fn latest_fix(&self, c: &Connection, vin: &str, now: i64) -> DR<Option<(i64, f64, f64)>> {
+        let row = c
+            .query_row(
+                "SELECT ts, lat, lon FROM samples WHERE vin=? AND name='Location' AND lat IS NOT NULL AND lon IS NOT NULL AND ts<=? ORDER BY ts DESC LIMIT 1",
+                rusqlite::params![vin, now.saturating_add(ingest::FUTURE_SKEW_S)],
+                |r| Ok((int_at(r, 0)?, num_of(r.get_ref(1)?), num_of(r.get_ref(2)?))),
+            )
+            .optional()?;
+        Ok(row.and_then(|(ts, la, lo)| Some((ts, la?, lo?))))
+    }
+
+    fn place_name(&self, _c: &Connection, _vin: &str, _now: i64, _lat: f64, _lon: f64) -> DR<Option<String>> {
+        Ok(None)
+    }
+
+    fn charging_now(&self, c: &Connection, vin: &str, now: i64, eps: &Eps, live: &Value) -> DR<Option<super::lab::ChargingIn>> {
+        if live["phase"] != "Charging" {
+            return Ok(None);
+        }
+        let Some(ch) = eps.charges.iter().rev().find(|e| e.contains(now) || e.end.is_none()) else {
+            return Ok(None);
+        };
+        let t1 = ch.end.unwrap_or(now);
+        let ac = self.num(c, vin, "ACChargingPower", ch.start, t1, 0)?.f(now, Some(900));
+        let dc = self.num(c, vin, "DCChargingPower", ch.start, t1, 0)?.f(now, Some(900));
+        let (kind, power) = match (dc.filter(|n| *n > 0.0), ac.filter(|n| *n > 0.0)) {
+            (Some(d), _) => ("DC", Some(d)),
+            (None, Some(a)) => ("AC", Some(a)),
+            _ => {
+                if dc.is_some() { ("DC", dc) } else { ("AC", ac) }
+            }
+        };
+        Ok(Some(super::lab::ChargingIn {
+            power_kw: power,
+            soc_now: live["soc_pct"].as_f64(),
+            charger_kind: Some(kind.into()),
+            started_ts: ch.start,
+        }))
     }
 }
 

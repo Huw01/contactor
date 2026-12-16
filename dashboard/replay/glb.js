@@ -232,20 +232,43 @@ function tagWheels(THREE, root) {
   });
 }
 
-export function applyPaint(THREE, root, color) {
-  if (color == null || color === "") return 0;
+export function applyPaint(THREE, root, spec) {
+  if (spec == null || spec === "") return 0;
+  if (typeof spec === "string") {
+    let n = 0;
+    root.traverse((obj) => {
+      if (!obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((mat) => {
+        const label = `${mat.name || ""} ${obj.name || ""}`;
+        if (!PAINT_NAME.test(label)) return;
+        mat.color.set(spec);
+        mat.map = null;
+        mat.needsUpdate = true;
+        n += 1;
+      });
+    });
+    return n;
+  }
   let n = 0;
   root.traverse((obj) => {
     if (!obj.material) return;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    mats.forEach((mat) => {
+    const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const next = list.map((mat) => {
       const label = `${mat.name || ""} ${obj.name || ""}`;
-      if (!PAINT_NAME.test(label)) return;
-      mat.color.set(color);
-      mat.map = null;
-      mat.needsUpdate = true;
+      if (!PAINT_NAME.test(label)) return mat;
       n += 1;
+      return new THREE.MeshPhysicalMaterial({
+        name: "paint",
+        color: spec.color,
+        metalness: spec.metalness == null ? 0.65 : spec.metalness,
+        roughness: spec.roughness == null ? 0.3 : spec.roughness,
+        clearcoat: spec.clearcoat == null ? 1 : spec.clearcoat,
+        clearcoatRoughness: spec.clearcoatRoughness == null ? 0.05 : spec.clearcoatRoughness,
+        envMapIntensity: 1,
+      });
     });
+    obj.material = Array.isArray(obj.material) ? next : next[0];
   });
   return n;
 }

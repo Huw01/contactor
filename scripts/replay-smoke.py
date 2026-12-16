@@ -109,7 +109,7 @@ def main():
             sys.exit("dashboard did not start: %s" % line)
         base = "http://127.0.0.1:" + m.group(1)
     drives = json.load(urllib.request.urlopen(base + "/api/drives"))
-    trip = drives["drives"][0]["id"]
+    trip = next(d["id"] for d in drives["drives"] if d.get("kind") != "charge")
     prof = os.path.join(tmp, "profile")
     chrome_p = subprocess.Popen([chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
                                  "--remote-debugging-port=0", "--user-data-dir=" + prof, "--window-size=1440,900", "about:blank"],

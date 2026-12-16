@@ -1,6 +1,7 @@
 pub mod assets;
 pub mod drives;
 pub mod ingest;
+pub mod lab;
 pub mod live;
 pub mod physics;
 pub mod privacy;
@@ -39,13 +40,18 @@ pub struct App {
     src: Source,
     home_hint: Option<(f64, f64)>,
     shaper: Mutex<Option<Privacy>>,
+    omit_location: bool,
 }
 
 type Tick = (Value, Vec<Value>, Vec<Value>);
 
 impl App {
-    pub fn new(src: Source, home_hint: Option<(f64, f64)>) -> Self {
-        App { src, home_hint, shaper: Mutex::new(None) }
+    pub fn new(src: Source, home_hint: Option<(f64, f64)>, omit_location: bool) -> Self {
+        App { src, home_hint, shaper: Mutex::new(None), omit_location }
+    }
+
+    pub fn omit_location(&self) -> bool {
+        self.omit_location
     }
 
     pub fn health(&self) -> DR<()> {
@@ -95,7 +101,7 @@ impl App {
         }
     }
 
-    pub fn drives(&self, id: Option<&str>) -> DR<Option<Value>> {
+    fn drives_checked(&self, id: Option<&str>) -> DR<Option<Value>> {
         let doc = match &self.src {
             Source::Live(l) => l.drives(id)?,
             Source::Replay(r) => r.drives(id),
@@ -104,6 +110,62 @@ impl App {
             return Err(util::DashError::new("PrivacyLeak", "drives redaction failed"));
         }
         Ok(doc)
+    }
+
+    pub fn drives(&self, id: Option<&str>) -> DR<Option<Value>> {
+        let Some(want) = id else { return self.drives_checked(None) };
+        if want.starts_with("d-") || want.starts_with("c-") {
+            let list = self.drives_checked(None)?;
+            let Some(list) = list else { return Ok(None) };
+            let Some(real) = drives::canonical_id(&list, want) else { return Ok(None) };
+            return self.drives_checked(Some(&real));
+        }
+        self.drives_checked(Some(want))
+    }
+
+    pub fn car(&self) -> DR<Value> {
+        match &self.src {
+            Source::Live(l) => l.consumer_car(self.omit_location),
+            Source::Replay(r) => Ok(r.consumer_car(self.omit_location)),
+        }
+    }
+
+    pub fn charges(&self, id: Option<&str>) -> DR<Option<Value>> {
+        match &self.src {
+            Source::Live(l) => l.consumer_charges(id, self.omit_location),
+            Source::Replay(r) => Ok(r.consumer_charges(id, self.omit_location)),
+        }
+    }
+
+    pub fn timeline_days(&self, days: i64) -> DR<Value> {
+        match &self.src {
+            Source::Live(l) => l.consumer_timeline(days, self.omit_location),
+            Source::Replay(r) => Ok(r.consumer_timeline(days, self.omit_location)),
+        }
+    }
+
+    pub fn track(&self, id: &str) -> DR<lab::TrackOut> {
+        if self.omit_location {
+            return Ok(lab::TrackOut::Omitted);
+        }
+        let real = if id.starts_with("d-") {
+            let list = self.drives_checked(None)?;
+            let Some(list) = list else { return Ok(lab::TrackOut::Missing) };
+            match drives::canonical_id(&list, id) {
+                Some(found) => found,
+                None => return Ok(lab::TrackOut::Missing),
+            }
+        } else {
+            id.to_string()
+        };
+        match &self.src {
+            Source::Live(l) => l.consumer_track(&real, false),
+            Source::Replay(r) => Ok(r.consumer_track(&real, false)),
+        }
+    }
+
+    pub fn tile_index(&self, names: Vec<String>) -> Value {
+        json!({"files": names, "ready": !names.is_empty()})
     }
 
     pub fn stream_cursor(&self) -> Option<i64> {
