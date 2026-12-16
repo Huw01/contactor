@@ -1725,9 +1725,11 @@ impl LiveSource {
                 Some(p) => (p.start.min(started), p.end.unwrap_or(ended).max(ended)),
                 None => (started, ended),
             };
-            let loc = self.loc_ser(&c, &vin, w0, w1, 0)?;
+            let loc = self.loc_ser(&c, &vin, w0.saturating_sub(CHARGE_LOC_SLACK_S), w1.saturating_add(CHARGE_LOC_SLACK_S), 0)?;
             let mid = started + ended.saturating_sub(started) / 2;
-            let fix = nearest_fix(&loc.t, &loc.v, mid, started, ended).or_else(|| nearest_fix(&loc.t, &loc.v, mid, w0, w1));
+            let fix = nearest_fix(&loc.t, &loc.v, mid, started, ended)
+                .or_else(|| nearest_fix(&loc.t, &loc.v, mid, w0, w1))
+                .or_else(|| slack_fix(&loc.t, &loc.v, started, ended, CHARGE_LOC_SLACK_S));
             let label = match fix {
                 Some((la, lo)) if !omit => self.place_name(&c, &vin, now, la, lo)?,
                 _ => None,
@@ -1873,6 +1875,21 @@ impl LiveSource {
     }
 }
 
+const CHARGE_LOC_SLACK_S: i64 = 15 * 60;
+
+fn slack_fix(times: &[i64], vals: &[(f64, f64)], started: i64, ended: i64, slack: i64) -> Option<(f64, f64)> {
+    let mut before: Option<(i64, (f64, f64))> = None;
+    let mut after: Option<(i64, (f64, f64))> = None;
+    for (i, ts) in times.iter().enumerate() {
+        if *ts < started && started - ts <= slack && before.as_ref().is_none_or(|(gap, _)| started - ts < *gap) {
+            before = Some((started - ts, vals[i]));
+        } else if *ts > ended && ts - ended <= slack && after.as_ref().is_none_or(|(gap, _)| ts - ended < *gap) {
+            after = Some((*ts - ended, vals[i]));
+        }
+    }
+    before.or(after).map(|(_, v)| v)
+}
+
 fn nearest_fix(times: &[i64], vals: &[(f64, f64)], mid: i64, a: i64, b: i64) -> Option<(f64, f64)> {
     let mut best: Option<(i64, (f64, f64))> = None;
     for (i, ts) in times.iter().enumerate() {
@@ -1957,6 +1974,50 @@ mod tests {
         let body = hidden.to_string();
         assert!(!body.contains("\"lat\""));
         assert!(!body.contains("\"lon\""));
+        drop(live);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(&salt);
+    }
+
+    #[test]
+    fn charge_location_uses_the_fix_thirteen_seconds_before_start() {
+        let path = std::env::temp_dir().join(format!("contactor-lab-slack-{}-1700000000.db", std::process::id()));
+        let salt = std::env::temp_dir().join(format!("contactor-lab-slack-salt-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&salt);
+        let vin = "LABSLACK00000001";
+        let started = 2_000i64;
+        let ended = 2_600i64;
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            crate::store::init_schema(&db).unwrap();
+            let put = |ts: i64, name: &str, num: Option<f64>, txt: Option<&str>, lat: Option<f64>, lon: Option<f64>| {
+                db.execute(
+                    "INSERT INTO samples(vin, ts, name, num, txt, lat, lon, resend, recv_ts) VALUES (?1,?2,?3,?4,?5,?6,?7,0,?2)",
+                    params![vin, ts, name, num, txt, lat, lon],
+                )
+                .unwrap();
+            };
+            put(1_000, "Gear", None, Some("ShiftStateD"), None, None);
+            put(started - 13, "Location", None, None, Some(49.5), Some(-84.5));
+            put(started, "Gear", None, Some("ShiftStateP"), None, None);
+            put(started, "DetailedChargeState", None, Some("DetailedChargeStateCharging"), None, None);
+            put(started, "DCChargingPower", Some(40.0), None, None, None);
+            put(started, "Soc", Some(40.0), None, None, None);
+            put(ended, "DetailedChargeState", None, Some("DetailedChargeStateComplete"), None, None);
+            put(ended, "DCChargingPower", Some(0.0), None, None, None);
+            put(ended, "Soc", Some(60.0), None, None, None);
+            put(ended + 57, "Location", None, None, Some(49.51), Some(-84.2));
+        }
+        let live = LiveSource::new(&path, Some(vin.into()), None, Clock::new(Some(ended + 120)), &salt);
+        let doc = live.consumer_charges(None, false).unwrap().unwrap();
+        let sessions = doc["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 1);
+        let loc = &sessions[0]["location"];
+        assert!((loc["lat"].as_f64().unwrap() - 49.5).abs() < 1e-6);
+        assert!((loc["lon"].as_f64().unwrap() - -84.5).abs() < 1e-6);
+        let hidden = live.consumer_charges(None, true).unwrap().unwrap();
+        assert!(hidden["sessions"][0]["location"].is_null());
+        assert!(!hidden.to_string().contains("\"lat\""));
         drop(live);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(&salt);
