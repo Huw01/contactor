@@ -143,6 +143,10 @@ def main():
             sys.exit("replay did not render a frame: %s\n%s" % (ready, text[:500]))
         if ready.get("variant") != "standard" or ready.get("frontLightBar") or ready.get("lengthMm") != 4794:
             sys.exit("expected the Standard shell, got %s" % ready)
+        if not ready.get("env") or ready.get("tone") != "ACESFilmic" or ready.get("output") != "srgb":
+            sys.exit("lighting contract failed: %s" % ready)
+        if abs(float(ready.get("curbKg") or 0) - 1992.0) > 1e-6 or abs(float(ready.get("gamma") or 0) - 0.04) > 1e-9:
+            sys.exit("curb mass did not come from the kernel: %s" % ready)
         ws.js("window.__hud = JSON.parse(localStorage.getItem('contactor.replay.hud')||'null')")
         text = ws.js("document.body.innerText") or ""
         if re.search(r"\b-?\d{1,2}\.\d{4,}\b", text) and "lat" in text.lower():

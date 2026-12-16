@@ -1741,6 +1741,17 @@ mod tests {
     }
 
     #[test]
+    fn replay_display_reads_curb_mass_from_the_champion_vehicle() {
+        let text = r#"{"target_speed_ms":10,"samples":[{"t_s":0,"v_ms":10,"pack_power_w":0,"grade_pct":0},{"t_s":1,"v_ms":10,"pack_power_w":0,"grade_pct":0}]}"#;
+        let v = solve_val(text);
+        assert_eq!(v["ok"], true);
+        let veh = &v["vehicle"];
+        assert!((num(veh, "mass_kg") - MASS_KG).abs() < 1e-12);
+        assert!((num(veh, "gamma") - GAMMA).abs() < 1e-12);
+        assert!((num(veh, "mass_eff_kg") - MASS_KG * (1.0 + GAMMA)).abs() < 1e-9);
+    }
+
+    #[test]
     fn highway_brake_books_close_and_match_the_cube_integral() {
         let v0 = 100.0 / 3.6;
         let v1 = 50.0 / 3.6;

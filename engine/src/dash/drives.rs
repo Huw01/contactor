@@ -1370,12 +1370,25 @@ mod tests {
         assert_eq!(premium["track_mm"], 1636);
         assert_eq!(premium["front_light_bar"], true);
         let app = include_str!("../../../dashboard/replay/app.js");
+        let glb = include_str!("../../../dashboard/replay/glb.js");
         assert!(app.contains("setScalar(1)"));
         assert!(!app.contains("1.04"));
-        assert!(app.contains("1,992 kg curb, no occupants"));
+        assert!(app.contains("kg curb, no occupants"));
+        assert!(app.contains("solve_counterfactual_json"));
+        assert!(app.contains("mass_kg"));
+        assert!(app.contains("mass_eff_kg"));
+        assert!(!app.contains("CURB_MASS_KG"));
+        assert!(!app.contains("1992"));
+        assert!(app.contains("scene.environment"));
+        assert!(app.contains("ACESFilmicToneMapping"));
+        assert!(app.contains("PCFSoftShadowMap"));
         assert!(app.contains("f_aero_n") && app.contains("f_roll_n"));
-        assert!(app.contains("CURB_MASS_KG = 1992"));
         assert!(!app.contains("CDA_PRIOR"));
+        assert!(glb.contains("sidewall_m = (section_mm / 1000) * (aspect / 100)"));
+        assert!(glb.contains("OD = rim_m + 2 * sidewall_m"));
+        assert!(glb.contains("placeContract"));
+        assert!(!glb.contains("0.75, 0.78, 0.82"));
+        assert!(include_str!("../../../.gitignore").contains("*.glb"));
     }
 
     #[test]
