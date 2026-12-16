@@ -153,7 +153,7 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert!(!detail_text.contains("\"lat\"") && !detail_text.contains("latitude") && !detail_text.contains("longitude"));
     assert_eq!(get(s.port, "/api/drives/missing-drive").status, 404);
     let replay = get(s.port, "/replay");
-    assert!(replay.body.windows(4).any(|w| w == b"Real"));
+    assert!(replay.body.windows(9).any(|w| w == b"synthetic"));
     let wasm = get(s.port, "/replay/contactor_physics_bg.wasm");
     assert!(wasm.head.to_ascii_lowercase().contains("content-type: application/wasm"));
 }
