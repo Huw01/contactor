@@ -28,15 +28,16 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1;
+renderer.toneMappingExposure = 1.3;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.setClearColor(0x0a0b0e, 1);
+renderer.setClearColor(0x1a1d23, 1);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x0a0b0e, 0.011);
-scene.add(new THREE.HemisphereLight(0xf4f7fb, 0x1c1e24, 0.28));
-const key = new THREE.DirectionalLight(0xfff1e4, 2.35);
+scene.fog = new THREE.FogExp2(0x1a1d23, 0.008);
+scene.background = new THREE.Color(0x1a1d23);
+scene.add(new THREE.HemisphereLight(0xf4f7fb, 0x2a2d35, 0.6));
+const key = new THREE.DirectionalLight(0xf4f4f2, 2.35);
 key.position.set(6.2, 10.5, 4.2);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
@@ -53,16 +54,16 @@ shadowCam.bottom = -7;
 shadowCam.updateProjectionMatrix();
 scene.add(key);
 scene.add(key.target);
-const fill = new THREE.DirectionalLight(0xd5e0ee, 0.72);
+const fill = new THREE.DirectionalLight(0xe4e4e4, 0.72);
 fill.position.set(-7.5, 5.5, -3.5);
 scene.add(fill);
-const rim = new THREE.DirectionalLight(0x9fd8d4, 0.32);
+const rim = new THREE.DirectionalLight(0xd0d0d0, 0.32);
 rim.position.set(-3, 4, -12);
 scene.add(rim);
 
 const ground = new THREE.Mesh(
   new THREE.CircleGeometry(900, 64),
-  new THREE.MeshStandardMaterial({ color: 0x3c4450, roughness: 0.92, metalness: 0.04 })
+  new THREE.MeshStandardMaterial({ color: 0x5b6573, roughness: 0.92, metalness: 0.04 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -120,8 +121,8 @@ function roomEnvironment() {
   // Studio PMREM room. Same layout as three.js r170 RoomEnvironment (MIT), from model-viewer EnvironmentScene.
   const geometry = new THREE.BoxGeometry();
   geometry.deleteAttribute("uv");
-  const roomMaterial = new THREE.MeshStandardMaterial({ side: THREE.BackSide });
-  const boxMaterial = new THREE.MeshStandardMaterial();
+  const roomMaterial = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, roughness: 1, metalness: 0, side: THREE.BackSide });
+  const boxMaterial = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.92, metalness: 0 });
   const env = new THREE.Scene();
   const mainLight = new THREE.PointLight(0xffffff, 900, 28, 2);
   mainLight.position.set(0.418, 16.199, 0.300);
@@ -449,19 +450,24 @@ function makeCar(ghost, wireColor) {
   const x1 = wb / 2 + of;
   const group = new THREE.Group();
   group.userData.shell = [];
-  const paint = new THREE.MeshStandardMaterial({
-    color: wire ? wireColor : ghost ? 0x9ec4de : 0xd5dbe3,
+  const chosen = new URLSearchParams(location.search).get("paint") === "quicksilver"
+    ? { color: 0x9a9ea2, metalness: 0.8, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 }
+    : { color: 0x46494d, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 };
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: wire ? wireColor : ghost ? 0x9ec4de : chosen.color,
     emissive: wire ? wireColor : 0x000000,
     emissiveIntensity: wire ? 0.8 : 0,
-    metalness: wire ? 0.08 : ghost ? 0.2 : 0.72,
-    roughness: wire ? 0.42 : ghost ? 0.55 : 0.28,
+    metalness: wire ? 0.08 : ghost ? 0.2 : chosen.metalness,
+    roughness: wire ? 0.42 : ghost ? 0.55 : chosen.roughness,
+    clearcoat: ghost || wire ? 0 : chosen.clearcoat,
+    clearcoatRoughness: chosen.clearcoatRoughness,
     transparent: ghost || wire,
     opacity: wire ? 0.72 : ghost ? 0.28 : 1,
     depthWrite: !ghost && !wire,
     wireframe: wire,
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: wire ? wireColor : 0x17343a,
+    color: wire ? wireColor : 0x1c2128,
     emissive: wire ? wireColor : 0x000000,
     emissiveIntensity: wire ? 0.25 : 0,
     metalness: 0.08,
@@ -639,7 +645,11 @@ async function adoptModel(group) {
     if (!res.ok) return;
     const buf = await res.arrayBuffer();
     const requested = new URLSearchParams(window.location.search).get("paint");
-    const model = await parseGlb(THREE, buf, { paint: requested || "" });
+    const model = await parseGlb(THREE, buf, {
+      paint: requested === "quicksilver"
+        ? { color: 0x9a9ea2, metalness: 0.8, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 }
+        : { color: 0x46494d, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 },
+    });
     if (!model) return;
     placeContract(THREE, model, spec);
     group.userData.shell.forEach((mesh) => { mesh.visible = false; });
@@ -664,7 +674,7 @@ function buildPath() {
   clearPath();
   if (count < 2) return;
   const pos = [];
-  const half = 1.65;
+  const half = 3.6;
   let tx = 0;
   let tz = 1;
   for (let i = 0; i < count; i += 1) {
@@ -681,7 +691,7 @@ function buildPath() {
     const len = Math.hypot(fx, fz) || 1;
     const rx = -fz / len;
     const rz = fx / len;
-    const y = at(i, "up_m") + 0.02;
+    const y = at(i, "up_m") + 0.06;
     const x = e0;
     const z = -n0;
     pos.push(x + rx * half, y, z + rz * half, x - rx * half, y, z - rz * half);
@@ -695,14 +705,14 @@ function buildPath() {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x46505c, roughness: 0.94, metalness: 0.02 }));
+  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x2e3642, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide }));
   road.receiveShadow = true;
   scene.add(road);
   const linePos = [];
-  for (let i = 0; i < count; i += 1) linePos.push(at(i, "east_m"), at(i, "up_m") + 0.05, -at(i, "north_m"));
+  for (let i = 0; i < count; i += 1) linePos.push(at(i, "east_m"), at(i, "up_m") + 0.09, -at(i, "north_m"));
   const lg = new THREE.BufferGeometry();
   lg.setAttribute("position", new THREE.Float32BufferAttribute(linePos, 3));
-  trail = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0x2c3340 }));
+  trail = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf2c14e }));
   scene.add(trail);
 }
 
@@ -868,7 +878,7 @@ function defaultHud() {
     elapsed: true,
     clock: true,
     speed: true,
-    graphs: { speed: true, power: true, regen: false, accel: false, wind: false, grade: false, soc: false, inside: false, outside: false, pack: false },
+    graphs: { speed: true, power: true, regen: false, accel: false, wind: true, grade: false, soc: false, inside: false, outside: false, pack: false },
   };
 }
 
@@ -1125,15 +1135,22 @@ function toggleRow(label, on, change) {
   return row;
 }
 
+function offsetSec(iso) {
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(iso || "");
+  if (!m) return /Z$/i.test(iso || "") ? 0 : null;
+  return (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60);
+}
+
 function clockText(t) {
   if (!driveMeta || !Number.isFinite(driveMeta.started_ts)) return null;
-  const date = new Date((driveMeta.started_ts + t) * 1000);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Toronto",
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(date);
+  const off = offsetSec(driveMeta.started_at);
+  if (off == null) return null;
+  const d = new Date((driveMeta.started_ts + t + off) * 1000);
+  const h = d.getUTCHours();
+  const mi = d.getUTCMinutes();
+  const s = d.getUTCSeconds();
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(mi).padStart(2, "0")}:${String(s).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
 function buildMarkers() {
@@ -1292,7 +1309,8 @@ function fadeCard() {
   card.style.display = "flex";
   card.classList.remove("out");
   clearTimeout(cardTimer);
-  cardTimer = setTimeout(() => card.classList.add("out"), 1500);
+  if (new URLSearchParams(location.search).get("card") === "hold") return;
+  cardTimer = setTimeout(() => card.classList.add("out"), 2600);
 }
 
 card.addEventListener("transitionend", () => {
@@ -1519,10 +1537,26 @@ function tick(now) {
       camOff.y += Math.sin(orbit.pitch) * orbit.dist;
       desired = camTmp.copy(realCar.position).add(camOff);
     }
+    const narrow = camera.aspect < 0.9;
+    if (narrow && camera.fov !== 50) {
+      camera.fov = 50;
+      camera.updateProjectionMatrix();
+    } else if (!narrow && camera.fov !== 38) {
+      camera.fov = 38;
+      camera.updateProjectionMatrix();
+    }
+    scene.fog.color.setHex(narrow ? 0x5b6573 : 0x1a1d23);
+    if (scene.background && scene.background.isColor) scene.background.setHex(narrow ? 0x5b6573 : 0x1a1d23);
+    renderer.setClearColor(narrow ? 0x5b6573 : 0x1a1d23, 1);
+    if (narrow && !orbit.user) {
+      orbit.dist = 13.5;
+      orbit.pitch = 0.22;
+    }
     const look = realCar.position.clone();
-    look.y += 0.7;
+    look.y += narrow ? -0.35 : 0.7;
+    if (narrow) look.addScaledVector(right, -1.8);
     const gap = camera.position.distanceTo(desired);
-    const k = gap > 18 ? 1 : 1 - Math.exp(-Math.max(wall, 0.001) * 3.4);
+    const k = narrow || gap > 18 ? 1 : 1 - Math.exp(-Math.max(wall, 0.001) * 3.4);
     camera.position.lerp(desired, k);
     lookTarget.lerp(look, k);
     camera.lookAt(lookTarget);
@@ -1547,17 +1581,77 @@ async function loadTrip(id) {
     return true;
   }
   apply(JSON.stringify({ ends_stripped: true, samples }), drive);
+  mountMinimap(drive.alias || drive.id, samples);
   return true;
+}
+
+function mountMinimap(alias, samples) {
+  const host = document.getElementById("minimap");
+  if (!host) return;
+  host.replaceChildren();
+  const canvas = document.createElement("canvas");
+  host.appendChild(canvas);
+  const draw = (pts) => {
+    const w = canvas.clientWidth || 160;
+    const h = canvas.clientHeight || 100;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const g = canvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = "#14181f";
+    g.fillRect(0, 0, w, h);
+    if (!pts || pts.length < 2) {
+      host.textContent = "Track withheld";
+      return;
+    }
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const minX = Math.min.apply(null, xs);
+    const maxX = Math.max.apply(null, xs);
+    const minY = Math.min.apply(null, ys);
+    const maxY = Math.max.apply(null, ys);
+    const sx = (maxX - minX) || 1;
+    const sy = (maxY - minY) || 1;
+    const pad = 10;
+    g.strokeStyle = "rgba(255,255,255,.12)";
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.beginPath();
+    pts.forEach((p, i) => {
+      const x = pad + ((p.x - minX) / sx) * (w - pad * 2);
+      const y = h - pad - ((p.y - minY) / sy) * (h - pad * 2);
+      if (i) g.lineTo(x, y);
+      else g.moveTo(x, y);
+    });
+    g.strokeStyle = "#5ff0d8";
+    g.lineWidth = 2;
+    g.stroke();
+  };
+  const local = (samples || []).filter((s) => Number.isFinite(s.x_m) && Number.isFinite(s.y_m)).map((s) => ({ x: s.x_m, y: s.y_m }));
+  if (local.length > 1) {
+    draw(local);
+    return;
+  }
+  if (!alias) return;
+  fetch(`/api/drives/${encodeURIComponent(alias)}/track`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((doc) => {
+    const pts = doc && doc.points;
+    if (!pts || pts.length < 2) {
+      host.textContent = doc && doc.reason === "privacy" ? "Location hidden" : "Track withheld";
+      return;
+    }
+    draw(pts.map((p) => ({ x: p.lon, y: p.lat })));
+  }).catch(() => { host.textContent = "Map unavailable"; });
 }
 
 async function loadLatest() {
   const r = await fetch("/api/drives", { cache: "no-store" });
   if (!r.ok) return false;
   const doc = await r.json();
-  const id = doc.drives && doc.drives[0] && doc.drives[0].id;
+  const row = (doc.drives || []).find((d) => d.kind !== "charge") || (doc.drives && doc.drives[0]);
+  const id = row && (row.alias || row.id);
   if (!id) return false;
   const opened = await loadTrip(id);
-  if (opened) history.replaceState(null, "", `/replay?trip=${encodeURIComponent(id)}`);
+  if (opened) history.replaceState(null, "", `/replay?trip=${encodeURIComponent(row.alias || id)}`);
   return opened;
 }
 
@@ -1579,6 +1673,7 @@ const boot = async () => {
   shadowCasters(realCar);
   ghostCar = makeCar(true);
   ghostCar.scale.setScalar(1);
+  ghostCar.visible = false;
   scene.add(realCar);
   scene.add(ghostCar);
   await adoptModel(realCar);

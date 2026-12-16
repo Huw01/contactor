@@ -126,6 +126,17 @@ pub fn leaks(v: &Value) -> bool {
     crate::critical_events::leaks_identity(v) || banned_key(v)
 }
 
+pub fn canonical_id(list: &Value, want: &str) -> Option<String> {
+    let rows = list.get("drives")?.as_array()?;
+    if let Some(ts) = want.strip_prefix("d-").and_then(|s| s.parse::<i64>().ok()) {
+        return rows.iter().find(|d| d["kind"] == "drive" && d["started_ts"].as_i64() == Some(ts)).and_then(|d| d["id"].as_str().map(str::to_string));
+    }
+    if let Some(ts) = want.strip_prefix("c-").and_then(|s| s.parse::<i64>().ok()) {
+        return rows.iter().find(|d| d["kind"] == "charge" && d["started_ts"].as_i64() == Some(ts)).and_then(|d| d["id"].as_str().map(str::to_string));
+    }
+    rows.iter().any(|d| d["id"].as_str() == Some(want)).then(|| want.to_string())
+}
+
 pub fn from_fixture(fx: &Value, id: Option<&str>) -> Option<Value> {
     let drafts = fixture_drafts(fx);
     let charges = charges_of(fx.get("charge_sessions").and_then(|c| c.get("sessions")).unwrap_or(&json!([])));
@@ -379,6 +390,7 @@ fn drive_body(d: &Draft, peers: &[&Draft]) -> Value {
     let summary = summary_line(dist_km, dur_min, wh, &base, events.len());
     json!({
         "id": d.id,
+        "alias": crate::dash::lab::drive_alias(d.started_ts),
         "kind": "drive",
         "started_ts": d.started_ts,
         "ended_ts": d.ended_ts,
@@ -1147,6 +1159,7 @@ fn charge_body(c: &ChargeStop) -> Value {
     let dur = (c.ended_ts - c.started_ts).max(0) as f64 / 60.0;
     json!({
         "id": c.id,
+        "alias": crate::dash::lab::charge_alias(c.started_ts),
         "kind": "charge",
         "started_ts": c.started_ts,
         "ended_ts": c.ended_ts,

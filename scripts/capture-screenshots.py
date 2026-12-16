@@ -17,6 +17,12 @@ SHOTS = [
 ]
 
 SYN_LAT, SYN_LON = (49.0, 50.0), (-85.5, -83.5)
+LAB = [
+    ("lab-home", "/", None),
+    ("lab-map", "/", "document.getElementById('mapBtn').click()"),
+    ("lab-replay", "/replay", None),
+]
+SIZES = [(1440, 900), (412, 915)]
 
 
 class WS:
@@ -166,6 +172,24 @@ def main():
             png = base64.b64decode(ws.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})["data"])
             staged[name] = png
             print("captured %-18s %7d bytes  (%d chars of page text checked)" % (name, len(png), len(text)))
+        wait_js = "new Promise(function(resolve){var n=0;var t=setInterval(function(){n++;if((%s)||n>40){clearInterval(t);resolve(true);}},200);})"
+        for name, path, js in LAB:
+            for w, h in SIZES:
+                ws.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": w < 700})
+                ws.call("Page.navigate", {"url": base + path})
+                settle(ws, 0.4)
+                ready = "window.__replaySmoke&&window.__replaySmoke.frames>2" if name == "lab-replay" else "window.__labReady"
+                ws.js(wait_js % ready)
+                if js:
+                    ws.js(js)
+                    time.sleep(0.4)
+                    ws.js(wait_js % "window.__mapReady")
+                    time.sleep(0.8)
+                text = ws.js("document.body.innerText") or ""
+                problems += ["%s-%dx%d: %s" % (name, w, h, p) for p in leak_check(name, text, forbid)]
+                png = base64.b64decode(ws.call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})["data"])
+                staged["%s-%dx%d" % (name, w, h)] = png
+                print("captured %-22s %7d bytes" % ("%s-%dx%d" % (name, w, h), len(png)))
         if problems:
             print("LEAK CHECK FAILED, nothing written:\n  " + "\n  ".join(problems), file=sys.stderr)
             sys.exit(1)

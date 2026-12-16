@@ -4631,54 +4631,1096 @@
   "critical_segments": {
    "type": "object",
    "properties": {
-    "privacy": {"type": "boolean", "const": true},
-    "coordinates": {"type": "string", "const": "relative_displacement_only"},
-    "source": {"type": "string", "enum": ["sei", "sqlite", "replay"]},
-    "vehicle_key": {"type": ["string", "null"], "pattern": "^vk[0-9a-f]{12}$"},
-    "sample_count": {"type": "integer", "minimum": 0},
-    "sample_hz": {"type": ["number", "null"]},
-    "rate_in_band": {"type": "boolean"},
-    "thresholds": {"$ref": "#/$defs/critical_thresholds"},
-    "segments": {"type": "array", "items": {"$ref": "#/$defs/critical_segment"}}
+    "privacy": {
+     "type": "boolean",
+     "const": true
+    },
+    "coordinates": {
+     "type": "string",
+     "const": "relative_displacement_only"
+    },
+    "source": {
+     "type": "string",
+     "enum": [
+      "sei",
+      "sqlite",
+      "replay"
+     ]
+    },
+    "vehicle_key": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^vk[0-9a-f]{12}$"
+    },
+    "sample_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sample_hz": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "rate_in_band": {
+     "type": "boolean"
+    },
+    "thresholds": {
+     "$ref": "#/$defs/critical_thresholds"
+    },
+    "segments": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/critical_segment"
+     }
+    }
    },
-   "required": ["privacy", "coordinates", "source", "vehicle_key", "sample_count", "sample_hz", "rate_in_band", "thresholds", "segments"],
+   "required": [
+    "privacy",
+    "coordinates",
+    "source",
+    "vehicle_key",
+    "sample_count",
+    "sample_hz",
+    "rate_in_band",
+    "thresholds",
+    "segments"
+   ],
    "additionalProperties": false
   },
   "critical_thresholds": {
    "type": "object",
    "properties": {
-    "hard_decel_mps2": {"type": "number", "maximum": 0},
-    "friction_energy_j": {"type": "number", "minimum": 0},
-    "pack_current_abs_a": {"type": "number", "minimum": 0},
-    "voltage_sag_v": {"type": "number", "minimum": 0},
-    "disengage_min_speed_mps": {"type": "number", "minimum": 0},
-    "vehicle_mass_kg": {"type": "number", "minimum": 0},
-    "regen_decel_cap_mps2": {"type": "number", "minimum": 0}
+    "hard_decel_mps2": {
+     "type": "number",
+     "maximum": 0
+    },
+    "friction_energy_j": {
+     "type": "number",
+     "minimum": 0
+    },
+    "pack_current_abs_a": {
+     "type": "number",
+     "minimum": 0
+    },
+    "voltage_sag_v": {
+     "type": "number",
+     "minimum": 0
+    },
+    "disengage_min_speed_mps": {
+     "type": "number",
+     "minimum": 0
+    },
+    "vehicle_mass_kg": {
+     "type": "number",
+     "minimum": 0
+    },
+    "regen_decel_cap_mps2": {
+     "type": "number",
+     "minimum": 0
+    }
    },
-   "required": ["hard_decel_mps2", "friction_energy_j", "pack_current_abs_a", "voltage_sag_v", "disengage_min_speed_mps", "vehicle_mass_kg", "regen_decel_cap_mps2"],
+   "required": [
+    "hard_decel_mps2",
+    "friction_energy_j",
+    "pack_current_abs_a",
+    "voltage_sag_v",
+    "disengage_min_speed_mps",
+    "vehicle_mass_kg",
+    "regen_decel_cap_mps2"
+   ],
    "additionalProperties": false
   },
   "critical_segment": {
    "type": "object",
    "properties": {
-    "t0_s": {"type": "number"},
-    "t1_s": {"type": "number"},
+    "t0_s": {
+     "type": "number"
+    },
+    "t1_s": {
+     "type": "number"
+    },
     "reasons": {
      "type": "array",
      "items": {
       "type": "string",
-      "enum": ["hard_decel", "friction_brake", "pack_current", "voltage_sag", "autopilot_disengagement", "autopilot_intervention"]
+      "enum": [
+       "hard_decel",
+       "friction_brake",
+       "pack_current",
+       "voltage_sag",
+       "autopilot_disengagement",
+       "autopilot_intervention"
+      ]
      }
     },
-    "peak_decel_mps2": {"type": "number", "maximum": 0},
-    "peak_power_w": {"type": ["number", "null"], "minimum": 0},
-    "peak_current_a": {"type": ["number", "null"]},
-    "min_voltage_v": {"type": ["number", "null"]},
-    "friction_energy_j": {"type": "number", "minimum": 0},
-    "severity": {"type": "number", "minimum": 0, "maximum": 100}
+    "peak_decel_mps2": {
+     "type": "number",
+     "maximum": 0
+    },
+    "peak_power_w": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "peak_current_a": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "min_voltage_v": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "friction_energy_j": {
+     "type": "number",
+     "minimum": 0
+    },
+    "severity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    }
    },
-   "required": ["t0_s", "t1_s", "reasons", "peak_decel_mps2", "peak_power_w", "peak_current_a", "min_voltage_v", "friction_energy_j", "severity"],
+   "required": [
+    "t0_s",
+    "t1_s",
+    "reasons",
+    "peak_decel_mps2",
+    "peak_power_w",
+    "peak_current_a",
+    "min_voltage_v",
+    "friction_energy_j",
+    "severity"
+   ],
    "additionalProperties": false
+  },
+  "lab_charging": {
+   "type": "object",
+   "properties": {
+    "power_kw": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "soc_now": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "charger_kind": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "started_ts": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "power_kw",
+    "soc_now",
+    "charger_kind",
+    "started_ts"
+   ],
+   "additionalProperties": false
+  },
+  "lab_location": {
+   "type": "object",
+   "properties": {
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "as_of_ts": {
+     "type": "integer"
+    },
+    "stale_sec": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "lat",
+    "lon",
+    "as_of_ts",
+    "stale_sec",
+    "label"
+   ],
+   "additionalProperties": false
+  },
+  "lab_place": {
+   "type": "object",
+   "properties": {
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "lat",
+    "lon",
+    "label"
+   ],
+   "additionalProperties": false
+  },
+  "car": {
+   "type": "object",
+   "properties": {
+    "api_version": {
+     "type": "string"
+    },
+    "contract": {
+     "const": "contactor-dashboard-api/1"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "live",
+      "replay"
+     ]
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "coordinates": {
+     "type": "string",
+     "enum": [
+      "omitted",
+      "local",
+      "synthetic"
+     ]
+    },
+    "demo_label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "as_of_ts": {
+     "type": "integer"
+    },
+    "as_of": {
+     "type": "string"
+    },
+    "phase": {
+     "type": "string",
+     "enum": [
+      "Asleep",
+      "Waking",
+      "Parked",
+      "Driving",
+      "Charging"
+     ]
+    },
+    "state_label": {
+     "type": "string"
+    },
+    "headline": {
+     "type": "string",
+     "enum": [
+      "ASLEEP",
+      "WAKING",
+      "PARKED",
+      "DRIVING",
+      "CHARGING"
+     ]
+    },
+    "gear": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "soc_pct": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "range_km": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "inside_temp_c": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "outside_temp_c": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "charging": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "#/$defs/lab_charging"
+      }
+     ]
+    },
+    "location": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "#/$defs/lab_location"
+      }
+     ]
+    },
+    "provenance": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string"
+     },
+     "required": [
+      "phase",
+      "state_label",
+      "gear",
+      "soc_pct",
+      "range_km",
+      "inside_temp_c",
+      "outside_temp_c",
+      "charging",
+      "location"
+     ],
+     "properties": {
+      "phase": {
+       "type": "string"
+      },
+      "state_label": {
+       "type": "string"
+      },
+      "gear": {
+       "type": "string"
+      },
+      "soc_pct": {
+       "type": "string"
+      },
+      "range_km": {
+       "type": "string"
+      },
+      "inside_temp_c": {
+       "type": "string"
+      },
+      "outside_temp_c": {
+       "type": "string"
+      },
+      "charging": {
+       "type": "string"
+      },
+      "location": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "required": [
+    "api_version",
+    "contract",
+    "mode",
+    "synthetic",
+    "coordinates",
+    "demo_label",
+    "as_of_ts",
+    "as_of",
+    "phase",
+    "state_label",
+    "headline",
+    "gear",
+    "soc_pct",
+    "range_km",
+    "inside_temp_c",
+    "outside_temp_c",
+    "charging",
+    "location",
+    "provenance"
+   ],
+   "additionalProperties": false
+  },
+  "sse_car": {
+   "$ref": "#/$defs/car"
+  },
+  "charge_session": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "alias",
+    "started_ts",
+    "ended_ts",
+    "started_at",
+    "charger_kind",
+    "fast_charger_type",
+    "start_soc",
+    "end_soc",
+    "energy_added_kwh",
+    "energy_source",
+    "peak_kw",
+    "avg_kw_raw",
+    "avg_kw_clean",
+    "duration_min",
+    "duration_source",
+    "preconditioned",
+    "synthetic",
+    "location",
+    "samples"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "alias": {
+     "type": "string"
+    },
+    "started_ts": {
+     "type": "integer"
+    },
+    "ended_ts": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "started_at": {
+     "type": "string"
+    },
+    "ended_at": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "charger_kind": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "fast_charger_type": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "start_soc": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "end_soc": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "energy_added_kwh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "energy_source": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "string",
+       "enum": [
+        "reported",
+        "calculated"
+       ]
+      }
+     ]
+    },
+    "rated_range_added_km": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "peak_kw": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "avg_kw_raw": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "avg_kw_clean": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "avg_kw": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "duration_min": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "duration_source": {
+     "const": "derived"
+    },
+    "preconditioned": {
+     "type": "boolean"
+    },
+    "preheat_minutes": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "preheat_kwh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "pack_temp_start_c": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "outside_temp_c": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "charge_limit_soc": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "taper_knee_soc": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "reached_100": {
+     "type": "boolean"
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "location": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "$ref": "#/$defs/lab_place"
+      }
+     ]
+    },
+    "samples": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "ts",
+       "t_min",
+       "soc_pct",
+       "power_kw",
+       "pack_temp_c",
+       "preheat",
+       "gate_accepted",
+       "reason"
+      ],
+      "properties": {
+       "ts": {
+        "type": "integer"
+       },
+       "t_min": {
+        "type": "number"
+       },
+       "soc_pct": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "power_kw": {
+        "type": "number"
+       },
+       "pack_temp_c": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "preheat": {
+        "type": "boolean"
+       },
+       "gate_accepted": {
+        "type": "boolean"
+       },
+       "reason": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "charges": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "api_version",
+    "contract",
+    "mode",
+    "synthetic",
+    "coordinates",
+    "demo_label",
+    "sessions"
+   ],
+   "properties": {
+    "api_version": {
+     "type": "string"
+    },
+    "contract": {
+     "const": "contactor-dashboard-api/1"
+    },
+    "mode": {
+     "enum": [
+      "live",
+      "replay"
+     ]
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "coordinates": {
+     "enum": [
+      "omitted",
+      "local",
+      "synthetic"
+     ]
+    },
+    "demo_label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sessions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/charge_session"
+     }
+    }
+   }
+  },
+  "timeline_episode": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "kind",
+    "id",
+    "alias",
+    "started_ts",
+    "ended_ts",
+    "started_at",
+    "ended_at",
+    "open",
+    "title",
+    "place_label",
+    "synthetic"
+   ],
+   "properties": {
+    "kind": {
+     "enum": [
+      "drive",
+      "charge",
+      "park"
+     ]
+    },
+    "id": {
+     "type": "string"
+    },
+    "alias": {
+     "type": "string"
+    },
+    "started_ts": {
+     "type": "integer"
+    },
+    "ended_ts": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "started_at": {
+     "type": "string"
+    },
+    "ended_at": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "open": {
+     "type": "boolean"
+    },
+    "title": {
+     "type": "string"
+    },
+    "place_label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "distance_km": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "duration_min": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "wh_per_km": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "top_speed_kmh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "avg_speed_kmh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "start_soc": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "end_soc": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "energy_kwh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "energy_source": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "string"
+      }
+     ]
+    },
+    "energy_added_kwh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "peak_kw": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "avg_kw_raw": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "avg_kw_clean": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "charger_kind": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "fast_charger_type": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "preconditioned": {
+     "type": "boolean"
+    },
+    "preheat_minutes": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "outside_temp_c": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "pack_temp_start_c": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "energy_drain_kwh": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "included_charging": {
+     "type": "boolean"
+    }
+   }
+  },
+  "timeline": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "api_version",
+    "contract",
+    "mode",
+    "synthetic",
+    "coordinates",
+    "demo_label",
+    "days",
+    "episodes"
+   ],
+   "properties": {
+    "api_version": {
+     "type": "string"
+    },
+    "contract": {
+     "const": "contactor-dashboard-api/1"
+    },
+    "mode": {
+     "enum": [
+      "live",
+      "replay"
+     ]
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "coordinates": {
+     "enum": [
+      "omitted",
+      "local",
+      "synthetic"
+     ]
+    },
+    "demo_label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "days": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 120
+    },
+    "episodes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/timeline_episode"
+     }
+    }
+   }
+  },
+  "drive_track": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "api_version",
+    "contract",
+    "mode",
+    "synthetic",
+    "coordinates",
+    "strip_m",
+    "id",
+    "alias",
+    "demo_label",
+    "reason",
+    "points"
+   ],
+   "properties": {
+    "api_version": {
+     "type": "string"
+    },
+    "contract": {
+     "const": "contactor-dashboard-api/1"
+    },
+    "mode": {
+     "enum": [
+      "live",
+      "replay"
+     ]
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "coordinates": {
+     "const": "absolute"
+    },
+    "strip_m": {
+     "const": 500
+    },
+    "id": {
+     "type": "string"
+    },
+    "alias": {
+     "type": "string"
+    },
+    "demo_label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "const": "shorter_than_strip"
+      }
+     ]
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "lat",
+       "lon",
+       "t_s"
+      ],
+      "properties": {
+       "lat": {
+        "type": "number"
+       },
+       "lon": {
+        "type": "number"
+       },
+       "t_s": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   }
+  },
+  "tiles_index": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "files",
+    "ready"
+   ],
+   "properties": {
+    "files": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "ready": {
+     "type": "boolean"
+    }
+   }
   }
  },
  "$ref": "#/$defs/snapshot"

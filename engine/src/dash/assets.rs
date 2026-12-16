@@ -1,6 +1,10 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
+const HOME: &[u8] = include_bytes!("../../../dashboard/home/index.html");
+const HOME_APP: &[u8] = include_bytes!("../../../dashboard/home/app.js");
+const HOME_SCENE: &[u8] = include_bytes!("../../../dashboard/home/scene.js");
+const HOME_MAP: &[u8] = include_bytes!("../../../dashboard/home/map.js");
 const DRIVES: &[u8] = include_bytes!("../../../dashboard/drives/index.html");
 const COCKPIT: &[u8] = include_bytes!("../../../dashboard/cockpit/index.html");
 const CONSUMER: &[u8] = include_bytes!("../../../dashboard/consumer/index.html");
@@ -42,6 +46,10 @@ impl Asset {
 }
 
 pub struct Site {
+    pub home: Asset,
+    pub home_app: Asset,
+    pub home_scene: Asset,
+    pub home_map: Asset,
     pub drives: Asset,
     pub cockpit: Asset,
     pub consumer: Asset,
@@ -63,10 +71,12 @@ pub struct Site {
     pub model_glb: Option<Asset>,
     pub schema: Asset,
     pub registry: Asset,
+    pub vendor_root: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
+    Home,
     Drives,
     Cockpit,
     Consumer,
@@ -76,7 +86,8 @@ pub enum Page {
 
 pub fn page_for(path: &str) -> Option<Page> {
     match path {
-        "/" | "/index.html" | "/drives" | "/drives/" => Some(Page::Drives),
+        "/" | "/index.html" | "/home" | "/home/" => Some(Page::Home),
+        "/drives" | "/drives/" => Some(Page::Drives),
         "/cockpit" | "/cockpit/" => Some(Page::Cockpit),
         "/consumer" | "/consumer/" => Some(Page::Consumer),
         "/wiki" | "/wiki/" => Some(Page::Wiki),
@@ -93,6 +104,10 @@ impl Site {
         };
         match dashboard_dir {
             None => Ok(Site {
+                home: Asset::Embedded(HOME),
+                home_app: Asset::Embedded(HOME_APP),
+                home_scene: Asset::Embedded(HOME_SCENE),
+                home_map: Asset::Embedded(HOME_MAP),
                 drives: Asset::Embedded(DRIVES),
                 cockpit: Asset::Embedded(COCKPIT),
                 consumer: Asset::Embedded(CONSUMER),
@@ -114,8 +129,13 @@ impl Site {
                 model_glb: optional_model(None),
                 schema: Asset::Embedded(SCHEMA),
                 registry,
+                vendor_root: find_vendor(None),
             }),
             Some(d) => Ok(Site {
+                home: Asset::from_disk(d.join("home/index.html"))?,
+                home_app: Asset::from_disk(d.join("home/app.js"))?,
+                home_scene: Asset::from_disk(d.join("home/scene.js"))?,
+                home_map: Asset::from_disk(d.join("home/map.js"))?,
                 drives: Asset::from_disk(d.join("drives/index.html"))?,
                 cockpit: Asset::from_disk(d.join("cockpit/index.html"))?,
                 consumer: Asset::from_disk(d.join("consumer/index.html"))?,
@@ -137,12 +157,14 @@ impl Site {
                 model_glb: optional_model(Some(d)),
                 schema: Asset::from_disk(d.join("api/schema.json"))?,
                 registry,
+                vendor_root: find_vendor(Some(d)),
             }),
         }
     }
 
     pub fn page(&self, p: Page) -> &Asset {
         match p {
+            Page::Home => &self.home,
             Page::Drives => &self.drives,
             Page::Cockpit => &self.cockpit,
             Page::Consumer => &self.consumer,
@@ -165,6 +187,9 @@ impl Site {
             "/replay/counterfactual.js" => Some((&self.replay_counterfactual, js)),
             "/replay/legal-speed.json" => Some((&self.replay_legal, json)),
             "/replay/spec.js" => Some((&self.replay_spec, js)),
+            "/lab/app.js" => Some((&self.home_app, js)),
+            "/lab/scene.js" => Some((&self.home_scene, js)),
+            "/lab/map.js" => Some((&self.home_map, js)),
             "/replay/glb.js" => Some((&self.replay_glb_js, js)),
             "/replay/fonts/barlow-condensed-500.woff2" => Some((&self.font_barlow_500, "font/woff2")),
             "/replay/fonts/barlow-condensed-600.woff2" => Some((&self.font_barlow_600, "font/woff2")),
@@ -172,6 +197,74 @@ impl Site {
             "/assets/model-y.glb" => self.model_glb.as_ref().map(|a| (a, "model/gltf-binary")),
             _ => None,
         }
+    }
+
+    pub fn vendor_file(&self, url: &str) -> Option<(PathBuf, &'static str)> {
+        let rel = url.strip_prefix("/vendor/")?;
+        let rel = decode_pct(rel).replace("Noto Sans Regular", "NotoSansRegular").replace("Noto Sans Medium", "NotoSansMedium");
+        if rel.is_empty() || rel.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
+            return None;
+        }
+        if !rel.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | ' ' | '@')) {
+            return None;
+        }
+        let root = self.vendor_root.as_ref()?;
+        let full = root.join(&rel);
+        full.is_file().then_some((full, vendor_type(&rel)))
+    }
+}
+
+fn find_vendor(dashboard_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut cands = Vec::new();
+    if let Some(d) = dashboard_dir {
+        cands.push(d.join("vendor"));
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        cands.push(cwd.join("dashboard/vendor"));
+        cands.push(cwd.join("../dashboard/vendor"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent().map(Path::to_path_buf);
+        for _ in 0..8 {
+            let Some(d) = dir else { break };
+            cands.push(d.join("dashboard/vendor"));
+            dir = d.parent().map(Path::to_path_buf);
+        }
+    }
+    cands.into_iter().find(|p| p.join("maplibre/maplibre-gl.mjs").is_file())
+}
+
+fn decode_pct(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn vendor_type(path: &str) -> &'static str {
+    if path.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else if path.ends_with(".js") || path.ends_with(".mjs") {
+        "text/javascript; charset=utf-8"
+    } else if path.ends_with(".json") {
+        "application/json; charset=utf-8"
+    } else if path.ends_with(".png") {
+        "image/png"
+    } else if path.ends_with(".pbf") {
+        "application/x-protobuf"
+    } else {
+        "application/octet-stream"
     }
 }
 

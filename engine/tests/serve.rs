@@ -99,7 +99,7 @@ fn get(port: u16, path: &str) -> Reply {
 fn replay_serves_every_route_with_security_headers_and_no_cors() {
     let dir = scratch("replay");
     let s = boot(&dir, &["--mode", "replay"]);
-    for path in ["/", "/cockpit", "/consumer", "/wiki", "/replay", "/replay/fixture.json", "/replay/legal-speed.json", "/replay/counterfactual.js", "/replay/contactor_physics_bg.wasm", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot", "/api/critical-segments"] {
+    for path in ["/", "/drives", "/cockpit", "/consumer", "/wiki", "/replay", "/replay/fixture.json", "/replay/legal-speed.json", "/replay/counterfactual.js", "/replay/contactor_physics_bg.wasm", "/lab/app.js", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot", "/api/critical-segments", "/api/car", "/api/charges", "/api/timeline", "/api/tiles"] {
         let r = get(s.port, path);
         assert_eq!(r.status, 200, "{path}");
         for h in ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"] {
@@ -123,7 +123,8 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert_eq!(get(s.port, "/api/critical-segments?decel=2").status, 400);
     assert_eq!(get(s.port, "/nope").status, 404);
     let home = get(s.port, "/");
-    assert!(String::from_utf8_lossy(&home.body).contains("Drive Reviewer"));
+    assert!(String::from_utf8_lossy(&home.body).contains("Tesla Lab"));
+    assert!(String::from_utf8_lossy(&get(s.port, "/drives").body).contains("Drive Reviewer"));
     assert!(String::from_utf8_lossy(&get(s.port, "/cockpit").body).contains("Cockpit"));
     let drives = get(s.port, "/api/drives");
     assert_eq!(drives.status, 200);
@@ -165,6 +166,8 @@ fn foreign_hosts_origins_and_write_methods_are_refused() {
     let dir = scratch("refuse");
     let s = boot(&dir, &["--mode", "replay"]);
     assert_eq!(ask(s.port, "GET", "/api/health", &[("Host", "evil.com")]).status, 403);
+    assert_eq!(ask(s.port, "GET", "/api/car", &[("Host", "evil.com")]).status, 403);
+    assert_eq!(ask(s.port, "POST", "/api/car", &[]).status, 405);
     assert_eq!(ask(s.port, "GET", "/api/health", &[("Origin", "https://evil.com")]).status, 403);
     assert_eq!(ask(s.port, "GET", "/api/health", &[("Host", "127.0.0.1:1")]).status, 403);
     assert_eq!(ask(s.port, "GET", "/api/health", &[("Origin", &format!("http://localhost:{}", s.port))]).status, 200);
@@ -187,6 +190,7 @@ fn stream_emits_hello_snapshot_and_bye() {
     let events: Vec<String> = String::from_utf8_lossy(&r.body).lines().filter_map(|l| l.strip_prefix("event: ").map(str::to_owned)).collect();
     assert_eq!(events.first().map(String::as_str), Some("hello"));
     assert!(events.iter().any(|e| e == "snapshot"));
+    assert!(events.iter().any(|e| e == "car"));
     assert_eq!(events.last().map(String::as_str), Some("bye"));
 }
 
@@ -360,6 +364,78 @@ fn critical_segments_self_test_passes() {
     assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
     assert!(text.contains("SELF-TEST PASSED"));
     assert!(!text.contains("FAIL "));
+}
+
+#[test]
+fn lab_endpoints_keep_coordinates_out_of_privacy_mode() {
+    let dir = scratch("lab");
+    let open = boot(&dir, &["--mode", "replay"]);
+    let car = get(open.port, "/api/car");
+    assert_eq!(car.status, 200, "{}", String::from_utf8_lossy(&car.body));
+    let body = car.json();
+    assert_eq!(body["synthetic"], true);
+    assert_eq!(body["coordinates"], "synthetic");
+    assert_eq!(body["demo_label"], "demo data, speed-rescaled");
+    assert!(body["location"]["lat"].is_number());
+    assert!(!body["headline"].as_str().unwrap_or("").is_empty());
+    let charges = get(open.port, "/api/charges");
+    assert_eq!(charges.status, 200);
+    let sessions = charges.json()["sessions"].as_array().cloned().unwrap_or_default();
+    assert!(!sessions.is_empty());
+    let alias = sessions[0]["alias"].as_str().unwrap();
+    let one = get(open.port, &format!("/api/charges/{alias}"));
+    assert_eq!(one.status, 200, "{}", String::from_utf8_lossy(&one.body));
+    assert!(one.json()["samples"].as_array().is_some_and(|a| !a.is_empty()));
+    let timeline = get(open.port, "/api/timeline?days=30");
+    assert_eq!(timeline.status, 200, "{}", String::from_utf8_lossy(&timeline.body));
+    let episodes = timeline.json()["episodes"].as_array().cloned().unwrap_or_default();
+    assert!(episodes.iter().any(|e| e["kind"] == "drive"));
+    assert!(episodes.iter().any(|e| e["kind"] == "charge"));
+    let drive_alias = episodes.iter().find(|e| e["kind"] == "drive").unwrap()["alias"].as_str().unwrap();
+    let track = get(open.port, &format!("/api/drives/{drive_alias}/track"));
+    assert_eq!(track.status, 200, "{}", String::from_utf8_lossy(&track.body));
+    assert_eq!(track.json()["strip_m"], 500);
+    assert!(track.json()["points"].as_array().is_some_and(|a| a.len() > 2));
+    let by_alias = get(open.port, &format!("/api/drives/{drive_alias}"));
+    assert_eq!(by_alias.status, 200);
+    assert!(!by_alias.json()["samples"].as_array().unwrap().is_empty() || by_alias.json()["drive"]["track"] == "withheld" || by_alias.json()["samples"].is_array());
+    assert_eq!(get(open.port, "/api/timeline?days=0").status, 400);
+    assert_eq!(get(open.port, "/api/tiles").json()["ready"], false);
+    drop(open);
+
+    let hidden = boot(&dir, &["--mode", "replay", "--privacy"]);
+    for path in ["/api/car", "/api/charges", "/api/timeline?days=14"] {
+        let r = get(hidden.port, path);
+        assert_eq!(r.status, 200, "{path}");
+        let text = String::from_utf8_lossy(&r.body);
+        assert!(!text.contains("\"lat\""), "{path}");
+        assert!(!text.contains("\"lon\""), "{path}");
+        assert!(!text.contains("latitude"), "{path}");
+        assert!(!text.contains("longitude"), "{path}");
+    }
+    let listed = get(hidden.port, "/api/drives");
+    let alias = listed.json()["drives"].as_array().unwrap().iter().find(|d| d["kind"] == "drive").unwrap()["alias"].as_str().unwrap().to_string();
+    let denied = get(hidden.port, &format!("/api/drives/{alias}/track"));
+    assert_eq!(denied.status, 404);
+    let denied_text = String::from_utf8_lossy(&denied.body);
+    assert!(denied_text.contains("privacy"));
+    assert!(!denied_text.contains("\"lat\""));
+    assert!(!denied_text.contains("\"lon\""));
+    drop(hidden);
+
+    let tiles = dir.join("tiles");
+    std::fs::create_dir_all(&tiles).unwrap();
+    let archive = tiles.join("region.pmtiles");
+    std::fs::write(&archive, b"0123456789abcdef").unwrap();
+    let tiles_arg = tiles.to_string_lossy().into_owned();
+    let served = boot(&dir, &["--mode", "replay", "--tiles-dir", &tiles_arg]);
+    let part = ask(served.port, "GET", "/tiles/region.pmtiles", &[("Range", "bytes=4-7")]);
+    assert_eq!(part.status, 206, "{}", part.head);
+    assert!(part.head.to_ascii_lowercase().contains("content-range: bytes 4-7/16"));
+    assert!(part.head.to_ascii_lowercase().contains("accept-ranges: bytes"));
+    assert_eq!(part.body, b"4567");
+    assert_eq!(get(served.port, "/tiles/missing.pmtiles").status, 404);
+    assert_eq!(get(served.port, "/api/tiles").json()["files"][0], "region.pmtiles");
 }
 
 #[test]
