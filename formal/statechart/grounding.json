@@ -287,7 +287,7 @@
       {
         "label": "ChargeSession",
         "key": "session_id",
-        "role": "episode: ChargeState Starting/Charging until Complete/Disconnected"
+        "role": "episode: DetailedChargeState Starting/Charging or charging power above 0, until Stopped/Complete/Disconnected/NoPower or gear leaves Park"
       },
       {
         "label": "Place",

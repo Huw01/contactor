@@ -960,7 +960,7 @@ function calibHtml(cs, lc) {
   var d = lc.days_since_100pct, rec = lc.recommended_every_days, w = Math.min(1, d / (rec * 1.5));
   var h = '<div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
     '<div class="tile"><div class="k">Energy added</div><div class="x">' + f(cs.energy_added_kwh, 2) + '</div><div class="u">kWh · ' + E(cs.charger_kind) + ' · ' + f(cs.start_soc, 1) + '→' + f(cs.end_soc, 1) + '%</div></div>' +
-    '<div class="tile"><div class="k">Avg kW raw → clean</div><div class="x">' + f(cs.avg_kw_raw, 2) + '<span class="mut" style="font-size:12px"> → </span><span class="cy">' + f(cs.avg_kw_clean, 2) + '</span></div><div class="u">peak ' + f(cs.peak_kw, 2) + ' kW · preheat removed</div></div>' +
+    '<div class="tile"><div class="k">Avg kW time-weighted → clean</div><div class="x">' + f(cs.avg_kw_raw, 2) + '<span class="mut" style="font-size:12px"> → </span><span class="cy">' + f(cs.avg_kw_clean, 2) + '</span></div><div class="u">peak ' + f(cs.peak_kw, 2) + ' kW · clean excludes battery heater</div></div>' +
     '<div class="tile"><div class="k">Days since 100%</div><div class="x" style="color:' + (d > rec ? 'var(--am)' : 'var(--em)') + '">' + f(d, 2) + '</div><div class="u">LFP calibration · every ' + rec + ' d · ' + E(lc.status) + '</div></div>' +
     '<div class="tile"><div class="k">Nominal full pack</div><div class="x">' + f(S.D.lfp_health.nominal_full_pack_kwh, 1) + '</div><div class="u">kWh (BMS estimate)</div></div></div>';
   var s = '<svg class="full" id="calSvg" viewBox="0 0 440 150">' + SVG_STYLE + R(0, 4, 440, 10, '#0a1018', ' stroke="#162030"') + R(0, 4, 440 * w, 10, d > rec ? '#f59e0b' : '#10b981') + L(440 * rec / (rec * 1.5), 0, 440 * rec / (rec * 1.5), 18, '#eef4fb', ' stroke-dasharray="2 2"') + T(440 * rec / (rec * 1.5) + 3, 28, rec + ' d', 'sm');
@@ -1009,7 +1009,8 @@ function regenWindowsHtml() {
   return '<div class="scroll" style="max-height:150px"><table><tr><th>When</th><th>Pack °C</th><th>Avail kW</th><th>Captured</th><th>Capture</th></tr>' + w.map(function (q) { return '<tr><td>' + md(q.ts) + ' ' + hm(q.ts) + '</td><td>' + f(q.pack_temp_c, 1) + '</td><td>' + f(q.regen_available_kw, 2) + '</td><td>' + f(q.regen_captured_kw, 2) + '</td><td class="' + (q.capture_pct < 50 ? 'am' : 'em') + '">' + f(q.capture_pct, 1) + '%</td></tr>'; }).join('') + '</table></div>';
 }
 function batteryHtml() {
-  var cs = S.D.charge_sessions.sessions[0], lc = S.D.charge_sessions.lfp_calibration;
+  var sessions = (S.D.charge_sessions && S.D.charge_sessions.sessions) || [], cs = null, lc = S.D.charge_sessions.lfp_calibration;
+  sessions.forEach(function (x) { if (!cs || (x.ended_ts || x.started_ts || 0) > (cs.ended_ts || cs.started_ts || 0)) cs = x; });
   if (!cs) return panel('Battery', '', '<div class="pb">no charge sessions in snapshot</div>');
   var ch = panel('<em>⚡</em> True LFP charge curve · ' + md(cs.started_ts) + ' ' + hm(cs.started_ts) + '–' + hm(cs.ended_ts) + ' ET', tag(cs.samples.length + ' samples · ' + cs.samples.filter(function (q) { return !q.gate_accepted; }).length + ' gated out', 's') + prov('charge_sessions'), '<div class="pb">' + chargeSvg(cs) + '</div>');
   var cal = panel('<em>◎</em> Session · calibration', tag(cs.reached_100 ? 'reached 100%' : 'below 100%', cs.reached_100 ? 'm' : 's'), '<div class="pb">' + calibHtml(cs, lc) + '</div>');
@@ -1126,7 +1127,7 @@ function nodeDeep(n, ix) {
     if (ph) { h += '<div class="sec">physics (this trip)</div><dl class="kv"><dt>CdA clean</dt><dd>' + f(ph.fit.cda_m2, 3) + ' m²</dd><dt>Crr clean</dt><dd>' + f(ph.fit.crr, 5) + '</dd><dt>heater bias</dt><dd>' + sg(ph.fit.heater_bias_pct_crr, 1) + '% on Crr</dd><dt>HVAC + heat (est.)</dt><dd>' + f(ph.decomposition.hvac_pack_heat, 1) + ' Wh/km</dd><dt>route</dt><dd>' + E(ph.destination_name) + ' · ' + E(ph.rush_bucket) + '</dd></dl>'; jumps += jumpBtn('→ Winter Physics', 'physics:' + ti); }
   } else if (n.type === 'ChargeSession') {
     var cs = ((S.D.charge_sessions || {}).sessions || []).filter(function (q) { return q.session_id === n.id; })[0] || {};
-    h += '<div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + mtile('Added', f(p.energy_added_kwh, 1) + ' kWh', f(p.start_soc, 1) + '→' + f(p.end_soc, 1) + '% · ' + E(p.charger_kind)) + mtile('Power', f(p.peak_kw, 1) + ' kW peak', 'clean avg ' + f(cs.avg_kw_clean, 1) + ' · raw ' + f(cs.avg_kw_raw, 1)) + mtile('Preheat', f(cs.preheat_minutes, 0) + ' min', f(cs.preheat_kwh, 2) + ' kWh shaded off the curve') + mtile('LFP taper', f(cs.taper_knee_soc, 1) + '%', cs.reached_100 ? 'reached 100% (calibration mark)' : 'did not reach 100%') + '</div>';
+    h += '<div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + mtile('Added', f(p.energy_added_kwh, 1) + ' kWh', f(p.start_soc, 1) + '→' + f(p.end_soc, 1) + '% · ' + E(p.charger_kind)) + mtile('Power', f(p.peak_kw, 1) + ' kW peak', 'time-weighted ' + f(cs.avg_kw_raw, 1) + ' kW · clean ' + f(cs.avg_kw_clean, 1) + ' excludes heater') + mtile('Preheat', f(cs.preheat_minutes, 0) + ' min', f(cs.preheat_kwh, 2) + ' kWh shaded off the curve') + mtile('LFP taper', f(cs.taper_knee_soc, 1) + '%', cs.reached_100 ? 'reached 100% (calibration mark)' : 'did not reach 100%') + '</div>';
     jumps += jumpBtn('→ Battery & LFP Charge', 'battery');
   } else if (n.type === 'ParkSession') {
     var gh = ghostsIn(n.started_ts, n.ended_ts);

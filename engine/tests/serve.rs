@@ -133,7 +133,9 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert!(listed["drives"].as_array().is_some_and(|a| !a.is_empty()));
     let listed_text = String::from_utf8_lossy(&drives.body);
     assert!(!listed_text.contains("\"lat\"") && !listed_text.contains("latitude") && !listed_text.contains("49.5") && !listed_text.contains("-84.5"));
-    let id = listed["drives"][0]["id"].as_str().unwrap();
+    let entries = listed["drives"].as_array().unwrap();
+    assert!(entries.iter().any(|d| d["kind"] == "charge"));
+    let id = entries.iter().find(|d| d["kind"] == "drive").unwrap()["id"].as_str().unwrap();
     let mut enc = String::new();
     for b in id.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') {

@@ -391,8 +391,13 @@ function chargeSvg(cs){
   return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Charging power over time, warming phase shaded">'+gy+shade+'<path d="'+area+'" style="fill:var(--em)" opacity=".13"/><path d="'+line+'" fill="none" style="stroke:var(--em)" stroke-width="2.5" stroke-linejoin="round"/>'
    +(pre>0?'<line x1="'+X(pre).toFixed(1)+'" x2="'+X(pre).toFixed(1)+'" y1="'+T+'" y2="'+(H-B)+'" style="stroke:var(--am)" stroke-dasharray="4 4"/>':'')+lab+lab2+gx+'<text x="10" y="11" font-size="11" style="fill:var(--soft)">kW</text></svg>';
 }
+function latestCharge(s){
+  var xs=(s.charge_sessions&&s.charge_sessions.sessions)||[],best=null;
+  xs.forEach(function(x){var k=x.ended_ts||x.started_ts||0,b=best?(best.ended_ts||best.started_ts||0):-1;if(!best||k>b)best=x;});
+  return best;
+}
 function battHTML(s){
-  var b=balance(s),cal=s.charge_sessions&&s.charge_sessions.lfp_calibration,cs=s.charge_sessions&&s.charge_sessions.sessions&&s.charge_sessions.sessions[0];
+  var b=balance(s),cal=s.charge_sessions&&s.charge_sessions.lfp_calibration,cs=latestCharge(s);
   var bd=b?band(b.mv):null;
   var head='<div class="mh"><div><h2>Battery health &amp; charging</h2><p class="sub">Cell balance, calibration and your latest charge</p></div>'+(bd?'<span class="tag '+bd[2]+'">'+bd[0]+'</span>':'')+'</div>';
   var two='<div class="two"><div><p class="sub2">Cell balance</p>'+(b?'<div class="gauge">'+gaugeSvg(b.mv,bd)+'<div class="verdict" style="color:var('+bd[3]+')">'+bd[0]+'</div><p class="muted" style="margin:2px 0 0">'+esc(bd[1])+' \u00b7 '+esc(b.label)+(b.latest!=null?' \u00b7 latest rest check '+n(b.latest,1)+' mV':'')+'</p></div>':'<div class="empty">No cell reading yet</div>')+'</div>';
@@ -402,8 +407,13 @@ function battHTML(s){
   var ch='<div class="hr"></div>';
   if(!cs){ch+='<p class="sub2">Charging curve</p><div class="empty"><b>No charging sessions yet</b>Plug in once and you will see the warm-up and the charging curve here, separated.</div>';return head+two+ch;}
   var kind=cs.charger_kind==='DC'?'Fast charging':'Charging curve';
-  ch+='<div style="display:flex;justify-content:space-between;align-items:baseline"><p class="sub2" style="margin:0">'+kind+'</p><span class="tag '+(cs.charger_kind==='DC'?'am':'bl')+'">'+esc(cs.charger_kind||'\u2014')+(fin(cs.peak_kw)?' \u00b7 '+n(cs.peak_kw,1)+' kW peak':'')+'</span></div>'+chargeSvg(cs)
-   +'<div class="facts"><div class="fact"><b>+'+n(cs.energy_added_kwh,1)+' kWh</b><span>'+n(cs.start_soc,0)+'% \u2192 '+n(cs.end_soc,0)+'%</span></div><div class="fact"><b>'+n(cs.avg_kw_clean,1)+' kW</b><span>average speed, warm-up excluded</span></div><div class="fact"><b>'+(fin(cs.preheat_minutes)?n(cs.preheat_minutes,0)+' min':'\u2014')+'</b><span>battery warming'+(fin(cs.preheat_kwh)?' \u00b7 '+n(cs.preheat_kwh,1)+' kWh':'')+'</span></div></div>';
+  var src=cs.energy_source==='reported'?'reported by the car':(cs.energy_source==='calculated'?'counter plus integrated tail':'added');
+  var typ=cs.fast_charger_type?String(cs.fast_charger_type).replace(/^FastCharger/,''):'';
+  var clean=fin(cs.avg_kw_clean)&&fin(cs.avg_kw_raw)&&Math.abs(cs.avg_kw_clean-cs.avg_kw_raw)>0.05?' \u00b7 '+n(cs.avg_kw_clean,1)+' kW excluding battery heater':'';
+  var dur=fin(cs.duration_min)?n(cs.duration_min,0)+' min':(fin(cs.ended_ts)&&fin(cs.started_ts)?n((cs.ended_ts-cs.started_ts)/60,0)+' min':'\u2014');
+  var range=fin(cs.rated_range_added_km)?' \u00b7 +'+n(cs.rated_range_added_km,0)+' km rated':'';
+  ch+='<div style="display:flex;justify-content:space-between;align-items:baseline"><p class="sub2" style="margin:0">'+kind+'</p><span class="tag '+(cs.charger_kind==='DC'?'am':'bl')+'">'+esc(typ||cs.charger_kind||'\u2014')+(fin(cs.peak_kw)?' \u00b7 '+n(cs.peak_kw,1)+' kW peak':'')+'</span></div>'+chargeSvg(cs)
+   +'<div class="facts"><div class="fact"><b>+'+n(cs.energy_added_kwh,1)+' kWh</b><span>'+n(cs.start_soc,1)+'% \u2192 '+n(cs.end_soc,1)+'% \u00b7 '+src+'</span></div><div class="fact"><b>'+n(cs.avg_kw_raw,1)+' kW</b><span>time-weighted average'+clean+'</span></div><div class="fact"><b>'+dur+'</b><span>'+esc(cs.charger_kind||'')+range+(fin(cs.preheat_minutes)?' \u00b7 heater '+n(cs.preheat_minutes,0)+' min':'')+'</span></div></div>';
   return head+two+ch;
 }
 

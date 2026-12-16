@@ -303,14 +303,18 @@ impl Gear {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChargeEnd {
     Complete,
+    Stopped,
     Disconnected,
+    NoPower,
 }
 
 impl ChargeEnd {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Complete => "Complete",
+            Self::Stopped => "Stopped",
             Self::Disconnected => "Disconnected",
+            Self::NoPower => "NoPower",
         }
     }
 }
@@ -327,7 +331,9 @@ impl ChargeEvent {
         match s {
             "Starting" | "Charging" => Self::Charging,
             "Complete" => Self::End(ChargeEnd::Complete),
+            "Stopped" => Self::End(ChargeEnd::Stopped),
             "Disconnected" => Self::End(ChargeEnd::Disconnected),
+            "NoPower" => Self::End(ChargeEnd::NoPower),
             _ => Self::Other,
         }
     }
@@ -553,6 +559,24 @@ mod tests {
         assert!(matches!(s, ActiveEpisode::Parked { charge: None, .. }));
         assert!(matches!(&fx[0], Effect::CloseTrip { trip } if trip.start == 100));
         assert!(matches!(&fx[1], Effect::OpenPark { park, partial: false } if park.start == 500));
+    }
+
+    #[test]
+    fn stopped_and_no_power_close_and_idle_does_not() {
+        let s = parked_charging();
+        let (s2, fx) = s.clone().step(Event::Charge(ChargeEvent::parse("Stopped")), &at(400, true));
+        assert!(matches!(&fx[..], [Effect::CloseCharge { end_state: ChargeEnd::Stopped, .. }]));
+        assert!(matches!(s2, ActiveEpisode::Parked { charge: None, .. }));
+        let (s3, fx) = s.step(Event::Charge(ChargeEvent::parse("NoPower")), &at(400, true));
+        assert!(matches!(&fx[..], [Effect::CloseCharge { end_state: ChargeEnd::NoPower, .. }]));
+        assert!(matches!(s3, ActiveEpisode::Parked { charge: None, .. }));
+        for raw in ["Idle", "ClearFaults", "ChargeStateCharging"] {
+            let (s4, fx) = parked_charging().step(Event::Charge(ChargeEvent::parse(raw)), &at(400, true));
+            assert!(fx.is_empty(), "{raw}");
+            assert!(matches!(s4, ActiveEpisode::Parked { charge: Some(_), .. }));
+        }
+        assert!(matches!(ChargeEvent::parse("Starting"), ChargeEvent::Charging));
+        assert!(matches!(ChargeEvent::parse("Disconnected"), ChargeEvent::End(ChargeEnd::Disconnected)));
     }
 
     #[test]

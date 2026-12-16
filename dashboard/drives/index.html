@@ -47,11 +47,11 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
 <main>
   <section>
     <h1>Drive Reviewer</h1>
-    <p class="lead">Pick a recorded drive. Stats and insights stay here. The 3D replay is 1:1 and opens with the ends withheld.</p>
+    <p class="lead">Pick a drive or a charge. Stats and the debrief stay here. A drive's 3D replay is 1:1 and opens with the ends withheld.</p>
     <div id="list" class="list" role="list"></div>
   </section>
   <section class="panel" id="detail" aria-live="polite">
-    <p class="muted">Select a drive to see its energy, braking, and how it compares with the usual.</p>
+    <p class="muted">Select a drive or a charge.</p>
   </section>
 </main>
 <script>
@@ -70,7 +70,7 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
     if (!drives.length) {
       var empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = "No recorded drives on this server. Replay will open the synthetic preset.";
+      empty.textContent = "No recorded drives or charges on this server. Replay will open the synthetic preset.";
       listEl.appendChild(empty);
       return;
     }
@@ -80,7 +80,7 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
       b.className = "drive" + (d.id === current ? " on" : "");
       b.setAttribute("role", "listitem");
       var title = document.createElement("b");
-      title.textContent = text(d.started_at);
+      title.textContent = (d.kind === "charge" ? "Charge · " : "") + text(d.started_at);
       var sub = document.createElement("span");
       sub.textContent = text(d.summary);
       b.appendChild(title);
@@ -107,6 +107,7 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
     renderList();
     var d = drives.filter(function (x) { return x.id === id; })[0];
     if (!d) return;
+    if (d.kind === "charge") { renderCharge(d); return; }
     detail.innerHTML = "";
     var kicker = document.createElement("div");
     kicker.className = "tag";
@@ -154,13 +155,52 @@ h1{margin:0 0 6px;font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;color:var(--
     detail.appendChild(row);
   }
 
+  function renderCharge(d) {
+    detail.innerHTML = "";
+    var kicker = document.createElement("div");
+    kicker.className = "tag";
+    kicker.textContent = d.synthetic ? "demo data, speed-rescaled" : "Charge session";
+    var h = document.createElement("h1");
+    h.textContent = text(d.started_at);
+    var p = document.createElement("p");
+    p.className = "lead";
+    p.textContent = text(d.summary);
+    var grid = document.createElement("div");
+    grid.className = "stats";
+    var kind = text(d.charger_kind);
+    var typ = d.fast_charger_type ? String(d.fast_charger_type).replace(/^FastCharger/, "") : "—";
+    grid.appendChild(stat("Kind", kind));
+    grid.appendChild(stat("Charger", typ));
+    grid.appendChild(stat("Duration", text(d.duration_min) + " min"));
+    grid.appendChild(stat("Energy", d.energy_added_kwh == null ? "—" : text(d.energy_added_kwh) + " kWh"));
+    grid.appendChild(stat("Energy source", d.energy_source === "reported" ? "Reported" : (d.energy_source === "calculated" ? "Calculated" : "—")));
+    grid.appendChild(stat("Start SoC", d.start_soc == null ? "—" : text(d.start_soc) + "%"));
+    grid.appendChild(stat("End SoC", d.end_soc == null ? "—" : text(d.end_soc) + "%"));
+    grid.appendChild(stat("Peak", d.peak_kw == null ? "—" : text(d.peak_kw) + " kW"));
+    grid.appendChild(stat("Average", d.avg_kw == null ? "—" : text(d.avg_kw) + " kW"));
+    grid.appendChild(stat("Excluding heater", d.avg_kw_clean == null ? "—" : text(d.avg_kw_clean) + " kW"));
+    grid.appendChild(stat("Rated range", d.rated_range_added_km == null ? "—" : "+" + text(d.rated_range_added_km) + " km"));
+    var notes = document.createElement("ul");
+    notes.className = "notes";
+    (d.notes || []).forEach(function (line) {
+      var li = document.createElement("li");
+      li.textContent = line;
+      notes.appendChild(li);
+    });
+    detail.appendChild(kicker);
+    detail.appendChild(h);
+    detail.appendChild(p);
+    detail.appendChild(grid);
+    detail.appendChild(notes);
+  }
+
   fetch("/api/drives", { cache: "no-store" }).then(function (r) {
     if (!r.ok) throw new Error("drives");
     return r.json();
   }).then(function (doc) {
     drives = (doc && doc.drives) || [];
     if (drives.length && drives.every(function (d) { return d.synthetic; })) {
-      document.querySelector("p.lead").textContent = "demo data, speed-rescaled. Stats and insights stay here. The 3D replay is 1:1 and opens with the ends withheld.";
+      document.querySelector("p.lead").textContent = "demo data, speed-rescaled. Pick a drive or a charge. Stats and the debrief stay here. A drive's 3D replay is 1:1 and opens with the ends withheld.";
     }
     renderList();
     if (drives[0]) select(drives[0].id);
