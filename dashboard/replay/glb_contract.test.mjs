@@ -175,4 +175,87 @@ const hub2 = w[0].position.clone();
 spinGlbWheels(THREE, yawed, radius * Math.PI);
 near(w[0].position.distanceTo(hub2), 0, 1e-9, "yawed wheel stays on its hub");
 
+function boxPositions(min, max) {
+  const [x0, y0, z0] = min;
+  const [x1, y1, z1] = max;
+  return new Float32Array([
+    x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0,
+    x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+  ]);
+}
+
+function standInGlb() {
+  const body = boxPositions([-2.397, 0.152, -0.96], [2.397, 1.579, 0.96]);
+  const glass = boxPositions([-1.2, 1.18, -0.8], [0.4, 1.621, 0.8]);
+  const wheel = boxPositions([-0.36, -0.36, -0.118], [0.36, 0.36, 0.118]);
+  const parts = [body, glass, wheel];
+  const bin = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  const views = [];
+  let byte = 0;
+  parts.forEach((p) => {
+    bin.set(p, byte / 4);
+    views.push({ buffer: 0, byteOffset: byte, byteLength: p.byteLength });
+    byte += p.byteLength;
+  });
+  const accessor = (view, count, min, max) => ({
+    bufferView: view, componentType: 5126, count, type: "VEC3", min, max,
+  });
+  const names = ["body", "glass", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"];
+  const meshOf = [0, 1, 2, 2, 2, 2];
+  const json = {
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: names.map((_, i) => i) }],
+    nodes: names.map((name, i) => ({ name, mesh: i < 2 ? i : 2 })),
+    meshes: meshOf.slice(0, 3).map((_, i) => ({ primitives: [{ attributes: { POSITION: i }, material: i }] })),
+    materials: [
+      { name: "paint", pbrMetallicRoughness: { baseColorFactor: [0.27, 0.28, 0.3, 1] } },
+      { name: "glass", pbrMetallicRoughness: { baseColorFactor: [0.1, 0.12, 0.14, 1] } },
+      { name: "tyre", pbrMetallicRoughness: { baseColorFactor: [0.08, 0.08, 0.08, 1] } },
+    ],
+    accessors: [
+      accessor(0, 8, [-2.397, 0.152, -0.96], [2.397, 1.579, 0.96]),
+      accessor(1, 8, [-1.2, 1.18, -0.8], [0.4, 1.621, 0.8]),
+      accessor(2, 8, [-0.36, -0.36, -0.118], [0.36, 0.36, 0.118]),
+    ],
+    bufferViews: views,
+    buffers: [{ byteLength: bin.byteLength }],
+  };
+  return glb(json, bin.buffer);
+}
+
+const stand = await parseGlb(THREE, standInGlb());
+assert(stand, "stand-in glb");
+const seated = [];
+stand.traverse((obj) => { if (obj.userData.wheel) seated.push(obj); });
+assert(seated.length === 4, `four origin wheels (${seated.length})`);
+placeContract(THREE, stand, spec);
+const r = tireRadiusM(spec);
+const wb = spec.wheelbase_mm / 1000;
+const tf = spec.track_front_mm / 1000;
+const trk = spec.track_rear_mm / 1000;
+const want = {
+  wheel_FL: [wb / 2, r, tf / 2],
+  wheel_FR: [wb / 2, r, -tf / 2],
+  wheel_RL: [-wb / 2, r, trk / 2],
+  wheel_RR: [-wb / 2, r, -trk / 2],
+};
+seated.forEach((w) => {
+  const slot = want[w.name];
+  assert(slot, `named ${w.name}`);
+  near(w.position.x, slot[0], 1e-6, `${w.name} x`);
+  near(w.position.y, slot[1], 1e-6, `${w.name} y`);
+  near(w.position.z, slot[2], 1e-6, `${w.name} z`);
+});
+stand.updateMatrixWorld(true);
+let low = Infinity;
+seated.forEach((w) => {
+  const box = new THREE.Box3().setFromObject(w);
+  low = Math.min(low, box.min.y);
+});
+near(low, 0, 0.02, "wheel contact on the road");
+const body = stand.getObjectByName("body");
+const bodyBox = new THREE.Box3().setFromObject(body);
+assert(bodyBox.min.y > 0.1, `body is not buried (${bodyBox.min.y})`);
+
 console.log("glb contract: PASS");

@@ -369,12 +369,59 @@ export function wheelAngleRad(distanceM, radiusM) {
   return distanceM / radiusM;
 }
 
+function cornerKey(name) {
+  const n = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (n.includes("frontleft") || n.endsWith("fl") || n.includes("wheelfl")) return "fl";
+  if (n.includes("frontright") || n.endsWith("fr") || n.includes("wheelfr")) return "fr";
+  if (n.includes("rearleft") || n.endsWith("rl") || n.includes("wheelrl")) return "rl";
+  if (n.includes("rearright") || n.endsWith("rr") || n.includes("wheelrr")) return "rr";
+  return null;
+}
+
+function seatOriginWheels(THREE, root, spec) {
+  const wheels = [];
+  root.traverse((obj) => {
+    if (obj.userData && obj.userData.wheel) wheels.push(obj);
+  });
+  const loose = wheels.filter((w) => w.position.length() < 0.02);
+  if (!loose.length || !spec) return;
+  const mm = (n) => (Number(n) || 0) / 1000;
+  const wb = mm(spec.wheelbase_mm) || 2.89;
+  const trackF = mm(spec.track_front_mm) || mm(spec.track_mm) || 1.63;
+  const trackR = mm(spec.track_rear_mm) || trackF;
+  const tireR = tireRadiusM(spec) || 0.36;
+  const slots = {
+    fl: [wb / 2, tireR, trackF / 2],
+    fr: [wb / 2, tireR, -trackF / 2],
+    rl: [-wb / 2, tireR, trackR / 2],
+    rr: [-wb / 2, tireR, -trackR / 2],
+  };
+  const used = new Set();
+  loose.forEach((w) => {
+    const key = cornerKey(w.name);
+    if (!key || used.has(key)) return;
+    used.add(key);
+    const [x, y, z] = slots[key];
+    w.position.set(x, y, z);
+    w.userData.hub = w.position.clone();
+  });
+  root.updateMatrixWorld(true);
+  let lowest = Infinity;
+  loose.forEach((w) => {
+    if (!used.has(cornerKey(w.name))) return;
+    const box = new THREE.Box3().setFromObject(w);
+    if (!box.isEmpty()) lowest = Math.min(lowest, box.min.y);
+  });
+  if (Number.isFinite(lowest) && lowest < -0.001) root.position.y -= lowest;
+}
+
 export function placeContract(THREE, root, spec) {
   applyContractAxes(THREE, root);
   const off = contractOffsetM(spec);
   root.position.set(off.x, off.y, off.z);
   root.scale.set(1, 1, 1);
   root.userData.tireRadiusM = tireRadiusM(spec);
+  seatOriginWheels(THREE, root, spec);
   root.updateMatrixWorld(true);
   const fitted = new THREE.Box3().setFromObject(root);
   let measured = { length_m: 0, width_m: 0, height_m: 0 };

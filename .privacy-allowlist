@@ -70,11 +70,17 @@ binary docs/assets/consumer-obsidian.png 7e506d96525597f05370f712c0c3eebe52c3f4a
 binary docs/assets/wiki-pitot.png 435ebc2c55d5ca9de8d994a052b9899dfd6adc3d41c2c0dbaaf29f50de7010ce
 binary docs/assets/wiki-tla.png 7662f28ccc41dd069e6918ea947fcad59d47a5790c49c1bf7840095da84b83b2
 binary docs/assets/lab-home-1440x900.png ccce0e1735a6b11dde9eab2ae7bc9986b53deb163e371943b44f0ceed632bfdc
+binary docs/assets/lab-home-1440x900.png 6f98cf81afe114082ff5cf388cc02aa8e5b0b07a87352073dc4cc0788620ae45
 binary docs/assets/lab-home-412x915.png 14006b24797dd2a87f5fdc534e991c9aaa06107c818e2e680d8f6e18dd8716f1
+binary docs/assets/lab-home-412x915.png c5e397895519dfc7f13405c9f52ee8a3ebbc7b105988567799304e31fb159fc3
 binary docs/assets/lab-map-1440x900.png 4c6bca91dbcbc4a4ea44a0a21ff681b584e92535cb0087a3e9b53f632b74d0ed
+binary docs/assets/lab-map-1440x900.png 976a862159587711daa65ab063f8b6b15185f82e46cb63529b2d58fbaaa4c6bb
 binary docs/assets/lab-map-412x915.png 33aa9c93daf0b8589e114478757db3611187fdef6657b5ed2c90bf47b7363650
+binary docs/assets/lab-map-412x915.png 37ada89cd64c2c05469feaf74a97ab979a542d733bcc83650347b93eaab8b102
 binary docs/assets/lab-replay-1440x900.png f967cdd81caf745bd8e9cbd403e667ab73b72146b20dd88d857a0b250b022140
+binary docs/assets/lab-replay-1440x900.png 0786f47296d3290664ad90e89191b8e323a24b8c6b1931ad522392732ea76517
 binary docs/assets/lab-replay-412x915.png 77c525447bae2e3b86769292b17d3109c4bb15654a37a00581fb798955a51d20
+binary docs/assets/lab-replay-412x915.png a7ece52d06cc4cbc657e570bcf5de6677bdd8a7857448881b12d57d1ada475e1
 
 # Vendored map stack (MapLibre GL 6.22, PMTiles 4.5, Protomaps basemaps 5.7, fflate, OFL glyphs, v4 sprites).
 # Copyright lines are upstream license text. CSS "45.6" tokens are icon-path numbers, not latitudes.

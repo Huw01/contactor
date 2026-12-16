@@ -40,8 +40,23 @@ function styleFor(flavor, tileName) {
   };
 }
 
+function localFonts(layers) {
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") {
+      const out = {};
+      Object.keys(v).forEach((k) => { out[k] = walk(v[k]); });
+      return out;
+    }
+    if (v === "Noto Sans Italic") return "Noto Sans Regular";
+    return v;
+  };
+  return walk(layers);
+}
+
 export async function mountMap(el, opts) {
   const flavor = opts.flavor || "dark";
+  const tileName = opts.tiles || "";
   let map = null;
   let destroyed = false;
   const canvas = document.createElement("canvas");
@@ -64,11 +79,8 @@ export async function mountMap(el, opts) {
     g.fillStyle = dark ? "#10141b" : "#e7edf4";
     g.fillRect(0, 0, w, h);
     const pts = collect(data);
-    if (!pts.length) {
-      note.textContent = data && data.hidden ? "Location hidden" : "Map tiles not installed: contactor tiles fetch";
-      return;
-    }
-    note.textContent = opts.tiles ? "" : "Map tiles not installed: contactor tiles fetch";
+    note.textContent = tileName ? "" : (data && data.hidden ? "Location hidden" : "Map tiles not installed: contactor tiles fetch");
+    if (!pts.length) return;
     const b = bounds(pts);
     const project = (ll) => {
       const x = 16 + ((ll[0] - b.minX) / b.sx) * (w - 32);
@@ -119,17 +131,27 @@ export async function mountMap(el, opts) {
     }
   };
   let data = { tracks: [], charges: [], car: null, hidden: false, driving: false };
+  let lib = null;
+  let markers = [];
   drawFallback(data);
-  const tileName = opts.tiles || "";
+  const fit = () => {
+    if (!map) return;
+    const pts = collect(data);
+    if (!pts.length) return;
+    const b = bounds(pts);
+    if (!Number.isFinite(b.minX)) return;
+    map.fitBounds([[b.minX, b.minY], [b.maxX, b.maxY]], { padding: opts.small ? 16 : fitPad(), duration: 0, maxZoom: 15 });
+  };
   if (tileName) {
     try {
-      const { maplibregl, layers, namedFlavor } = await kit();
+      const loaded = await kit();
+      lib = loaded.maplibregl;
       if (destroyed) return { update() {}, resize() {}, destroy() {} };
       const spec = styleFor(flavor, tileName);
-      const built = layers("protomaps", namedFlavor(flavor === "light" ? "light" : "dark"), { lang: "en" });
-      spec.layers = built;
+      spec.layers = localFonts(loaded.layers("protomaps", loaded.namedFlavor(flavor === "light" ? "light" : "dark"), { lang: "en" }));
       canvas.remove();
-      map = new maplibregl.Map({
+      note.textContent = "";
+      map = new lib.Map({
         container: el,
         style: spec,
         center: opts.center || [0, 0],
@@ -137,19 +159,19 @@ export async function mountMap(el, opts) {
         attributionControl: { compact: true },
         interactive: !opts.small,
       });
-      map.on("load", () => paintLayers(map, data, opts.small));
+      map.on("load", () => { paintLayers(map, data, opts.small, lib, markers); fit(); });
     } catch (e) {
       note.textContent = "Map tiles not installed: contactor tiles fetch";
     }
   }
   function update(next) {
     data = next;
-    if (map && map.isStyleLoaded()) paintLayers(map, data, opts.small);
-    else if (!map) drawFallback(data);
-    if (map && data.car) {
-      const b = bounds(collect(data));
-      if (Number.isFinite(b.minX)) map.fitBounds([[b.minX, b.minY], [b.maxX, b.maxY]], { padding: opts.small ? 16 : fitPad(), duration: 0 });
-    }
+    if (map && map.isStyleLoaded()) {
+      markers.forEach((m) => m.remove());
+      markers = [];
+      paintLayers(map, data, opts.small, lib, markers);
+      fit();
+    } else if (!map) drawFallback(data);
   }
   return {
     update,
@@ -184,7 +206,7 @@ function bounds(pts) {
 
 const COLORS = ["#5ff0d8", "#6fb4ff", "#c39bff"];
 
-function paintLayers(map, data, small) {
+function paintLayers(map, data, small, maplibregl, markers) {
   const features = (data.tracks || []).map((t, i) => ({
     type: "Feature",
     properties: { color: COLORS[i % COLORS.length], alias: t.alias },
@@ -196,4 +218,17 @@ function paintLayers(map, data, small) {
     map.addSource("tracks", { type: "geojson", data: fc });
     map.addLayer({ id: "tracks", type: "line", source: "tracks", paint: { "line-color": ["get", "color"], "line-width": small ? 2 : 3.5 }, layout: { "line-cap": "round", "line-join": "round" } });
   }
+  if (!maplibregl || !markers) return;
+  if (data.car && Number.isFinite(data.car.lon) && Number.isFinite(data.car.lat)) {
+    const el = document.createElement("div");
+    const phase = String(data.car.phase || (data.driving ? "driving" : "parked")).toLowerCase();
+    el.className = `mk ${phase}`;
+    markers.push(new maplibregl.Marker({ element: el }).setLngLat([data.car.lon, data.car.lat]).addTo(map));
+  }
+  (data.charges || []).forEach((c) => {
+    if (!c.location || !Number.isFinite(c.location.lon) || !Number.isFinite(c.location.lat)) return;
+    const el = document.createElement("div");
+    el.className = "mkc";
+    markers.push(new maplibregl.Marker({ element: el }).setLngLat([c.location.lon, c.location.lat]).addTo(map));
+  });
 }

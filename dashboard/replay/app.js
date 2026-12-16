@@ -34,8 +34,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setClearColor(0x1a1d23, 1);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x1a1d23, 0.008);
-scene.background = new THREE.Color(0x1a1d23);
+scene.fog = new THREE.FogExp2(0x4e5866, 0.0022);
+scene.background = new THREE.Color(0x2a3038);
 scene.add(new THREE.HemisphereLight(0xf4f7fb, 0x2a2d35, 0.6));
 const key = new THREE.DirectionalLight(0xf4f4f2, 2.35);
 key.position.set(6.2, 10.5, 4.2);
@@ -66,6 +66,7 @@ const ground = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: 0x5b6573, roughness: 0.92, metalness: 0.04 })
 );
 ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.04;
 ground.receiveShadow = true;
 scene.add(ground);
 installEnvironment();
@@ -78,7 +79,7 @@ const forward = new THREE.Vector3();
 const right = new THREE.Vector3();
 const camOff = new THREE.Vector3();
 
-const orbit = { yaw: 0.62, pitch: 0.36, dist: 12.5, dragging: false, user: false, lx: 0, ly: 0 };
+const orbit = { yaw: 0.62, pitch: 0.32, dist: 8.4, dragging: false, user: false, lx: 0, ly: 0 };
 const head = { x: 0, y: 1, ready: false };
 
 let spec = null;
@@ -691,7 +692,7 @@ function buildPath() {
     const len = Math.hypot(fx, fz) || 1;
     const rx = -fz / len;
     const rz = fx / len;
-    const y = at(i, "up_m") + 0.06;
+    const y = at(i, "up_m") + 0.02;
     const x = e0;
     const z = -n0;
     pos.push(x + rx * half, y, z + rz * half, x - rx * half, y, z - rz * half);
@@ -705,14 +706,38 @@ function buildPath() {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x2e3642, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide }));
+  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.94, metalness: 0, side: THREE.DoubleSide }));
   road.receiveShadow = true;
   scene.add(road);
-  const linePos = [];
-  for (let i = 0; i < count; i += 1) linePos.push(at(i, "east_m"), at(i, "up_m") + 0.09, -at(i, "north_m"));
-  const lg = new THREE.BufferGeometry();
-  lg.setAttribute("position", new THREE.Float32BufferAttribute(linePos, 3));
-  trail = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf2c14e }));
+  const line = (arr, color) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
+    return new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
+  };
+  const center = [];
+  const left = [];
+  const rightEdge = [];
+  const edge = half - 0.18;
+  let ex = 0;
+  let ez = 1;
+  for (let i = 0; i < count; i += 1) {
+    const e0 = at(i, "east_m");
+    const n0 = at(i, "north_m");
+    const e1 = at(Math.min(count - 1, i + 1), "east_m");
+    const n1 = at(Math.min(count - 1, i + 1), "north_m");
+    const de = e1 - e0;
+    const dn = n1 - n0;
+    const m = Math.hypot(de, dn);
+    if (m > 0.2) { ex = de / m; ez = dn / m; }
+    const rx = ez;
+    const rz = ex;
+    const y = at(i, "up_m") + 0.04;
+    center.push(e0, y, -n0);
+    left.push(e0 + rx * edge, y, -n0 + rz * edge);
+    rightEdge.push(e0 - rx * edge, y, -n0 - rz * edge);
+  }
+  trail = new THREE.Group();
+  trail.add(line(center, 0xf2c14e), line(left, 0xe8eef5), line(rightEdge, 0xe8eef5));
   scene.add(trail);
 }
 
@@ -986,11 +1011,14 @@ function renderGraphs() {
   const host = document.getElementById("graphs");
   host.innerHTML = "";
   GRAPH_DEFS.forEach((def) => {
-    if (!hud.graphs[def.id] || !graphAvailable(def.id)) return;
+    const have = graphAvailable(def.id);
+    const show = hud.graphs[def.id] && (have || def.id === "wind");
+    if (!show) return;
     const cardEl = document.createElement("button");
     cardEl.type = "button";
-    cardEl.className = "graph";
+    cardEl.className = have ? "graph" : "graph off";
     cardEl.dataset.graph = def.id;
+    cardEl.disabled = !have;
     const title = document.createElement("b");
     title.textContent = def.label;
     const val = document.createElement("span");
@@ -1000,7 +1028,7 @@ function renderGraphs() {
     cv.width = 360;
     cv.height = 72;
     const note = document.createElement("i");
-    note.textContent = kindFor(def.id) === "inferred" ? "inferred" : def.kind === "telemetry" ? "telemetry" : "calculated";
+    note.textContent = have ? (kindFor(def.id) === "inferred" ? "inferred" : def.kind === "telemetry" ? "telemetry" : "calculated") : "no wind data";
     cardEl.appendChild(title);
     cardEl.appendChild(cv);
     cardEl.appendChild(note);
@@ -1107,7 +1135,8 @@ function renderSettings() {
   });
   GRAPH_DEFS.forEach((def) => {
     const have = graphAvailable(def.id);
-    const row = toggleRow(have ? def.label : `${def.label} · no samples`, have && hud.graphs[def.id], (on) => {
+    const missing = def.id === "wind" ? "no wind data" : "no samples";
+    const row = toggleRow(have ? def.label : `${def.label} · ${missing}`, have && hud.graphs[def.id], (on) => {
       hud.graphs[def.id] = on;
       hud.preset = "";
       saveHud();
@@ -1545,22 +1574,25 @@ function tick(now) {
       camera.fov = 38;
       camera.updateProjectionMatrix();
     }
-    scene.fog.color.setHex(narrow ? 0x5b6573 : 0x1a1d23);
-    if (scene.background && scene.background.isColor) scene.background.setHex(narrow ? 0x5b6573 : 0x1a1d23);
-    renderer.setClearColor(narrow ? 0x5b6573 : 0x1a1d23, 1);
-    if (narrow && !orbit.user) {
-      orbit.dist = 13.5;
-      orbit.pitch = 0.22;
+    scene.fog.color.setHex(narrow ? 0x8b95a3 : 0x4e5866);
+    scene.fog.density = narrow ? 0.003 : 0.0022;
+    if (scene.background && scene.background.isColor) scene.background.setHex(narrow ? 0x8b95a3 : 0x2a3038);
+    renderer.setClearColor(narrow ? 0x8b95a3 : 0x2a3038, 1);
+    document.body.classList.toggle("portrait", narrow);
+    if (!orbit.user) {
+      orbit.dist = narrow ? 11 : 8.4;
+      orbit.pitch = narrow ? 0.28 : 0.32;
     }
     const look = realCar.position.clone();
-    look.y += narrow ? -0.35 : 0.7;
-    if (narrow) look.addScaledVector(right, -1.8);
+    look.y += narrow ? 0.55 : 0.72;
+    if (narrow) look.addScaledVector(right, -1.1);
     const gap = camera.position.distanceTo(desired);
-    const k = narrow || gap > 18 ? 1 : 1 - Math.exp(-Math.max(wall, 0.001) * 3.4);
+    const k = !orbit.user || gap > 18 ? 1 : 1 - Math.exp(-Math.max(wall, 0.001) * 3.4);
     camera.position.lerp(desired, k);
     lookTarget.lerp(look, k);
     camera.lookAt(lookTarget);
     smoke.frames += 1;
+    ground.position.set(realCar.position.x, realCar.position.y - 0.05, realCar.position.z);
   }
   if (realCar) aimKey(realCar.position);
   if (cf) cf.hud({ paused: !playing, bench: false });

@@ -5,6 +5,7 @@ const HOME: &[u8] = include_bytes!("../../../dashboard/home/index.html");
 const HOME_APP: &[u8] = include_bytes!("../../../dashboard/home/app.js");
 const HOME_SCENE: &[u8] = include_bytes!("../../../dashboard/home/scene.js");
 const HOME_MAP: &[u8] = include_bytes!("../../../dashboard/home/map.js");
+const HOME_COPY: &[u8] = include_bytes!("../../../dashboard/home/copy.js");
 const DRIVES: &[u8] = include_bytes!("../../../dashboard/drives/index.html");
 const COCKPIT: &[u8] = include_bytes!("../../../dashboard/cockpit/index.html");
 const CONSUMER: &[u8] = include_bytes!("../../../dashboard/consumer/index.html");
@@ -50,6 +51,7 @@ pub struct Site {
     pub home_app: Asset,
     pub home_scene: Asset,
     pub home_map: Asset,
+    pub home_copy: Asset,
     pub drives: Asset,
     pub cockpit: Asset,
     pub consumer: Asset,
@@ -108,6 +110,7 @@ impl Site {
                 home_app: Asset::Embedded(HOME_APP),
                 home_scene: Asset::Embedded(HOME_SCENE),
                 home_map: Asset::Embedded(HOME_MAP),
+                home_copy: Asset::Embedded(HOME_COPY),
                 drives: Asset::Embedded(DRIVES),
                 cockpit: Asset::Embedded(COCKPIT),
                 consumer: Asset::Embedded(CONSUMER),
@@ -136,6 +139,7 @@ impl Site {
                 home_app: Asset::from_disk(d.join("home/app.js"))?,
                 home_scene: Asset::from_disk(d.join("home/scene.js"))?,
                 home_map: Asset::from_disk(d.join("home/map.js"))?,
+                home_copy: Asset::from_disk(d.join("home/copy.js"))?,
                 drives: Asset::from_disk(d.join("drives/index.html"))?,
                 cockpit: Asset::from_disk(d.join("cockpit/index.html"))?,
                 consumer: Asset::from_disk(d.join("consumer/index.html"))?,
@@ -190,6 +194,7 @@ impl Site {
             "/lab/app.js" => Some((&self.home_app, js)),
             "/lab/scene.js" => Some((&self.home_scene, js)),
             "/lab/map.js" => Some((&self.home_map, js)),
+            "/lab/copy.js" => Some((&self.home_copy, js)),
             "/replay/glb.js" => Some((&self.replay_glb_js, js)),
             "/replay/fonts/barlow-condensed-500.woff2" => Some((&self.font_barlow_500, "font/woff2")),
             "/replay/fonts/barlow-condensed-600.woff2" => Some((&self.font_barlow_600, "font/woff2")),

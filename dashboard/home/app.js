@@ -1,5 +1,6 @@
 import { startStage } from "./scene.js";
 import { mountMap } from "./map.js";
+import { kwh1, kw1, placeLine } from "./copy.js";
 
 const $ = (s) => document.querySelector(s);
 const state = {
@@ -71,9 +72,8 @@ async function load() {
 
 function ring(pct) {
   const p = Math.max(0, Math.min(100, Number(pct) || 0));
-  const c = 2 * Math.PI * 15;
-  const dash = (p / 100) * c;
-  return `<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"></circle><circle class="val" cx="18" cy="18" r="15" stroke-dasharray="${dash.toFixed(2)} ${(c - dash).toFixed(2)}"></circle></svg>`;
+  const gap = (100 - p).toFixed(2);
+  return `<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" pathLength="100"></circle><circle class="val" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="${p.toFixed(2)} ${gap}" transform="rotate(-90 18 18)"></circle></svg>`;
 }
 
 function renderHero() {
@@ -87,7 +87,7 @@ function renderHero() {
     $("#title").textContent = "Driving";
     $("#sub").textContent = `${dayPart(latest.started_ts, offOf(latest.started_at))} drive · synthetic`;
   } else {
-    const where = car.location && car.location.label ? car.location.label : (car.coordinates === "omitted" ? "location hidden" : "unplaced");
+    const where = car.coordinates === "omitted" && !car.location ? "location hidden" : placeLine(car);
     $("#kicker").textContent = car.synthetic ? `Demo · ${where}` : where;
     $("#title").textContent = car.headline || "Parked";
     const when = latest ? `Last drive ${dayLabel(latest.started_ts, offOf(latest.started_at))}` : "No drives yet";
@@ -117,8 +117,8 @@ function renderRail() {
     if (it.kind === "drive") {
       return `<button class="chap" type="button" data-kind="drive" data-alias="${it.alias}"><div class="no"><span>Drive</span><b>${dayPart(it.started_ts, off)}</b></div><h3>${dayPart(it.started_ts, off)} drive</h3><div class="when">${dayLabel(it.started_ts, off)} · ${hhmm(it.started_ts, off)}</div><div class="row"><div><i>Distance</i><b>${it.distance_km == null ? "—" : fmt.dist(it.distance_km)}</b></div><div><i>Duration</i><b>${it.duration_min == null ? "—" : Math.round(it.duration_min) + " min"}</b></div><div><i>Energy</i><b>${fmt.wh(it.wh_per_km)}</b></div></div><div class="go">Watch replay</div></button>`;
     }
-    const place = it.place_label || "charge";
-    return `<button class="chap charge" type="button" data-kind="charge" data-alias="${it.alias}"><div class="no"><span>Charge</span><b>${it.charger_kind || ""}</b></div><h3>Charged</h3><div class="when">${dayLabel(it.started_ts, off)} · ${place}</div><div class="row"><div><i>Added</i><b>${it.energy_added_kwh == null ? "—" : Number(it.energy_added_kwh).toFixed(1) + " kWh"}</b></div><div><i>SoC</i><b>${it.start_soc == null ? "—" : Math.round(it.start_soc) + "→" + Math.round(it.end_soc || 0)}</b></div><div><i>Peak</i><b>${it.peak_kw == null ? "—" : Number(it.peak_kw).toFixed(1) + " kW"}</b></div></div><div class="go">Charge details</div></button>`;
+    const end = it.ended_ts ? ` – ${hhmm(it.ended_ts, off)}` : "";
+    return `<button class="chap charge" type="button" data-kind="charge" data-alias="${it.alias}"><div class="no"><span>Charge</span><b>${it.charger_kind || ""}</b></div><h3>Charged</h3><div class="when">${dayLabel(it.started_ts, off)} · ${hhmm(it.started_ts, off)}${end}</div><div class="row"><div><i>Added</i><b>${kwh1(it.energy_added_kwh)}</b></div><div><i>SoC</i><b>${it.start_soc == null ? "—" : Math.round(it.start_soc) + "→" + Math.round(it.end_soc || 0)}</b></div><div><i>Peak</i><b>${kw1(it.peak_kw)}</b></div></div><div class="go">Charge details</div></button>`;
   }).join("");
   $("#rail").querySelectorAll(".chap").forEach((el) => {
     el.addEventListener("click", () => {
@@ -143,11 +143,11 @@ function openCharge(alias) {
   $("#sheetBody").innerHTML =
     `<div class="tag">Charge · ${c.charger_kind || ""}</div><h2>${where}</h2>` +
     `<div class="when">${dayLabel(c.started_ts, off)} · ${hhmm(c.started_ts, off)} → ${c.ended_ts ? hhmm(c.ended_ts, off) : "open"}</div>` +
-    `<div class="row"><div><i>Added <span class="tag">${sourceTag(c.energy_source)}</span></i><b>${c.energy_added_kwh == null ? "—" : "+" + Number(c.energy_added_kwh).toFixed(2) + " kWh"}</b></div></div>` +
+    `<div class="row"><div><i>Added <span class="tag">${sourceTag(c.energy_source)}</span></i><b>${c.energy_added_kwh == null ? "—" : "+" + kwh1(c.energy_added_kwh)}</b></div></div>` +
     `<div class="socbar"><span style="left:${c.start_soc || 0}%;width:${Math.max(0, (c.end_soc || 0) - (c.start_soc || 0))}%"></span></div>` +
     `<div class="when">Battery ${c.start_soc == null ? "—" : c.start_soc + "%"} → ${c.end_soc == null ? "—" : c.end_soc + "%"}</div>` +
     `<canvas id="chgCurve"></canvas><div class="when">Charging power over the session${c.preconditioned ? " · shaded while the pack was heating" : ""}</div>` +
-    `<div class="grid2"><div><i>Peak</i><b>${c.peak_kw == null ? "—" : c.peak_kw + " kW"}</b></div><div><i>Average</i><b>${c.avg_kw_clean == null ? (c.avg_kw_raw == null ? "—" : c.avg_kw_raw + " kW") : c.avg_kw_clean + " kW"}</b></div><div><i>Duration <span class="tag">derived</span></i><b>${durText(dur)}</b></div><div><i>Preheat</i><b>${c.preconditioned ? Math.round(c.preheat_minutes || 0) + " min" : "none"}</b></div></div>`;
+    `<div class="grid2"><div><i>Peak</i><b>${kw1(c.peak_kw)}</b></div><div><i>Average</i><b>${c.avg_kw_clean == null ? kw1(c.avg_kw_raw) : kw1(c.avg_kw_clean)}</b></div><div><i>Duration <span class="tag">derived</span></i><b>${durText(dur)}</b></div><div><i>Preheat</i><b>${c.preconditioned ? Math.round(c.preheat_minutes || 0) + " min" : "none"}</b></div></div>`;
   $("#sheet").classList.add("open");
   requestAnimationFrame(() => drawCharge(c));
 }
@@ -191,7 +191,7 @@ function renderFeed() {
     const bits = e.kind === "drive"
       ? `${e.distance_km == null ? "" : fmt.dist(e.distance_km)} · ${fmt.wh(e.wh_per_km)}`
       : e.kind === "charge"
-        ? `${e.energy_added_kwh == null ? "" : Number(e.energy_added_kwh).toFixed(1) + " kWh"} · ${e.peak_kw == null ? "" : e.peak_kw + " kW"}`
+        ? `${kwh1(e.energy_added_kwh)} · ${kw1(e.peak_kw)}`
         : `${e.duration_min == null ? "" : Math.round(e.duration_min) + " min"}`;
     return head + `<button class="item" type="button" data-kind="${e.kind}" data-alias="${e.alias}"><b>${title}</b><div class="when">${hhmm(e.started_ts, off)} · ${bits}</div></button>`;
   }).join("") || `<p class="when">Nothing in this filter.</p>`;
@@ -225,7 +225,7 @@ function mapData() {
     hidden,
     driving: state.driving,
     tiles: state.tiles[0] || "",
-    car: hidden ? null : (drivingLL ? { lon: drivingLL.lon, lat: drivingLL.lat } : { lon: car.location.lon, lat: car.location.lat }),
+    car: hidden ? null : (drivingLL ? { lon: drivingLL.lon, lat: drivingLL.lat, phase: "driving" } : { lon: car.location.lon, lat: car.location.lat, phase: String(car.phase || car.headline || "parked").toLowerCase() }),
     tracks: state.track || [],
     charges: state.charges.filter((c) => c.location),
   };
@@ -261,7 +261,7 @@ function renderPanel() {
     const o = offOf(d.started_at);
     return `<button class="item" type="button" data-alias="${d.alias}"><b>${dayPart(d.started_ts, o)} drive</b><div class="when">${dayLabel(d.started_ts, o)} · ${fmt.dist(d.distance_km || 0)} · ${Math.round(d.duration_min || 0)} min</div></button>`;
   }).join("");
-  const last = charge ? `<button class="item" type="button" id="lastCharge"><b>${charge.location && charge.location.label ? charge.location.label : "Last charge"}</b><div class="when">${charge.energy_added_kwh == null ? "" : Number(charge.energy_added_kwh).toFixed(1) + " kWh"} · ${charge.start_soc == null ? "" : Math.round(charge.start_soc) + "→" + Math.round(charge.end_soc || 0) + "%"} · peak ${charge.peak_kw == null ? "—" : charge.peak_kw + " kW"}</div></button>` : "<p class=\"when\">No charge sessions.</p>";
+  const last = charge ? `<button class="item" type="button" id="lastCharge"><b>${charge.location && charge.location.label ? charge.location.label : "Last charge"}</b><div class="when">${kwh1(charge.energy_added_kwh)} · ${charge.start_soc == null ? "" : Math.round(charge.start_soc) + "→" + Math.round(charge.end_soc || 0) + "%"} · peak ${kw1(charge.peak_kw)}</div></button>` : "<p class=\"when\">No charge sessions.</p>";
   $("#panel").innerHTML =
     `<h3>Car now</h3><p class="when">${state.driving ? "Driving · demo" : (car.headline || "")} · battery ${car.soc_pct == null ? "—" : car.soc_pct + "%"} · ${fmt.dist(car.range_km || 0, 0)} · inside ${fmt.temp(car.inside_temp_c)} · outside ${fmt.temp(car.outside_temp_c)}</p>` +
     `<p class="when">${car.location && car.location.label ? car.location.label : (car.coordinates === "omitted" ? "Location hidden" : "No place name")} · as of ${hhmm(car.as_of_ts, off)}</p>` +
