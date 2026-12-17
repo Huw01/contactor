@@ -1,5 +1,5 @@
 use crate::canonical_json::dumps;
-use crate::dash::util::{MI, json_truthy};
+use crate::dash::util::json_truthy;
 use crate::domain::*;
 use crate::store::{self, Val};
 use crate::vehicle_key;
@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 
 type SampleRow = (String, i64, String, Option<f64>, Option<String>, Option<f64>, Option<f64>, i64);
 
+pub const MI: f64 = 1.609344;
 pub const SYN: &str = "synthetic-";
 
 pub type R<T> = Result<T, String>;

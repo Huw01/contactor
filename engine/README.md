@@ -8,7 +8,7 @@ fleet-telemetry `logs/server.log` -> **contactor** -> `raw_telemetry.db` (SQLite
 
 | Table | Rows |
 |---|---|
-| `samples` | One per vehicle, timestamp, and signal name: `num`, `txt`, or `lat`/`lon`, plus `resend` and `recv_ts`. `VehicleSpeed` and `Odometer` are stored as delivered, in miles. A kilometre value uses `src/dash/util.rs` `MI` (`1.609344` km per mile). |
+| `samples` | One per vehicle, timestamp, and signal name: `num`, `txt`, or `lat`/`lon`, plus `resend` and `recv_ts`. `VehicleSpeed` and `Odometer` are stored as delivered, in miles. A kilometre value uses `src/engine.rs` `MI` (`1.609344` km per mile), re-exported by `src/dash/util.rs`. |
 | `events` | Records whose kind is not `V` (not a vehicle sample). Indexed on `(vin, kind, ts)`. |
 | `state` | JSON for the open episode machine, one row per vehicle. Unknown keys in an older row are ignored on load. |
 | `meta` | Log follow offset and the vehicle-key salt. |
