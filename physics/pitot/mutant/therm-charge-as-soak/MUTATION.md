@@ -7,4 +7,5 @@ Diff vs clean gate:
 ```
 -    [] episode = "ParkCharge" -> "ChargeThermal"
 -    [] hvac = "On"            -> "Preheat"
++
 ```

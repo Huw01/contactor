@@ -33,7 +33,7 @@ Snapshot redaction is always on. `App::snapshot` runs `Privacy::apply` before th
 
 | Path | What |
 |---|---|
-| `GET /api/snapshot` | one JSON document. Top-level shape is `#/$defs/snapshot` in `schema.json`. `tz` is an IANA time zone name |
+| `GET /api/snapshot` | one JSON document. Top-level shape is `#/$defs/snapshot` in `schema.json`. `tz` is a free string, the configured civil zone name |
 | `GET /api/stream` | Server-Sent Events. Query: `interval` seconds (default 2 in replay, 5 in live, minimum 0.05), `max` events then `bye` (0 means unlimited), `snapshot_every` seconds (default 60, minimum 1) |
 | `GET /api/schema` | the JSON Schema |
 | `GET /api/health` | `{ok, mode, privacy, api_version, engine}`. `privacy` is `true`. A missing database is 503 |
@@ -62,6 +62,6 @@ Snapshot redaction is always on. `App::snapshot` runs `Privacy::apply` before th
 
 ## Snapshot
 
-`source.privacy` is `const true`. Sections are `live`, `statechart`, `morning_brief`, `timeline_24h`, `gate_samples`, `physics_trips`, `charge_sessions`, `lfp_health`, and `metagraph`. Each `physics_trips` entry carries the engine fit in `fit`: `cda_m2`, `crr`, `all_points_cda_m2`, `all_points_crr`, and `heater_bias_pct_crr`. The cockpit plots those fields.
+`source.privacy` is `const true`. Sections are `live`, `statechart`, `morning_brief`, `timeline_24h`, `gate_samples`, `physics_trips`, `charge_sessions`, `lfp_health`, and `metagraph`. `morning_brief.wake_cost_usd` is optional and the pages do not show it. `lfp_health.baseline` is an object or null. Each `physics_trips` entry carries the engine fit in `fit`: `cda_m2`, `crr`, `all_points_cda_m2`, `all_points_crr`, and `heater_bias_pct_crr`. The cockpit plots those fields.
 
 `replay-fixture.json` is synthetic. Its coordinates are metres from a synthetic origin near 0,0, with the first and last 500 m of each track removed, and speeds stay at or under 94 km/h.

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as THREE from "./three.module.js";
-import { resolveBody } from "./spec.js";
+import { DRIVE_ROAD_HALF_M, LANE_INSET_M, paintFor, resolveBody, roadRibbon } from "./spec.js";
 import {
   applyPaint,
   contractOffsetM,
@@ -23,10 +23,6 @@ function assert(cond, msg) {
 
 function near(a, b, eps, msg) {
   if (!(Math.abs(a - b) <= eps)) throw new Error(`${msg}: ${a} vs ${b}`);
-}
-
-function pad(n) {
-  return (n + 3) & ~3;
 }
 
 function glb(json, bin) {
@@ -257,5 +253,30 @@ near(low, 0, 0.02, "wheel contact on the road");
 const body = stand.getObjectByName("body");
 const bodyBox = new THREE.Box3().setFromObject(body);
 assert(bodyBox.min.y > 0.1, `body is not buried (${bodyBox.min.y})`);
+
+assert(paintFor("").color === 0x46494d, "default paint is stealth grey");
+assert(paintFor("?paint=quicksilver").color === 0x9a9ea2, "quicksilver query");
+assert(paintFor("?paint=red").color === 0x46494d, "any other paint stays stealth grey");
+near(DRIVE_ROAD_HALF_M - LANE_INSET_M, 3.42, 1e-12, "lane lines sit 180 mm inside the road edge");
+const ribbon = roadRibbon(THREE, {
+  east: [0, 0],
+  north: [0, 10],
+  up: [0, 0],
+  half: DRIVE_ROAD_HALF_M,
+  material: new THREE.MeshBasicMaterial(),
+});
+const roadPos = ribbon.geometry.attributes.position.array;
+near(roadPos[0], DRIVE_ROAD_HALF_M, 1e-5, "road left edge");
+near(roadPos[3], -DRIVE_ROAD_HALF_M, 1e-5, "road right edge");
+ribbon.geometry.dispose();
+ribbon.material.dispose();
+
+const appSrc = readFileSync(fileURLToPath(new URL("./app.js", import.meta.url)), "utf8");
+const buildPath = appSrc.slice(appSrc.indexOf("function buildPath"), appSrc.indexOf("function at("));
+assert(buildPath.includes("half: DRIVE_ROAD_HALF_M"), "the road ribbon uses the shared half-width");
+assert(buildPath.includes("DRIVE_ROAD_HALF_M - LANE_INSET_M"), "lane lines use that same half-width");
+assert(!appSrc.includes("const edge = half"), "lane lines do not read an unbound half");
+assert(!appSrc.includes("ghost ?"), "the hidden ghost car style is gone");
+assert(appSrc.includes("searchParams.set(\"trip\""), "opening the latest drive keeps the paint query");
 
 console.log("glb contract: PASS");

@@ -6,7 +6,7 @@ Self-hosted, read-only, MIT. This repo is **framework code only**: your VIN, loc
 
 | | |
 |---|---|
-| **Zero-wake** | Streams from the car. No polling, no `wake_up` calls ($0.02 each). |
+| **Zero-wake** | Streams from the car. No polling, no `wake_up` calls. The cost table uses $0.02 per wake as a working number to confirm on the billing page. |
 | **Verified** | 157-state TLA+/TLC model, 0 violations, 3/3 mutants caught. |
 | **Winter-aware** | Battery-heater watts are gated out of the rolling-resistance fit. The fit reports the `Crr` bias those watts would have added. |
 | **Every Tesla** | 5 model families, 27 trims, plus a VIN decoder. |
@@ -75,9 +75,7 @@ flowchart LR
   O["Open-Meteo weather"] --> C
 ```
 
-The database is one SQLite file, `raw_telemetry.db`, defined by `SCHEMA_SQL` in `engine/src/store.rs`. Each signal is its own row. `samples` holds one row per vehicle, timestamp, and signal name (`num`, `txt`, or `lat`/`lon`, plus `resend` and `recv_ts`), including the ~60 V open-contactor wake readings. `events` holds records whose kind is not `V`, `state` holds the open episode machine as JSON, `meta` holds the log offset and the vehicle-key salt, and `weather_cache` holds Open-Meteo observations. `contactor serve` opens that file read-only. Parked, charging, and driving episodes in the API are rebuilt from `Gear`, `DetailedChargeState`, charging power, `weather_cache`, and `Version`.
-
-`PackVoltage` under 200 V is an open-contactor reading (`PackVoltageReading` in `engine/src/domain.rs`) and is left out of any pack-voltage reading the dashboard treats as a closed bus. The cockpit episode graph is the `metagraph` object `live.rs` builds from this SQLite file. The `engine/` crate is the native binary. `physics/kernel` and `dashcam` are the crates that also build `wasm32-unknown-unknown`. An existing database that still has an `outbox` table drops it the next time it is opened.
+The database is one SQLite file, `raw_telemetry.db` (`SCHEMA_SQL` in `engine/src/store.rs`). `contactor serve` opens it read-only. Table shapes, stored units, and the CLI usage string are in [engine/README.md](engine/README.md). The crate map, the ten gates, and the privacy split are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Framework vs. private runtime data
 
@@ -113,7 +111,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `vehicles/` | `registry.json` (5 families, 27 trims, wheel modifiers, VIN tables) and `vin-decoder.json`, the tables `contactor decode-vin` embeds. |
 | `config/` | Templates only: `vehicle-fields.example.json` (58 Fleet Telemetry fields), `contactor.env.example`. |
 | `deploy/` | Docker Compose and macOS launchd files. |
-| `scripts/` | Privacy guard, schema check, TLA tool fetcher. |
+| `scripts/` | Gates, privacy guard, lints, schema and fixture checks, insight verifiers, TLA tooling. |
 | `docs/` | [Self-hosting](docs/SELF-HOSTING.md), [ADR-0001 canonical energy counter](docs/ADR-0001-canonical-energy-counter.md), [dashcam parser](docs/dashcam.md), [dashcam SEI filters](docs/dashcam-sei.md), and screenshots. |
 
 Decode a VIN: `contactor decode-vin <VIN>` (JSON out; `--self-test` runs the 16 synthetic cases).
@@ -127,10 +125,10 @@ Dashcam clip import (local file only): `contactor dashcam <file.mp4> [more.mp4 .
 | Target | What it does |
 |---|---|
 | `make demo` | Replay dashboard on `127.0.0.1:8767`, zero hardware |
-| `make test` | Rust tests + self-test, VIN decoder, API schema check, query packs |
+| `make test` | Lint, Rust tests, the synthetic self-test, VIN decoder self-test, API schema check, query packs |
 | `make privacy-check` | `scripts/privacy-guard.sh --all` over the tracked tree |
-| `make install-hooks` | Run the privacy guard before every commit |
-| `make gates` | All nine gates in [AGENTS.md](AGENTS.md), including full TLC and the privacy guard |
+| `make install-hooks` | `.githooks` on every commit (privacy guard, then every gate) and the Huw01 noreply identity |
+| `make gates` | All ten gates in [AGENTS.md](AGENTS.md), including full TLC, the pitot regen self-test, and the privacy guard |
 | `make verify-tla` | Full TLC: `scripts/verify-tla.sh --full` (every spec, mutant, and witness) |
 | `make up` | `docker compose up -d` (dashboard on `127.0.0.1`). `COMPOSE_PROFILES=live` also starts the engine following `server.log`. |
 

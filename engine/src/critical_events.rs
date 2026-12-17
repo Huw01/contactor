@@ -11,12 +11,12 @@ pub const FRICTION_ENERGY_J: f64 = 40_000.0;
 pub const PACK_CURRENT_ABS_A: f64 = 400.0;
 pub const VOLTAGE_SAG_V: f64 = 20.0;
 pub const DISENGAGE_MIN_SPEED_MPS: f64 = 1.0;
-pub const VEHICLE_MASS_KG: f64 = 2_100.0;
+pub const DEFAULT_SEGMENT_MASS_KG: f64 = 2_100.0;
 pub const REGEN_DECEL_CAP_MPS2: f64 = 2.5;
 pub const PAD_BEFORE_S: f64 = 2.0;
 pub const PAD_AFTER_S: f64 = 3.0;
 pub const MERGE_GAP_S: f64 = 1.0;
-pub const MPH_TO_MPS: f64 = 1.609344 / 3.6;
+pub const MPH_TO_MPS: f64 = crate::dash::util::MI / 3.6;
 
 const SAG_LOAD_A: f64 = 50.0;
 const SAG_TRAIL_S: f64 = 10.0;
@@ -72,7 +72,7 @@ impl Default for Thresholds {
             pad_before_s: PAD_BEFORE_S,
             pad_after_s: PAD_AFTER_S,
             merge_gap_s: MERGE_GAP_S,
-            vehicle_mass_kg: VEHICLE_MASS_KG,
+            vehicle_mass_kg: DEFAULT_SEGMENT_MASS_KG,
             regen_decel_cap_mps2: REGEN_DECEL_CAP_MPS2,
         }
     }
@@ -601,7 +601,7 @@ fn severity(
     if reasons.contains(&Reason::AutopilotIntervention) {
         s += 20.0;
     }
-    domain::py_round(s.clamp(0.0, 100.0), 1)
+    domain::round_ties_even(s.clamp(0.0, 100.0), 1)
 }
 
 fn detect_sorted(samples: &[TelemetrySample], th: &Thresholds) -> Vec<Segment> {
@@ -708,14 +708,14 @@ fn aggregate(
         .filter(|r| bits[*r as usize])
         .collect::<Vec<_>>();
     Segment {
-        t0_s: domain::py_round(a, 3),
-        t1_s: domain::py_round(b.max(a), 3),
+        t0_s: domain::round_ties_even(a, 3),
+        t1_s: domain::round_ties_even(b.max(a), 3),
         reasons,
-        peak_decel_mps2: domain::py_round(peak_decel, 3),
-        peak_power_w: peak_power.map(|p| domain::py_round(p, 1)),
-        peak_current_a: peak_i.map(|p| domain::py_round(p, 2)),
-        min_voltage_v: min_v.map(|p| domain::py_round(p, 2)),
-        friction_energy_j: domain::py_round(friction, 1),
+        peak_decel_mps2: domain::round_ties_even(peak_decel, 3),
+        peak_power_w: peak_power.map(|p| domain::round_ties_even(p, 1)),
+        peak_current_a: peak_i.map(|p| domain::round_ties_even(p, 2)),
+        min_voltage_v: min_v.map(|p| domain::round_ties_even(p, 2)),
+        friction_energy_j: domain::round_ties_even(friction, 1),
         severity: severity(
             &Reason::ALL
                 .into_iter()
@@ -744,7 +744,7 @@ fn sample_hz(samples: &[TelemetrySample]) -> Option<f64> {
 
 fn opt_num(v: Option<f64>, nd: usize) -> Value {
     v.filter(|x| x.is_finite())
-        .map(|x| json!(domain::py_round(x, nd)))
+        .map(|x| json!(domain::round_ties_even(x, nd)))
         .unwrap_or(Value::Null)
 }
 
@@ -764,13 +764,13 @@ fn segment_value(s: &Segment) -> Value {
 
 fn thresholds_value(th: &Thresholds) -> Value {
     json!({
-        "hard_decel_mps2": domain::py_round(th.hard_decel_mps2, 3),
-        "friction_energy_j": domain::py_round(th.friction_energy_j, 1),
-        "pack_current_abs_a": domain::py_round(th.pack_current_abs_a, 2),
-        "voltage_sag_v": domain::py_round(th.voltage_sag_v, 2),
-        "disengage_min_speed_mps": domain::py_round(th.disengage_min_speed_mps, 3),
-        "vehicle_mass_kg": domain::py_round(th.vehicle_mass_kg, 1),
-        "regen_decel_cap_mps2": domain::py_round(th.regen_decel_cap_mps2, 3),
+        "hard_decel_mps2": domain::round_ties_even(th.hard_decel_mps2, 3),
+        "friction_energy_j": domain::round_ties_even(th.friction_energy_j, 1),
+        "pack_current_abs_a": domain::round_ties_even(th.pack_current_abs_a, 2),
+        "voltage_sag_v": domain::round_ties_even(th.voltage_sag_v, 2),
+        "disengage_min_speed_mps": domain::round_ties_even(th.disengage_min_speed_mps, 3),
+        "vehicle_mass_kg": domain::round_ties_even(th.vehicle_mass_kg, 1),
+        "regen_decel_cap_mps2": domain::round_ties_even(th.regen_decel_cap_mps2, 3),
     })
 }
 
@@ -794,7 +794,7 @@ pub fn report(
     doc.insert("sample_count".into(), json!(samples.len()));
     doc.insert(
         "sample_hz".into(),
-        hz.map(|h| json!(domain::py_round(h, 3)))
+        hz.map(|h| json!(domain::round_ties_even(h, 3)))
             .unwrap_or(Value::Null),
     );
     doc.insert(
@@ -1498,6 +1498,14 @@ pub fn self_check() -> Vec<(&'static str, bool, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segment_mass_default_stays_apart_from_the_dashboard_mass() {
+        assert_eq!(DEFAULT_SEGMENT_MASS_KG, 2_100.0);
+        assert_eq!(crate::dash::physics::MASS, 2_000.0);
+        assert_eq!(Thresholds::default().vehicle_mass_kg, DEFAULT_SEGMENT_MASS_KG);
+        assert_ne!(DEFAULT_SEGMENT_MASS_KG, crate::dash::physics::MASS);
+    }
 
     #[test]
     fn self_check_passes() {

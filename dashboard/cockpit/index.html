@@ -695,7 +695,7 @@ function overviewHtml() {
   var lights = panel('Invariant lights · 7', (S.scrubTs == null ? tag('live · ' + E((S.D.source.provenance || {}).live || ''), 'm') : tag('at cursor ' + hm(S.scrubTs) + ' ' + zoneLabel() + '', 's')), '<div class="pb">' + lightsHtml() + '</div>');
   var insp = panel('Inspector', tag(S.sel ? 'selected' : 'active state'), '<div class="pb">' + inspectorHtml() + '</div>');
   var log = panel('Telemetry log', tag(S.src === 'live' ? 'SSE /api/stream' : 'timeline_24h ≤ cursor', S.src === 'live' ? 'm' : ''), '<div class="pb" style="padding:6px 10px">' + logHtml() + '</div>');
-  var brief = panel('<em>☀</em> Zero-wake morning brief', tag('wake cost $' + f(S.D.morning_brief.wake_cost_usd, 2), 'm') + prov('morning_brief'), '<div class="pb">' + briefHtml() + '</div>', ' id="brief"');
+  var brief = panel('<em>☀</em> Zero-wake morning brief', prov('morning_brief'), '<div class="pb">' + briefHtml() + '</div>', ' id="brief"');
   return '<div class="g2"><div class="col">' + hud + lights + '<div class="g2e" style="margin:0">' + insp + log + '</div></div><div class="col">' + brief + '</div></div>';
 }
 
@@ -978,12 +978,12 @@ function calibHtml(cs, lc) {
   return h + s + '</svg>';
 }
 function brickSvg() {
-  var lh = S.D.lfp_health, bs = lh.brick_spread, base = lh.baseline.spread_mv, W = 560, H = 290, x0 = 54, top = 18;
+  var lh = S.D.lfp_health, bs = lh.brick_spread, baseObj = (lh.baseline && isNum(lh.baseline.spread_mv)) ? lh.baseline : null, base = baseObj ? baseObj.spread_mv : null, W = 560, H = 290, x0 = 54, top = 18;
   var sMin = Math.floor(Math.min.apply(null, bs.map(function (b) { return b.soc_pct; })) / 10) * 10, tMin = Math.floor(Math.min.apply(null, bs.map(function (b) { return b.pack_temp_c; })) / 5) * 5, tMax = Math.ceil((Math.max.apply(null, bs.map(function (b) { return b.pack_temp_c; })) + 0.01) / 5) * 5;
   var nc = Math.max(1, Math.ceil((100.01 - sMin) / 10)), nr = Math.max(1, (tMax - tMin) / 5), cw = (W - x0 - 160) / nc, ch = Math.min(34, 150 / nr);
   var grid = {}; bs.forEach(function (b) { var ci = Math.min(nc - 1, Math.floor((b.soc_pct - sMin) / 10)), ri = Math.min(nr - 1, Math.floor((b.pack_temp_c - tMin) / 5)), k = ci + ':' + ri, g = grid[k] || (grid[k] = { ok: [], bad: 0 }); if (b.gate_ok) g.ok.push(b.spread_mv); else g.bad++; });
   var s = '<svg class="full" id="brickSvg" viewBox="0 0 ' + W + ' ' + H + '">' + SVG_STYLE;
-  function col(mv) { var r = mv / base; return r <= 1.05 ? '#0f766e' : (r <= 1.5 ? '#10b981' : (r <= 2.5 ? '#f59e0b' : '#ef4444')); }
+  function col(mv) { if (!isNum(base) || base <= 0) return '#64748b'; var r = mv / base; return r <= 1.05 ? '#0f766e' : (r <= 1.5 ? '#10b981' : (r <= 2.5 ? '#f59e0b' : '#ef4444')); }
   for (var ri = 0; ri < nr; ri++) {
     var yy = top + (nr - 1 - ri) * ch; s += T(x0 - 4, yy + ch / 2 + 3, (tMin + ri * 5) + '..' + (tMin + ri * 5 + 5) + '°', 'ax', ' text-anchor="end"');
     for (var ci = 0; ci < nc; ci++) {
@@ -994,11 +994,11 @@ function brickSvg() {
     }
   }
   for (var c2 = 0; c2 < nc; c2++) s += T(x0 + c2 * cw + cw / 2, top + nr * ch + 12, (sMin + c2 * 10) + '%', 'ax', ' text-anchor="middle"');
-  s += T(x0, top - 6, 'SoC × pack temp · mean spread mV (gated, ≥330 V) vs ' + E(lh.baseline.date_label) + ' baseline ' + f(base, 1) + ' mV', 'sm');
+  s += T(x0, top - 6, 'SoC × pack temp · mean spread mV (gated, ≥330 V)' + (baseObj ? ' vs ' + E(baseObj.date_label) + ' baseline ' + f(base, 1) + ' mV' : ''), 'sm');
   var lx = W - 150; [['≤ baseline', '#0f766e'], ['≤ 1.5×', '#10b981'], ['≤ 2.5×', '#f59e0b'], ['> 2.5×', '#ef4444']].forEach(function (q, i) { s += R(lx, top + i * 16, 10, 10, q[1]) + T(lx + 15, top + 9 + i * 16, q[0], 'lb'); });
   if (S.lens) s += '<rect x="' + lx + '" y="' + (top + 66) + '" width="10" height="10" fill="none" stroke="#ef4444" stroke-dasharray="2 2"/>' + T(lx + 15, top + 75, 'gate-rejected', 'lb');
-  var ty0 = top + nr * ch + 26, ty1 = H - 14, te = ext(bs.map(function (b) { return b.ts; })), me = ext(bs.map(function (b) { return b.spread_mv; }).concat([base, 0])), tx = sc(te[0], te[1], x0, W - 10), my = sc(0, me[1] * 1.15, ty1, ty0);
-  s += R(x0, ty0, W - 10 - x0, ty1 - ty0, '#0a1018', ' stroke="#162030"') + L(x0, my(base), W - 10, my(base), '#eef4fb', ' stroke-dasharray="4 3"') + T(W - 12, my(base) - 3, 'Dec 12 baseline ' + f(base, 1) + ' mV', 'sm', ' text-anchor="end" fill="#eef4fb"') + T(x0 - 4, ty0 + 8, f(me[1] * 1.15, 1), 'ax', ' text-anchor="end"') + T(x0 - 4, ty1, '0', 'ax', ' text-anchor="end"');
+  var ty0 = top + nr * ch + 26, ty1 = H - 14, te = ext(bs.map(function (b) { return b.ts; })), me = ext(bs.map(function (b) { return b.spread_mv; }).concat(isNum(base) ? [base, 0] : [0])), tx = sc(te[0], te[1], x0, W - 10), my = sc(0, me[1] * 1.15, ty1, ty0);
+  s += R(x0, ty0, W - 10 - x0, ty1 - ty0, '#0a1018', ' stroke="#162030"') + (isNum(base) ? L(x0, my(base), W - 10, my(base), '#eef4fb', ' stroke-dasharray="4 3"') + T(W - 12, my(base) - 3, 'Dec 12 baseline ' + f(base, 1) + ' mV', 'sm', ' text-anchor="end" fill="#eef4fb"') : '') + T(x0 - 4, ty0 + 8, f(me[1] * 1.15, 1), 'ax', ' text-anchor="end"') + T(x0 - 4, ty1, '0', 'ax', ' text-anchor="end"');
   bs.forEach(function (b) { if (b.gate_ok) s += C(tx(b.ts), my(b.spread_mv), 2.3, b.load === 'load' ? '#22d3ee' : '#10b981'); else if (S.lens) s += C(tx(b.ts), my(b.spread_mv), 3, 'none', ' class="ghost brickghost" stroke="#ef4444"'); });
   return s + '</svg>';
 }
@@ -1059,7 +1059,7 @@ function graphLayout(ix) {
 function nodeLabel(n) {
   var p = n.props || {};
   switch (n.type) {
-    case 'Vehicle': return ['VEHICLE', p.model || 'Model Y'];
+    case 'Vehicle': return ['VEHICLE', p.model || 'Vehicle'];
     case 'Firmware': return ['FIRMWARE', p.version || n.label];
     case 'Location': return [p.kind === 'home' ? 'HOME' : 'PLACE', p.name || n.label];
     case 'WeatherObs': return ['', f(p.temp_c, 0) + '°'];

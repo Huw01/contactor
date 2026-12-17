@@ -48,20 +48,13 @@ export function attachCounterfactuals(env) {
   let scenarios = [];
   let read = null;
   let enabled = false;
-  let hoverUntil = 0;
 
-  function paintRotor(mat, rim, dt) {
+  function paintRotor(mat, dt) {
+    if (!mat) return;
     const c = rotorColor(dt);
-    if (mat) {
-      mat.color.setRGB(c.r * 0.7, c.g * 0.7, c.b * 0.7);
-      mat.emissive.setRGB(c.r, c.g, c.b);
-      mat.emissiveIntensity = c.intensity;
-    }
-    if (rim) {
-      rim.color.setRGB(0.12 + c.r * 0.55, 0.11 + c.g * 0.3, 0.1 + c.b * 0.15);
-      rim.emissive.setRGB(c.r * 0.9, c.g * 0.45, c.b * 0.2);
-      rim.emissiveIntensity = c.intensity * 0.7;
-    }
+    mat.color.setRGB(c.r * 0.7, c.g * 0.7, c.b * 0.7);
+    mat.emissive.setRGB(c.r, c.g, c.b);
+    mat.emissiveIntensity = c.intensity;
   }
 
   function mixField(name, i, u) {
@@ -120,8 +113,8 @@ export function attachCounterfactuals(env) {
     read = null;
     clearRibbons();
     slots.forEach((slot) => { slot.group.visible = false; });
-    paintRotor(realCar.userData.rotorFront, realCar.userData.rimFront, 0);
-    paintRotor(realCar.userData.rotorRear, realCar.userData.rimRear, 0);
+    paintRotor(realCar.userData.rotorFront, 0);
+    paintRotor(realCar.userData.rotorRear, 0);
   }
 
   function ingest(summary, reader) {
@@ -163,8 +156,8 @@ export function attachCounterfactuals(env) {
       );
       slot.group.position.y += 0.025 * (LOOKS.findIndex((item) => item.id === slot.id) + 1);
     });
-    paintRotor(realCar.userData.rotorFront, realCar.userData.rimFront, mixField("rotor_front_dt_c", i, uu));
-    paintRotor(realCar.userData.rotorRear, realCar.userData.rimRear, mixField("rotor_rear_dt_c", i, uu));
+    paintRotor(realCar.userData.rotorFront, mixField("rotor_front_dt_c", i, uu));
+    paintRotor(realCar.userData.rotorRear, mixField("rotor_rear_dt_c", i, uu));
   }
 
   function camera(origin, yaw) {
@@ -191,30 +184,17 @@ export function attachCounterfactuals(env) {
     );
   }
 
-  function hud(flags) {
-    if (!button) return;
-    const hover = performance.now() < hoverUntil;
-    const show = !flags.bench && (flags.paused || hover);
-    button.classList.toggle("show", show);
-    button.classList.toggle("on", enabled);
-    button.setAttribute("aria-hidden", show ? "false" : "true");
-  }
-
   function toggle() {
     enabled = !enabled;
     applyVis();
-    hoverUntil = performance.now() + 1600;
   }
 
   if (button) {
     button.addEventListener("click", toggle);
   }
-  window.addEventListener("pointermove", (event) => {
-    if (event.clientY > window.innerHeight - 72) hoverUntil = performance.now() + 2800;
-  });
   window.addEventListener("keydown", (event) => {
     if (event.key === "c" || event.key === "C") toggle();
   });
 
-  return { ingest, pose, camera, hud, clear };
+  return { ingest, pose, camera, clear };
 }

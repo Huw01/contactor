@@ -12,7 +12,7 @@ tlc() {
   rc=$?; rm -rf "$meta"; return $rc
 }
 summ() {
-  v=$(grep -oE 'Invariant [A-Za-z]+ is violated|Deadlock reached|No error has been found' "$2" | head -1)
+  v=$(grep -oE 'Invariant [A-Za-z][A-Za-z0-9 ]* is violated|Deadlock reached|No error has been found' "$2" | head -1)
   g=$(grep -oE '^[0-9]+ states generated, [0-9]+ distinct states found' "$2" | tail -1)
   d=$(grep -oE 'depth of the complete state graph search is [0-9]+' "$2" | grep -oE '[0-9]+$')
   t=$(grep -E '^State [0-9]+:' "$2" | sed -E 's/^State ([0-9]+): <([A-Za-z_]+).*/\2/' | tr '\n' '>' | sed 's/>$//')

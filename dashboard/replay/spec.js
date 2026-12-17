@@ -1,4 +1,6 @@
 export const BOX_TOL_M = 0.005;
+export const DRIVE_ROAD_HALF_M = 3.6;
+export const LANE_INSET_M = 0.18;
 
 export const PAINTS = {
   stealth: { color: 0x46494d, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 },

@@ -6,7 +6,7 @@ Numbers below are from `bash formal/layers/contactor-precharge/regen.sh` (exit 0
 
 | file | what |
 |---|---|
-| HvContactorPrecharge.tla / .cfg | the layer: 16 invariants (6 Contactor base re-checked + 10 HV), `BoundIsTerminal`, and the deadlock check |
+| HvContactorPrecharge.tla / .cfg | the layer: 16 invariants (`HTypeOK`, which includes Contactor `TypeOK`, five Contactor invariants, and 10 HV), `BoundIsTerminal`, and the deadlock check |
 | mutant/<name>/ | 7 one-edit corruption mutants (MUTATION.md has the diff), `only-*.cfg` isolate a second invariant |
 | witness/*.cfg | 10 branch / gate witnesses that TLC must violate |
 | regen.sh | clean + mutants + witnesses → logs/summary.tsv, out/grounding.json, out/chart.mmd; exit 1 on any failure or a chart over 20 states |

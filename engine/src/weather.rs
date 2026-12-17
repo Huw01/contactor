@@ -1,4 +1,4 @@
-use crate::domain::{iso, py_round};
+use crate::domain::{iso, round_ties_even};
 use crate::canonical_json::float_repr;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
@@ -30,7 +30,7 @@ pub fn air_density(temp_c: f64, rh_pct: f64, pressure_hpa: f64) -> f64 {
 }
 
 pub fn wx_key(lat: f64, lon: f64, ts: i64) -> (f64, f64, i64) {
-    (py_round(lat * 10.0, 0) / 10.0, py_round(lon * 10.0, 0) / 10.0, ts - ts.rem_euclid(3600))
+    (round_ties_even(lat * 10.0, 0) / 10.0, round_ties_even(lon * 10.0, 0) / 10.0, ts - ts.rem_euclid(3600))
 }
 
 pub fn normalize_weather(c: &Map<String, Value>, lat: f64, lon: f64, elev: Value, source: &str) -> Map<String, Value> {
@@ -44,7 +44,7 @@ pub fn normalize_weather(c: &Map<String, Value>, lat: f64, lon: f64, elev: Value
     let n = |k: &str| c.get(k).and_then(Value::as_f64);
     let (t, rh, dp, p) = (n("temperature_2m"), n("relative_humidity_2m"), n("dew_point_2m"), n("surface_pressure"));
     let rho = match (t, rh, p) {
-        (Some(t), Some(rh), Some(p)) => json!(py_round(air_density(t, rh, p), 4)),
+        (Some(t), Some(rh), Some(p)) => json!(round_ties_even(air_density(t, rh, p), 4)),
         _ => Value::Null,
     };
     let freezing = matches!(t, Some(t) if t <= 1.0);

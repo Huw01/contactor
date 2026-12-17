@@ -1,5 +1,6 @@
-use crate::domain::*;
 use crate::canonical_json::dumps;
+use crate::dash::util::json_truthy;
+use crate::domain::*;
 use crate::store::{self, Val};
 use crate::vehicle_key;
 use crate::weather::{self, wx_key};
@@ -7,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 
-type SampleRow = (String, i64, String, Option<f64>, Option<String>, Option<f64>, Option<f64>);
+type SampleRow = (String, i64, String, Option<f64>, Option<String>, Option<f64>, Option<f64>, i64);
 
 pub const MI: f64 = 1.609344;
 pub const SYN: &str = "synthetic-";
@@ -63,17 +64,6 @@ pub struct Record {
     pub resend: bool,
 }
 
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
-}
-
 fn nonempty_str(v: Option<&Value>) -> Option<String> {
     v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from)
 }
@@ -95,7 +85,7 @@ pub fn parse_line(line: &str, now: i64) -> R<Option<Record>> {
             let ts = CreatedAt::parse(data.get("CreatedAt"), now).s()?.0;
             let sigs: Map<String, Value> =
                 data.iter().filter(|(k, _)| !matches!(k.as_str(), "Vin" | "CreatedAt" | "IsResend")).map(|(k, v)| (k.clone(), v.clone())).collect();
-            Ok(Some(Record { kind, vin: vin.or_else(|| nonempty_str(data.get("Vin"))), ts, sigs, resend: truthy(data.get("IsResend")) }))
+            Ok(Some(Record { kind, vin: vin.or_else(|| nonempty_str(data.get("Vin"))), ts, sigs, resend: json_truthy(data.get("IsResend")) }))
         }
         other => {
             let mut sigs = Map::new();
@@ -370,7 +360,7 @@ impl Engine {
     pub fn replay_db(&mut self) -> R<usize> {
         store::begin(&self.db, "contactor_replay").s()?;
         let out = self.replay_db_in_tx();
-        let done = store::finish(&self.db, "contactor_replay", true).s();
+        let done = store::finish(&self.db, "contactor_replay", out.is_ok()).s();
         let out = out?;
         done?;
         Ok(out)
@@ -481,8 +471,8 @@ impl Engine {
     fn replay_db_in_tx(&mut self) -> R<usize> {
         self.db.execute("DELETE FROM state", []).s()?;
         let rows: Vec<SampleRow> = {
-            let mut q = self.db.prepare("SELECT vin, ts, name, num, txt, lat, lon FROM samples ORDER BY ts, vin").s()?;
-            let it = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))).s()?;
+            let mut q = self.db.prepare("SELECT vin, ts, name, num, txt, lat, lon, COALESCE(resend, 0) FROM samples ORDER BY ts, vin").s()?;
+            let it = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))).s()?;
             it.collect::<Result<_, _>>().s()?
         };
         let mut n = 0;
@@ -492,7 +482,11 @@ impl Engine {
             let (vin, ts) = (rows[i].0.clone(), rows[i].1);
             let mut sigs = Map::new();
             while i < rows.len() && rows[i].0 == vin && rows[i].1 == ts {
-                let (_, _, name, num, txt, lat, lon) = &rows[i];
+                let (_, _, name, num, txt, lat, lon, resend) = &rows[i];
+                i += 1;
+                if *resend != 0 {
+                    continue;
+                }
                 let v = match (lat, txt, num) {
                     (Some(a), _, _) => json!({"latitude": a, "longitude": lon}),
                     (None, Some(t), _) => json!(t),
@@ -500,7 +494,9 @@ impl Engine {
                     _ => Value::Null,
                 };
                 sigs.insert(name.clone(), v);
-                i += 1;
+            }
+            if sigs.is_empty() {
+                continue;
             }
             let saved = states.iter().position(|(v, _)| *v == vin);
             let mut st = match saved {
@@ -510,10 +506,7 @@ impl Engine {
             if let Some(loc) = sigs.get("Location").and_then(loc_of) {
                 st.loc = Some(loc);
             }
-            if let Err(e) = self.process(&vin, ts, &sigs, &mut st) {
-                self.flush_states(&states)?;
-                return Err(e);
-            }
+            self.process(&vin, ts, &sigs, &mut st)?;
             if let Some(k) = saved {
                 states.remove(k);
             }
@@ -556,10 +549,14 @@ mod tests {
     }
 
     fn frame(e: &mut Engine, vin: &str, t: i64, sig: Value) -> u32 {
+        frame_resend(e, vin, t, sig, false)
+    }
+
+    fn frame_resend(e: &mut Engine, vin: &str, t: i64, sig: Value, resend: bool) -> u32 {
         let mut d = obj(sig);
         d.insert("Vin".into(), json!(vin));
         d.insert("CreatedAt".into(), json!(iso(t).replace("+00:00", "Z")));
-        d.insert("IsResend".into(), json!(false));
+        d.insert("IsResend".into(), json!(resend));
         let line = json!({"data": d, "metadata": {"txtype": "V", "vin": vin}, "msg": "record_payload", "vin": vin});
         e.feed(&line.to_string()).unwrap()
     }
@@ -589,9 +586,9 @@ mod tests {
         e.db.execute("DELETE FROM state", []).unwrap();
         let rows: Vec<SampleRow> = e
             .db
-            .prepare("SELECT vin, ts, name, num, txt, lat, lon FROM samples ORDER BY ts, vin")
+            .prepare("SELECT vin, ts, name, num, txt, lat, lon, COALESCE(resend, 0) FROM samples ORDER BY ts, vin")
             .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
             .unwrap()
             .map(Result::unwrap)
             .collect();
@@ -600,7 +597,11 @@ mod tests {
             let (vin, ts) = (rows[i].0.clone(), rows[i].1);
             let mut sigs = Map::new();
             while i < rows.len() && rows[i].0 == vin && rows[i].1 == ts {
-                let (_, _, name, num, txt, lat, lon) = &rows[i];
+                let (_, _, name, num, txt, lat, lon, resend) = &rows[i];
+                i += 1;
+                if *resend != 0 {
+                    continue;
+                }
                 let v = match (lat, txt, num) {
                     (Some(a), _, _) => json!({"latitude": a, "longitude": lon}),
                     (None, Some(t), _) => json!(t),
@@ -608,7 +609,9 @@ mod tests {
                     _ => Value::Null,
                 };
                 sigs.insert(name.clone(), v);
-                i += 1;
+            }
+            if sigs.is_empty() {
+                continue;
             }
             let mut st = e.load_state(&vin).unwrap();
             if let Some(loc) = sigs.get("Location").and_then(loc_of) {
@@ -776,6 +779,57 @@ mod tests {
         frame(&mut e, "VE", 1000, json!({"Soc": 50.0}));
         let r: i64 = e.db.query_row("SELECT recv_ts FROM samples WHERE vin='VE'", [], |r| r.get(0)).unwrap();
         assert!(r >= before && r <= now_unix() + 1);
+    }
+
+    #[test]
+    fn resend_stays_in_sqlite_and_replay_does_not_apply_it() {
+        let mut e = engine();
+        let t0 = 1_797_048_000;
+        assert_eq!(frame_resend(&mut e, "VR", t0, json!({"Gear": "ShiftStateP", "Location": {"latitude": 12.5, "longitude": 34.6}}), true), 1);
+        let parked: i64 = e.db.query_row("SELECT count(*) FROM state WHERE vin='VR'", [], |r| r.get(0)).unwrap();
+        assert_eq!(parked, 0);
+        let stored: i64 = e.db.query_row("SELECT resend FROM samples WHERE vin='VR' AND name='Gear'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, 1);
+        assert_eq!(frame(&mut e, "VR", t0 + 10, json!({"Gear": "ShiftStateP"})), 1);
+        let before = body(&e, "VR");
+        assert!(before["park"].is_object());
+        assert!(before["trip"].is_null());
+        assert_eq!(frame_resend(&mut e, "VR", t0 + 20, json!({"Gear": "ShiftStateD", "Odometer": 10.0}), true), 1);
+        assert_eq!(body(&e, "VR"), before);
+        assert_eq!(frame(&mut e, "VR", t0 + 30, json!({"Soc": 40.0})), 1);
+        e.replay_db().unwrap();
+        assert_eq!(body(&e, "VR"), before);
+        let soc: f64 = e.db.query_row("SELECT num FROM samples WHERE vin='VR' AND name='Soc'", [], |r| r.get(0)).unwrap();
+        assert_eq!(soc, 40.0);
+        let drive: i64 = e.db.query_row("SELECT count(*) FROM samples WHERE vin='VR' AND name='Gear' AND txt='ShiftStateD'", [], |r| r.get(0)).unwrap();
+        assert_eq!(drive, 1);
+    }
+
+    #[test]
+    fn numeric_isresend_follows_the_finite_nonzero_rule() {
+        let now = 1_797_048_000;
+        let line = |flag: Value| json!({"data": {"Vin": "VR", "CreatedAt": now, "IsResend": flag, "Soc": 1.0}, "metadata": {"txtype": "V"}, "msg": "record_payload"}).to_string();
+        let resend = |flag: Value| parse_line(&line(flag), now).unwrap().unwrap().resend;
+        assert!(!resend(json!(0)));
+        assert!(!resend(json!(0.0)));
+        assert!(!resend(json!(false)));
+        assert!(resend(json!(1)));
+        assert!(resend(json!(-2.5)));
+        assert!(resend(json!(true)));
+    }
+
+    #[test]
+    fn a_failed_replay_restores_the_saved_episode() {
+        let mut e = engine();
+        frame(&mut e, "VF", 1_797_048_000, json!({"Gear": "ShiftStateP", "Soc": 50.0}));
+        let before = body(&e, "VF");
+        e.salt = None;
+        e.db.execute("DELETE FROM meta", []).unwrap();
+        e.db.execute_batch("CREATE TEMP TRIGGER boom BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'boom'); END;").unwrap();
+        let err = e.replay_db().unwrap_err();
+        assert!(err.contains("boom"), "{err}");
+        assert!(e.db.is_autocommit());
+        assert_eq!(body(&e, "VF"), before);
     }
 
     #[test]

@@ -223,9 +223,7 @@
      "type": "string"
     },
     "tz": {
-     "type": "string",
-     "minLength": 1,
-     "pattern": "^[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$"
+     "type": "string"
     },
     "source": {
      "type": "object",
@@ -1436,7 +1434,6 @@
      },
      "required": [
       "generated_ts",
-      "wake_cost_usd",
       "window",
       "state_now",
       "soak_funnel",
@@ -2768,7 +2765,10 @@
      "type": "object",
      "properties": {
       "baseline": {
-       "type": "object",
+       "type": [
+        "object",
+        "null"
+       ],
        "properties": {
         "ts": {
          "type": "integer"
