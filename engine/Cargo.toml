@@ -3,7 +3,7 @@ name = "contactor"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Contactor: one binary for Tesla Fleet Telemetry. Engine (server.log -> SQLite + Neo4j episodes), read-only dashboard server, VIN decoder"
+description = "Contactor: one binary for Tesla Fleet Telemetry. Engine (server.log -> SQLite), read-only dashboard server, VIN decoder"
 publish = false
 
 [[bin]]

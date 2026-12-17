@@ -6,8 +6,8 @@ Contactor is a **read-only** telemetry tool for your own car. A leaked Tesla key
 
 | Property | How it is enforced |
 |---|---|
-| **No vehicle commands** | The engine has no command code path: it follows a log file, writes SQLite, and talks to Open-Meteo and a local Neo4j only. Nothing calls wake or any `/command/` endpoint. |
-| **Localhost only** | The dashboard launcher binds `127.0.0.1` and exits if `DASHBOARD_HOST` is anything else. The engine refuses non-local Neo4j endpoints. Docker publishes `127.0.0.1:8767` only. |
+| **No vehicle commands** | The engine has no command code path: it follows a log file, writes SQLite, and talks to Open-Meteo. Unless `--dry-run`, it also posts Cypher to a localhost Neo4j Query API. Nothing calls wake or any `/command/` endpoint. Dashboard reads are the SQLite file opened `mode=ro`. |
+| **Localhost only** | The dashboard launcher binds `127.0.0.1` and exits if `DASHBOARD_HOST` is anything else. `Neo4jSink` refuses any host other than `127.0.0.1` or `localhost`. Docker publishes `127.0.0.1:8767` only. |
 | **Read-only data access** | The dashboard API opens SQLite with `mode=ro` and only handles GET. POST/PUT/DELETE return 405. |
 | **No auth, so no exposure** | The dashboard has no login. Never expose it. For remote use, put an authenticated tunnel or proxy in front. |
 | **Minimal-scope Fleet API keys** | Request `openid`, `offline_access`, `vehicle_device_data`. Add `vehicle_cmds` only if Tesla requires it for your telemetry-config push, and only for that step. |
