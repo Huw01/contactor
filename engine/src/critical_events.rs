@@ -16,7 +16,7 @@ pub const REGEN_DECEL_CAP_MPS2: f64 = 2.5;
 pub const PAD_BEFORE_S: f64 = 2.0;
 pub const PAD_AFTER_S: f64 = 3.0;
 pub const MERGE_GAP_S: f64 = 1.0;
-pub const MPH_TO_MPS: f64 = crate::dash::util::MI / 3.6;
+pub const MPH_TO_MPS: f64 = crate::engine::MI / 3.6;
 
 const SAG_LOAD_A: f64 = 50.0;
 const SAG_TRAIL_S: f64 = 10.0;

@@ -232,10 +232,8 @@ impl Default for SeiMetadata {
 }
 
 fn rnd(v: f64, n: usize) -> f64 {
-    if !v.is_finite() {
-        return 0.0;
-    }
-    format!("{v:.n$}").parse().unwrap_or(v)
+    let r = crate::domain::round_ties_even(v, n);
+    if r.is_finite() { r } else { 0.0 }
 }
 
 fn plausible_fix(lat: f64, lon: f64) -> bool {
