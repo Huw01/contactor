@@ -1,6 +1,7 @@
 # Contactor on Docker. Run from the repo root:  make up   (needs CONTACTOR_DATA_DIR, outside this checkout)
-#   make up                          dashboard only (replay demo until a database exists)
-#   COMPOSE_PROFILES=live make up    + Neo4j + the engine following $CONTACTOR_DATA_DIR/logs/server.log
+#   make up                          dashboard only (replay until raw_telemetry.db exists). Reads SQLite only.
+#   COMPOSE_PROFILES=live make up    engine following $CONTACTOR_DATA_DIR/logs/server.log, plus Neo4j 5
+#                                    (contactor --follow still posts Cypher to 127.0.0.1:7474)
 # Ports are published on loopback only. Do not change 127.0.0.1 to 0.0.0.0.
 name: contactor
 
