@@ -831,7 +831,7 @@ impl LiveSource {
         )?;
         for (ts, rec, num, resend) in pv.into_iter().filter(|r| ingest::in_range("PackVoltage", r.2)) {
             let (reason, gate, det): (Option<&'static str>, Option<&'static str>, String) = if resend {
-                (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame: SQLite only, graph untouched".into())
+                (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame: SQLite only, store untouched".into())
             } else if rec - ts > 300 {
                 (Some("stale_frame"), Some("G-FRESH"), "recv_ts - CreatedAt > 300 s".into())
             } else if num < LIVE_FLOOR_V {
@@ -902,7 +902,7 @@ impl LiveSource {
                     txt: Some(txt),
                     reason: Some("charge_frame_while_not_parked"),
                     gate: Some("G-EPISODE"),
-                    detail: "ChargeFrameWhileNotParked: ignored, graph untouched".into(),
+                    detail: "ChargeFrameWhileNotParked: ignored, store untouched".into(),
                     resend: false,
                     used: &[],
                 });
