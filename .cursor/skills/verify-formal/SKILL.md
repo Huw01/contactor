@@ -32,7 +32,7 @@ Read every TLA+ result with the pstack `/statechart` skill. Refer to it by name.
 
 `engine/tests/episode_model.rs` takes the step function as a parameter and walks every sequence of gear D/R/P/N, charge Charging, the four charge-end variants, and Other, of length 1 through 6, starting from `ActiveEpisode::None`. That is 1,111,110 sequences and the four shapes None, Park, Park plus a charge, and Driving.
 
-It checks: a trip does not overlap a charge; `OpenTrip` is emitted exactly when the state enters Driving; `CloseTrip` exactly when Driving becomes Parked; `BindContext(k)` once per newly opened episode `k` and never for an episode that stays open; repeating an event does not change the state or emit Open, Close, or Bind (an `Ignored` log may repeat); Neutral changes nothing; Charging while Driving does not open a charge; Charge End closes only the charge and keeps the park episode.
+It checks: a trip does not overlap a charge; `OpenTrip` is emitted exactly when the state enters Driving; `CloseCharge` exactly when `Parked` with a charge becomes Driving, and it is before `OpenTrip`, with `end_ts` equal to that step; `CloseTrip` exactly when Driving becomes Parked; `BindContext(k)` once per newly opened episode `k` and never for an episode that stays open; repeating an event does not change the state or emit Open, Close, or Bind (an `Ignored` log may repeat); Neutral changes nothing; Charging while Driving does not open a charge; Charge End closes only the charge and keeps the park episode. `drop_close_charge` is the mutant that drops `CloseCharge`.
 
 The same file has mutant wrappers. Each named test asserts that its property fails on that wrapper. A change that makes a wrapper pass has deleted the proof that the check can fail.
 

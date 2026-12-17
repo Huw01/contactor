@@ -1,6 +1,6 @@
 # Statechart drift against `ActiveEpisode::step`
 
-Checked against `engine/src/domain.rs` `ActiveEpisode::step` at the commit this branch is based on. The model was updated where it disagreed with the reducer. Product code was left as it is.
+Checked against `engine/src/domain.rs` `ActiveEpisode::step`. The model was updated where it disagreed with the reducer. The breakaway close is now an effect, described under the finding below.
 
 ## Brought into the model
 
@@ -23,7 +23,7 @@ Sequence, from `ActiveEpisode::None`, vehicle key `vkTEST`:
 1. `Event::Charge(ChargeEvent::Charging)` at ts 100 yields `Parked { park, charge: Some(_) }` and `[BindContext(Park), BindContext(Charge)]`.
 2. `Event::Gear(Gear::Drive)` yields `Driving { trip }` and `[OpenTrip, BindContext(Trip)]`.
 
-The charge episode is gone. No effect records that the charge closed. `Effect` has no charge-close variant, and `Charge End` while parked also returns an empty effect list, so this matches the existing charge-end shape. The test `drive_while_parked_and_charging_opens_a_trip` locks the sequence in. The in-memory charge disappears without an end marker. Charge history shown by the dashboard is derived from stored samples, not from this effect list.
+The charge episode is gone from the active state. `DriverStartsDriving` in the model already clears `chargeCtx` in that same step, which is the close. The reducer now emits `CloseCharge` before `OpenTrip`, with `end_ts` equal to the drive-away timestamp. `episodes_since` in `engine/src/dash/live.rs` already ends a charge when the next gear sample is D or R, so the dashboard session end and energy are taken from SQLite samples, not from this effect. The effect is stored as an `events` row of kind `charge_close` and the read path is unchanged, so a charge that ends with Charge End keeps its reported numbers.
 
 ## Liveness
 
