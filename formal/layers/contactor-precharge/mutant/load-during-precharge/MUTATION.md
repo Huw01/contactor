@@ -7,6 +7,11 @@ Expected to be caught by: `NoLoadOffBus`
 ## Edit
 
 ```tla
--      \/ AuxToggle \/ OpeningDone
-+      \/ AuxToggle \/ PrechargeDrawsLoad \/ OpeningDone
++PrechargeDrawsLoad ==
++  /\ hvState = "PrechargeActive" /\ load = "None"
++  /\ load' = "DriveOrCharge"
++  /\ UNCHANGED <<vars, hvState, bus, obsVolt, obsBms, faultFlag, snapBad, openBad>> /\ Restale
++
+-     \/ AuxToggle \/ OpeningDone \/ WeldDetected \/ WeldCleared
++     \/ AuxToggle \/ PrechargeDrawsLoad \/ OpeningDone \/ WeldDetected \/ WeldCleared
 ```

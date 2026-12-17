@@ -5,11 +5,5 @@ thermal model admits frames before the episode's Place + Open-Meteo is bound (or
 Diff vs clean gate:
 
 ```
-- ThermGate ==
--   /\ episode # "None"
--   /\ PackHigh
--   /\ AmbientBound
-+ ThermGate ==
-+   /\ episode # "None"
-+   /\ PackHigh   \* MUTANT: OutsideTemp alone, no bound fresh ambient
+-  /\ AmbientBound
 ```

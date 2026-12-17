@@ -10,7 +10,7 @@ Claim labels: **measured** (ran it or read it), **inferred** (follows from what 
 |---|---|
 | PitotPhysics.tla | the layer. `EXTENDS TeslaMetagraph` (live Contactor spec, loaded via -DTLA-Library, never copied) |
 | PitotPhysics.cfg | 16 invariants: 6 Contactor invariants re-checked under the composed spec + 10 physics invariants; deadlock check ON (= NoDeadlock) |
-| regen.sh | runs TLC on clean, every mutant, every gate witness in parallel (`JOBS`, default = CPU count); summaries print in a fixed order; exits 1 if clean breaks, a mutant survives, or a gate never opens |
+| regen.sh | runs TLC on clean, every mutant, every `only-*.cfg`, and every gate witness in parallel (`JOBS`, default = CPU count); summaries print in a fixed order; exits 1 if clean breaks, a mutant or an isolated invariant survives, or a gate never opens |
 | regen-selftest.sh | runs regen.sh on a temp copy: parallel output must equal `JOBS=1`, and an injected surviving mutant plus a vacuous witness must exit 1 |
 | mutant/<name>/ | one injected silent-corruption bug each, with MUTATION.md (diff + story) and tlc-*.log |
 | witness/*.cfg | "this gate never opens" claims that MUST be violated (proves the invariants are not vacuous) |

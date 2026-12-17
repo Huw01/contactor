@@ -42,7 +42,8 @@ for m in "$P"/mutant/*/; do
   n=$(basename "$m"); summ "mutant:$n" "$m/tlc-mutant.log"
   grep -q 'is violated' "$m/tlc-mutant.log" || { echo "FAIL: mutant $n survived"; fail=1; }
   for c in "$m"/only-*.cfg; do [ -f "$c" ] || continue
-    b=$(basename "$c" .cfg); summ "mutant:$n:$b" "$m/tlc-$b.log"; done
+    b=$(basename "$c" .cfg); summ "mutant:$n:$b" "$m/tlc-$b.log"
+    grep -q 'is violated' "$m/tlc-$b.log" || { echo "FAIL: mutant $n survives $b"; fail=1; }; done
 done
 for c in "$P"/witness/*.cfg; do
   w=$(basename "$c" .cfg); summ "witness:$w" "$P/witness/$w.log"
