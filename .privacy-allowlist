@@ -48,9 +48,9 @@ binary dashboard/replay/contactor_physics_bg.wasm da6d75ad807e27f6e63a1fef139b22
 binary dashboard/replay/contactor_physics_bg.wasm c4eac41db602adc861e7dc639a01792000c5dc8a69411b7b3adec7e4f241d7d5
 binary dashboard/replay/contactor_physics_bg.wasm ef1bdf2b058c9b5fee426ace5d2e58dc34679e3896e2ed61c6c3ccd2de016d0c   # ends_stripped keeps an already-trimmed local track; strings checked, only vin bytes are the refusal-key list
 
-# Dashcam SEI parser for /dashcam. Rust 1.100.1 release wasm, wasm-bindgen 0.2.100, path-remapped.
-# Strings checked: field names only (latitude_deg, longitude_deg). No coordinates, VIN, or home path.
-binary dashboard/dashcam/contactor_dashcam_bg.wasm 738624116229ea28b1e3239e0a168899c767ffd1fab5df7d9d076d1a5e6c7112
+# Dashcam SEI parser for /dashcam. Rust 1.100.1 release wasm, edition 2024, wasm-bindgen 0.2.100, path-remapped.
+# Strings checked: field names, latitude_deg, longitude_deg, and NO_SEI_EXPLANATION (firmware 2025.44.25, HW3). No coordinates, VIN, home path, or absolute build path.
+binary dashboard/dashcam/contactor_dashcam_bg.wasm 1ac8e3b44b229fa419a79415f9c7502b119efd7348fcb27a60b6e448c1e0411d
 
 # Vendored Three.js r170 (MIT). Upstream copyright lines and pi / sqrt(2) shader constants, not telemetry.
 path COPYRIGHT-HOLDER dashboard/replay/three.module.js

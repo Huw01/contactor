@@ -11,3 +11,8 @@ pub fn parse_mp4(bytes: &[u8]) -> String {
         Err(err) => error_document(err).to_string(),
     }
 }
+
+#[wasm_bindgen]
+pub fn no_sei_explanation() -> String {
+    crate::NO_SEI_EXPLANATION.to_string()
+}
