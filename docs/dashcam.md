@@ -6,7 +6,7 @@ Spec source: the public notes in [teslamotors/dashcam](https://github.com/teslam
 
 ## Requirements
 
-From the Tesla README: SEI is present on firmware 2025.44.25 or later and HW3 or newer. A clip recorded while parked may have none. `parse` then returns `no_sei_metadata` with that explanation. A SEI NAL that does not match the framing, or whose protobuf does not decode, is skipped.
+The only copy of Tesla's firmware requirement is `NO_SEI_EXPLANATION` in `dashcam/src/error.rs`: SEI is present on firmware 2025.44.25 or later and HW3 or newer, and a clip recorded while parked may have none. `parse` returns `no_sei_metadata` with that string. `/dashcam` shows the same string. A SEI NAL that does not match the framing, or whose protobuf does not decode, is skipped.
 
 ## Measured and calculated
 
@@ -48,7 +48,7 @@ make dashcam-wasm
 
 JSON is the default. Several files become one document with a `clips` array. Exit 0 includes a clip that simply has no SEI. Exit 1 is a read or container error. Exit 2 is usage.
 
-The browser stub is `contactor serve`, then open `/dashcam`, and drop an MP4. It shows the row count and a short table (time, gear, speed, brake, autopilot). Coordinates stay in the JSON and CSV export. It does not play the video.
+The browser page is `contactor serve`, then open `/dashcam`, and drop an MP4. It shows the row count and a short table (`#`, `t_s`, gear, m/s, km/h, brake, autopilot). It does not play the video and it does not write CSV. `latitude_deg` and `longitude_deg` stay in the CLI JSON and CSV only.
 
 ## Bounds and ambiguities
 

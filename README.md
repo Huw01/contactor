@@ -8,7 +8,7 @@ Self-hosted, read-only, MIT. This repo is **framework code only**: your VIN, loc
 |---|---|
 | **Zero-wake** | Streams from the car. No polling, no `wake_up` calls ($0.02 each). |
 | **Verified** | 157-state TLA+/TLC model, 0 violations, 3/3 mutants caught. |
-| **Winter-aware** | Battery-heater drag is gated and corrected (+23.9% `Crr` bias) instead of blamed on you. |
+| **Winter-aware** | Battery-heater watts are gated out of the rolling-resistance fit. The fit reports the `Crr` bias those watts would have added. |
 | **Every Tesla** | 5 model families, 27 trims, plus a VIN decoder. |
 | **Read-only** | Contactor never sends a command to the car. |
 | **Public-safe** | Two-Directory Rule + privacy guard: the repo cannot hold your data. |
@@ -20,29 +20,46 @@ git clone https://github.com/Huw01/contactor.git && cd contactor
 make demo        # synthetic cold-climate winter replay on http://127.0.0.1:8767. No Tesla account and no database.
 ```
 
-Needs Rust 1.85+ (offline build, no extra crates). Everything runs from one binary, `engine/target/release/contactor`. `make help` lists the rest.
+Needs Rust 1.85+ and the committed `Cargo.lock` (CI builds with Rust 1.100.1). Everything runs from one binary, `engine/target/release/contactor`. `make help` lists the rest.
 
-## Three perspectives, one API
+## Seven views, one API
 
-**Consumer**: your morning brief in 3 seconds. 24 h ribbon, overnight soak, a share card with VIN and GPS fuzzed. Daylight and Obsidian themes. (`/consumer`)
+**Lab**: the home screen. Live car state, chapters, charge detail and a self-hosted map. (`/`)
+
+<p>
+  <img src="docs/assets/lab-home-1440x900.png" width="32%" alt="Lab home, desktop">
+  <img src="docs/assets/lab-map-1440x900.png" width="32%" alt="Lab map, desktop">
+  <img src="docs/assets/lab-replay-1440x900.png" width="32%" alt="Lab replay, desktop">
+</p>
+<p>
+  <img src="docs/assets/lab-home-412x915.png" width="24%" alt="Lab home, phone">
+  <img src="docs/assets/lab-map-412x915.png" width="24%" alt="Lab map, phone">
+  <img src="docs/assets/lab-replay-412x915.png" width="24%" alt="Lab replay, phone">
+</p>
+
+**Drives**: recorded drives and charge sessions, with distance, energy and Wh/km. (`/drives`)
+
+**Cockpit**: the engineer's view. Live statechart, invariants, voltage band, battery and physics panels, and the episode graph rebuilt from SQLite. (`/cockpit`)
+
+![Cockpit overview](docs/assets/cockpit-overview.png)
+
+**Consumer**: your morning brief in 3 seconds. 24 h ribbon, overnight soak, a share card with the VIN masked and GPS fuzzed. Daylight and Obsidian themes. (`/consumer`)
 
 <p>
   <img src="docs/assets/consumer-daylight.png" width="49%" alt="Consumer view, Daylight theme">
   <img src="docs/assets/consumer-obsidian.png" width="49%" alt="Consumer view, Obsidian theme">
 </p>
 
-**Lab**: the home screen. Live car state, chapters, charge detail and a self-hosted map. (`/`)
-
-**Cockpit**: the engineer's view. Live statechart, invariants, voltage band, battery and physics panels, and the episode graph rebuilt from SQLite. (`/cockpit`)
-
-![Cockpit overview](docs/assets/cockpit-overview.png)
-
-**Mechanical Engineer's Wiki**: 7 articles (HV contactor precharge, LFP top-balance, cold regen thermal, quantization noise folding, pitot aero and heater bias, TLA+ verification, zero-wake economics) with diagrams driven by the same numbers as your car. (`/wiki`)
+**Mechanical Engineer's Wiki**: 7 articles (HV contactor precharge, LFP top-balance, cold regen thermal, quantization noise folding, pitot aero and heater bias, TLA+ verification, zero-wake economics) with diagrams driven by the same numbers as the car. (`/wiki`)
 
 <p>
   <img src="docs/assets/wiki-pitot.png" width="49%" alt="Wiki: pitot-tube physics">
   <img src="docs/assets/wiki-tla.png" width="49%" alt="Wiki: TLA+ formal verification">
 </p>
+
+**Ride Replay**: the physics kernel in the browser, built from the same crate as the native tests. (`/replay`)
+
+**Dashcam**: local MP4 SEI preview. The clip stays on this machine. (`/dashcam`)
 
 All screenshots come from the synthetic replay.
 
@@ -50,11 +67,11 @@ All screenshots come from the synthetic replay.
 
 ```mermaid
 flowchart LR
-  V["Tesla Model Y / 3 / S / X / Cybertruck"] -->|"Fleet Telemetry (mTLS)"| T["fleet-telemetry server"]
+  V["Any Tesla"] -->|"Fleet Telemetry (mTLS)"| T["fleet-telemetry server"]
   T -->|"logs/server.log"| C["contactor engine (Rust, native)"]
   C -->|"every raw sample"| S[("SQLite WAL")]
   S --> A["contactor serve (read-only API)"]
-  A --> D["Dashboard: Lab / Drives / Cockpit / Consumer / Wiki / Dashcam"]
+  A --> D["Dashboard: Lab / Drives / Cockpit / Consumer / Wiki / Replay / Dashcam"]
   O["Open-Meteo weather"] --> C
 ```
 
@@ -84,7 +101,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 | Path | What |
 |---|---|
 | `engine/` | The one native `contactor` binary: ingest (`server.log` into SQLite), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`, `contactor dashcam`. |
-| `dashboard/` | Cockpit, consumer, wiki, `/replay` (wasm-driven Juniper view), and `/dashcam` (local MP4 SEI preview). `api/` holds the contract, JSON schema, and replay fixture. Embedded in the binary at build time. |
+| `dashboard/` | Lab (`/`), Drives (`/drives`), Cockpit, Consumer, Wiki, Ride Replay (`/replay`), and Dashcam (`/dashcam`). `api/` holds the contract, JSON schema, and replay fixture. Pages are embedded in the binary at build time. |
 | `dashcam/` | Dashcam MP4 SEI parser. Native library for the CLI and `wasm32-unknown-unknown` for `/dashcam`. |
 | `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 157 states, 0 violations. |
 | `formal/layers/contactor-precharge/` | HV contactor and precharge TLA+ layer. |
@@ -93,11 +110,11 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `physics/kernel/` | Champion ODE, RTS grade, thermal, brake economics, and privacy kernel. Native and `wasm32-unknown-unknown`. |
 | `physics/pitot/` | Pitot aerodynamics physics layer (TLA+ and scripts). |
 | `insights/` | 4 query packs (aero-winter, battery-lfp, driving-fsd, ops-anomalies). SQL runs against `SCHEMA_SQL`. |
-| `vehicles/` | `registry.json`, per-model JSON, `vin-decoder.json`, `wheel-modifiers.json` (decoded by `contactor decode-vin`). |
+| `vehicles/` | `registry.json` (5 families, 27 trims, wheel modifiers, VIN tables) and `vin-decoder.json`, the tables `contactor decode-vin` embeds. |
 | `config/` | Templates only: `vehicle-fields.example.json` (58 Fleet Telemetry fields), `contactor.env.example`. |
 | `deploy/` | Docker Compose and macOS launchd files. |
 | `scripts/` | Privacy guard, schema check, TLA tool fetcher. |
-| `docs/` | Self-hosting guide, [ADR-0001 canonical energy counter](docs/ADR-0001-canonical-energy-counter.md), and screenshots. |
+| `docs/` | [Self-hosting](docs/SELF-HOSTING.md), [ADR-0001 canonical energy counter](docs/ADR-0001-canonical-energy-counter.md), [dashcam parser](docs/dashcam.md), [dashcam SEI filters](docs/dashcam-sei.md), and screenshots. |
 
 Decode a VIN: `contactor decode-vin <VIN>` (JSON out; `--self-test` runs the 16 synthetic cases).
 
@@ -113,7 +130,8 @@ Dashcam clip import (local file only): `contactor dashcam <file.mp4> [more.mp4 .
 | `make test` | Rust tests + self-test, VIN decoder, API schema check, query packs |
 | `make privacy-check` | `scripts/privacy-guard.sh --all` over the tracked tree |
 | `make install-hooks` | Run the privacy guard before every commit |
-| `make verify-tla` | TLC: precharge layer and pitot layer, every mutant and witness |
+| `make gates` | All nine gates in [AGENTS.md](AGENTS.md), including full TLC and the privacy guard |
+| `make verify-tla` | Full TLC: `scripts/verify-tla.sh --full` (every spec, mutant, and witness) |
 | `make up` | `docker compose up -d` (dashboard on `127.0.0.1`). `COMPOSE_PROFILES=live` also starts the engine following `server.log`. |
 
 ## Run it on your own car
@@ -130,7 +148,7 @@ Read-only, localhost-only, no auth (so never expose it), secrets outside git. Fu
 
 ## Status
 
-Early (v0.3.0). Tested on a Model Y. Other models are covered by the spec registry but not tested on a real car. Issues and PRs welcome.
+Early (v0.2.0, the `engine` crate version). The vehicle registry covers 5 families and 27 trims, for any Tesla. Issues and PRs welcome.
 
 ## License
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-import re, math, json, sqlite3, os, sys, random
+import re, math, json, sqlite3, os, sys, tempfile, shutil
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-SRC = open("./engine/src/store.rs").read()
+REPO = os.path.dirname(os.path.dirname(HERE))
+SRC = open(os.path.join(REPO, "engine", "src", "store.rs")).read()
 SCHEMA = re.search(r'SCHEMA_SQL: &str = "(.*?)";', SRC, re.S).group(1)
 VIN = "TESTVIN0000000001"
 MI = 1.609344
@@ -42,9 +42,8 @@ def cache_wx(ts, lat, lon, w):
 def sim_trip(t0, w, heading, segs, aux_fn, grade_fn=lambda s: 0.0, wx_mode="all", bus_open_ticks=(), stop_s=30, preheat=None, odo0=1000.0, er0=55.0, hvac=None, batt=None):
     em = Emit()
     lat, lon = 12.30, -67.90
-    v = 0.0; t = t0; odo = odo0; er = er0; wh_cum = 0.0
-    rho = rho_air(w["T"], w["rh"], w["p"]); hs = 0.0
-    gear = "D"
+    v = 0.0; t = t0; odo = odo0; er = er0
+    rho = rho_air(w["T"], w["rh"], w["p"])
     put(t0, "Gear", "ShiftStateD")
     if hvac: put(t0, "HvacPower", hvac)
     if batt: put(t0, "BatteryHeaterOn", 1.0)
@@ -56,17 +55,12 @@ def sim_trip(t0, w, heading, segs, aux_fn, grade_fn=lambda s: 0.0, wx_mode="all"
     seq = [("cruise", 0.0, stop_s)] + segs
     sim_t = 0
     moving_since = None
-    wh_er_last = er
-    next10 = 0
-    def step(vn, dt, Pw):
-        nonlocal v, lat, lon, odo, er, hs
     for seg in seq:
         kind = seg[0]
         if kind == "cruise":
             target, dur = seg[1]/3.6, seg[2]
             for _ in range(int(dur)):
                 vn = v + max(-1.0, min(1.0, target - v)); a = vn - v
-                Pw = emit_step = None
                 va = (v+vn)/2
                 head = w["wind"]*math.cos(math.radians(w["dir"]-hdg_true))/3.6
                 vair = va + 0.75*head
@@ -82,7 +76,7 @@ def sim_trip(t0, w, heading, segs, aux_fn, grade_fn=lambda s: 0.0, wx_mode="all"
                     lat += latd; lon += lond
                     V = 375.0 - 0.02*(P/375.0)
                     if sim_t // 10 in bus_open_ticks: V = 60.46
-                    I = P/V if V > 200 else 0.2
+                    I = -P/V if V > 200 else -0.2
                     em(t, "VehicleSpeed", v*3.6/MI, 2.0)
                     em(t, "PackVoltage", V, 1.0); em(t, "PackCurrent", I, 5.0)
                     em(t, "GradeEstimatePercent", grade_fn(sim_t), 0.5)
@@ -112,7 +106,7 @@ def sim_trip(t0, w, heading, segs, aux_fn, grade_fn=lambda s: 0.0, wx_mode="all"
                     latd = va*10*math.cos(math.radians(hdg_true))/111320.0; lond = va*10*math.sin(math.radians(hdg_true))/(111320.0*math.cos(math.radians(lat)))
                     lat += latd; lon += lond
                     V = 375.0 - 0.02*(P/375.0)
-                    em(t, "VehicleSpeed", v*3.6/MI, 2.0); em(t, "PackVoltage", V, 1.0); em(t, "PackCurrent", P/V, 5.0)
+                    em(t, "VehicleSpeed", v*3.6/MI, 2.0); em(t, "PackVoltage", V, 1.0); em(t, "PackCurrent", -P/V, 5.0)
                     em(t, "GradeEstimatePercent", grade_fn(sim_t), 0.5); put(t, "Location", (lat, lon))
                     em(t, "GpsHeading", hdg_true, 5.0)
                     if sim_t % 30 == 0: em(t, "Odometer", odo, 0.05)
@@ -178,13 +172,9 @@ def build(path, parts):
     db.executemany("INSERT OR IGNORE INTO samples(vin,ts,name,num,txt,lat,lon) VALUES (?,?,?,?,?,?,?)", rows)
     db.commit()
     print("samples:", db.execute("SELECT COUNT(*) FROM samples").fetchone()[0], "weather_cache:", db.execute("SELECT COUNT(*) FROM weather_cache").fetchone()[0])
-    
-    
-    db.executemany("INSERT OR IGNORE INTO samples(vin,ts,name,num,txt,lat,lon) VALUES (?,?,?,?,?,?,?)", rows)
-    db.commit()
     return db
 
-sql = open(os.path.join(ROOT, "queries.sql")).read()
+sql = open(os.path.join(HERE, "queries.sql")).read()
 stmts, cur = [], ""
 for line in sql.splitlines(True):
     cur += line
@@ -223,11 +213,12 @@ def check(name, ok, detail=""):
     if not ok: fails.append(name)
 
 total_errors = 0
-conn = build(os.path.join(HERE, "t_empty.db"), set())
+work = tempfile.mkdtemp(prefix="aero-winter-")
+conn = build(os.path.join(work, "t_empty.db"), set())
 res, e = run_all(conn, "empty"); total_errors += e
 check("empty db: Q0a returns one all-zero row", rs(res, "Q0a")[0]["ticks_in_trips"] == 0)
 
-conn = build(os.path.join(HERE, "t_clean.db"), {"physclean"})
+conn = build(os.path.join(work, "t_clean.db"), {"physclean"})
 res, e = run_all(conn, "physclean"); total_errors += e
 for l in ("Q0a", "Q0b", "Q3a", "Q3c", "Q5b", "Q6a", "Q6b"): show(res, l, 6)
 q5 = {r["t_band"]: r for r in rs(res, "Q5b")}
@@ -244,11 +235,11 @@ check("Q6b pooled ALL CdA within 0.06 of truth", bool(q6.get("ALL") and q6["ALL"
 q3c = {r["band"]: r for r in rs(res, "Q3c")}
 check("Q3c Highway implied CdA within 0.10 of truth (aux subtracted)", bool(q3c.get("Highway") and abs(q3c["Highway"]["implied_cda_m2_if_eta"] - TRUE["cda"]) < 0.10), q3c.get("Highway"))
 q0b = rs(res, "Q0b")
-check("Q0b: integrated V*I over EnergyRemaining drop is ~1 (cur_sign=+1 is right for the generator)", len(q0b) >= 3 and all(r["ratio_vi_over_er"] and 0.85 < r["ratio_vi_over_er"] < 1.2 for r in q0b), [r["ratio_vi_over_er"] for r in q0b])
+check("Q0b: integrated V*I over EnergyRemaining drop is ~-1 (generator emits the engine discharge sign)", len(q0b) >= 3 and all(r["ratio_vi_over_er"] and -1.2 < r["ratio_vi_over_er"] < -0.85 for r in q0b), [r["ratio_vi_over_er"] for r in q0b])
 q7b = rs(res, "Q7b")
 check("Q7b Crr-vs-T slope near -5e-5 per degC (generator truth)", bool(q7b) and -8e-5 < q7b[0]["crr_per_degC"] < -3e-5, q7b)
 
-conn = build(os.path.join(HERE, "t_all.db"), {"phys"})
+conn = build(os.path.join(work, "t_all.db"), {"phys"})
 res, e = run_all(conn, "phys"); total_errors += e
 for l in ("Q0a", "Q3a", "Q5b"): show(res, l, 10)
 f = rs(res, "Q0a")[0]
@@ -280,7 +271,7 @@ if w_ and s_:
 else:
     check("Q3a has W and S highway rows", False, (w_, s_))
 
-conn = build(os.path.join(HERE, "t_pre.db"), {"preheat"})
+conn = build(os.path.join(work, "t_pre.db"), {"preheat"})
 res, e = run_all(conn, "preheat"); total_errors += e
 for l in ("Q4a", "Q4b"): show(res, l, 12)
 q4 = {(r["t_band"], r["dist_class"]): r for r in rs(res, "Q4b")}
@@ -289,8 +280,6 @@ check("Q4b: plugged preheat saves, unplugged preheat loses (generator truth), ev
 sh, lg = q4.get(("2: -15..-5C", "short")), q4.get(("2: -15..-5C", "long"))
 check("Q4b: unplugged preheat hurts MORE on short trips than long", bool(sh and lg and sh["saving_unplugged_wh_km"] < lg["saving_unplugged_wh_km"]))
 
-for p_ in ("t_empty.db", "t_clean.db", "t_all.db", "t_pre.db"):
-    try: os.remove(os.path.join(HERE, p_))
-    except OSError: pass
+shutil.rmtree(work, ignore_errors=True)
 print("\nSQL statements in queries.sql: %d | statement errors: %d | physics checks failed: %d" % (N_SQL, total_errors, len(fails)))
 sys.exit(1 if (total_errors or fails) else 0)

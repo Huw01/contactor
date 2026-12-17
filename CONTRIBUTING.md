@@ -28,14 +28,14 @@ Needed: Rust 1.85+ (the runtime; CI pins 1.100.1), Python 3.9+ (lints, schema ch
 2. Make the change. Keep the layout: engine code in `engine/`, views in `dashboard/`, TLA+ in `formal/`, physics in `physics/`, queries in `insights/`, specs in `vehicles/`, templates in `config/`, deploy files in `deploy/`.
 3. Run every gate (all mandatory, see [AGENTS.md](AGENTS.md)):
    ```bash
-   make gates           # clippy -D warnings, cargo test, physics kernel + wasm, lint-invariants, API schema, insights, TLC --full, privacy guard --all --history
+   make gates           # clippy -D warnings, cargo test, kernel + dashcam wasm, lint-invariants, API schema, public fixtures, insights, TLC --full, privacy guard --all --history
    ```
 4. Commit. The pre-commit hook runs the privacy guard on staged files and then every gate; if it blocks you, fix the content. Do not bypass it with `--no-verify`, and do not weaken the guard to get a commit through.
 5. Open a pull request titled `type(scope): subject` (for example `fix(engine): clamp negative soak minutes`). Describe why, what changed, and how you verified it. Keep PRs focused.
 
 ## Changing a model or the schema
 
-- **TLA+ specs** (`formal/`, `physics/`): every new invariant needs a mutant that violates it and a witness that proves the state is reachable. `make verify-tla` must report all mutants caught.
+- **TLA+ specs** (`formal/`, `physics/`): every new invariant needs a mutant that violates it and a witness that proves the state is reachable. Full TLC is `make gates` or `make verify-tla`. Both run `scripts/verify-tla.sh --full` and must report every mutant caught and every witness reachable.
 - **SQLite schema** (`engine/src/store.rs`): update the query packs in `insights/`. `make test-insights` runs them against that schema.
 - **API shape** (`dashboard/api/`): update `schema.json` and `replay-fixture.json` together; `make test-schema` keeps them in sync.
 

@@ -6,7 +6,7 @@ pub mod domain;
 pub mod energy;
 pub mod engine;
 pub mod paths;
-pub mod pyjson;
+pub mod canonical_json;
 pub mod selftest;
 pub mod store;
 pub mod tiles;

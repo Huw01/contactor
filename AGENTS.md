@@ -23,13 +23,14 @@ Run `scripts/gates.sh` (or `make gates`). It runs all of these, and all of them 
 | 3 | `scripts/verify-kernel.sh` | physics kernel tests, clippy, `parity.py`, a byte-identical `wasm32` replay package, and the dashcam parser (native tests, clippy, byte-identical `wasm32` package, wasm-bindgen 0.2.100) |
 | 4 | `scripts/lint-invariants.sh` | structural invariants: bind and Host guards, energy tagging, pinned ingest guards, privacy as the only path (live server check), zero comments, clippy |
 | 5 | `python3 scripts/check-api-schema.py` | replay fixture matches `dashboard/api/schema.json` (gate 4 also checks a live snapshot) |
-| 6 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights query pack against the real schema |
-| 7 | `scripts/verify-tla.sh --full` | TLC: every spec holds, every mutant is caught, every witness is reachable |
-| 8 | `scripts/privacy-guard.sh --all --history` | no VIN, GPS, secret or personal string in the tree or in any commit ever |
+| 6 | `python3 scripts/check-public-fixtures.py` | public fixtures stay at or under 100 km/h, and replay traces carry no coordinates |
+| 7 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights query pack against the real schema |
+| 8 | `scripts/verify-tla.sh --full` | TLC: every spec holds, every mutant is caught, every witness is reachable |
+| 9 | `scripts/privacy-guard.sh --all --history` | no VIN, GPS, secret or personal string in the tree or in any commit ever |
 
 - `make install-hooks` sets `core.hooksPath=.githooks`. `.githooks/pre-commit` runs `privacy-guard.sh --staged` and then `scripts/gates.sh`. `.githooks/pre-push` re-runs `privacy-guard.sh --all --history`.
 - Never bypass a hook with `--no-verify`, and never weaken a gate to get a commit through. Fix the code.
-- Gate 7 needs Java and `tla2tools.jar` (`make tools WITH_JDK=1`, or set `JAVA` and `TLA2TOOLS_JAR`). A missing toolchain is a failure, not a skip. The jar is sha256-pinned at TLA+ v1.8.0 in `scripts/fetch-tla-tools.sh`.
+- Gate 8 needs Java and `tla2tools.jar` (`make tools WITH_JDK=1`, or set `JAVA` and `TLA2TOOLS_JAR`). A missing toolchain is a failure, not a skip. The jar is sha256-pinned at TLA+ v1.8.0 in `scripts/fetch-tla-tools.sh`.
 - `privacy-guard.sh` fails closed without the git-ignored `.privacy-denylist.local`. `scripts/gates.sh` prints where to put that file, and accepts `--no-personal` only when you mean to skip personal terms. Never commit that file.
 
 ### 3. State machines and protocols ship with a TLC proof
@@ -43,12 +44,13 @@ Any new or changed state machine or concurrency protocol (episode lifecycle, con
 
 ### 4. Privacy is the only path
 
-There is no unredacted mode. VIN, home location and personal data never appear in IDs, logs, API responses or telemetry outputs.
+There is no unredacted snapshot. VIN, home location and personal data never appear in IDs, logs, the snapshot, or telemetry outputs.
 
 - IDs use the salted vehicle key `vk<12 hex>` from `engine/src/vehicle_key.rs`, never the VIN. The salt lives in the DB `meta` table or `$CONTACTOR_DATA_DIR/vehicle-key.salt`, never in the repo.
 - Every VIN shown anywhere is masked to its last 4 characters (`*************XXXX`). `schema.json` pins that pattern.
-- Coordinates are always jittered 1 to 2 km and rounded to 3 decimals. Every point within 500 m of home is dropped, home `Location` nodes are removed from the metagraph, and the response is re-checked for leaks before it leaves the server (500 `PrivacyLeak` if anything survives).
-- `source.privacy` and `share_card.privacy.redacted` are `const true` in the schema. No `privacy_on` field, no `--no-privacy` or `--raw` flag.
+- Snapshot coordinates are always jittered 1 to 2 km and rounded to 3 decimals. Every point within 500 m of home is dropped, home `Location` nodes are removed from the metagraph, and the response is re-checked for leaks before it leaves the server (500 `PrivacyLeak` if anything survives).
+- `source.privacy` and `share_card.privacy.redacted` are `const true` in the schema. `/api/health` always reports `"privacy": true`. No `privacy_on` field, no `--no-privacy` or `--raw` flag.
+- `--privacy` / `PRIVACY_MODE` only omits lab-map locations (`/api/car`, `/api/charges`, `/api/timeline`, `/api/drives/{id}/track`). Snapshot redaction stays on when that flag is off. Home for the 500 m geofence is `serve --home lat,lon`, or the most visited place. `--vin` selects the car.
 - Enforced by `invariants.py` (`privacy_is_the_only_path`: no toggle, no VIN-formatted strings, and a live server on a synthetic DB returns no VIN fragment in body or logs, home null, nothing within 500 m of home, schema valid), `privacy.rs` unit tests, and `privacy-guard.sh`.
 
 ## Structural guard blocks

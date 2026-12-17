@@ -1,4 +1,4 @@
-use crate::pyjson::float_repr;
+use crate::canonical_json::float_repr;
 use serde_json::Value;
 use std::fmt::Write;
 use std::sync::OnceLock;

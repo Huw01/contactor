@@ -1,7 +1,6 @@
 mod brake;
 mod const_set;
 mod counterfactual;
-mod error;
 mod ghost_track;
 mod grade;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,7 +21,6 @@ pub use const_set::{
     FRAME_STRIDE, K_DASH, N_PARAMS,
 };
 pub use counterfactual::solve_counterfactual_json;
-pub use error::{fused_var, ivw, sigma_quad};
 pub use grade::rts_grade;
 #[cfg(not(target_arch = "wasm32"))]
 pub use legal_drive::legal_drive_json;

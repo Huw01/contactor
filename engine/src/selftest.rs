@@ -24,17 +24,17 @@ pub fn synth_lines(vin: &str, now: i64) -> Vec<String> {
     };
     let t0 = now - 6 * 3600;
     rec(t0, json!({"Gear": "ShiftStateP", "Soc": 80.0, "BatteryLevel": 80.0, "EnergyRemaining": 60.0, "NominalFullPackEnergyKwh": 75.1,
-        "Odometer": 1000.0, "Location": {"latitude": 45.48, "longitude": -73.60}, "OutsideTemp": -2.0, "InsideTemp": 3.0, "PackVoltage": 395.2,
+        "Odometer": 1000.0, "Location": {"latitude": 12.5, "longitude": 34.6}, "OutsideTemp": -2.0, "InsideTemp": 3.0, "PackVoltage": 395.2,
         "BrickVoltageMax": 4.101, "BrickVoltageMin": 4.095, "NumBrickVoltageMax": 12, "NumBrickVoltageMin": 88, "BrickSocMinPercent": 79.0,
         "RatedRange": 250.0, "LifetimeDcChargeEnergyKwh": 120.0, "LifetimeEnergyChargedKwh": 900.0, "LifetimeEnergyUsed": 800.0,
         "SelfDrivingMilesSinceReset": 10.0, "MilesSinceReset": 100.0, "DetailedChargeState": "DetailedChargeStateDisconnected", "Version": "2026.38.5.13 abc"}));
     let td = t0 + 3600;
-    rec(td, json!({"Gear": "ShiftStateD", "VehicleSpeed": 0.0, "Location": {"latitude": 45.48, "longitude": -73.60}}));
+    rec(td, json!({"Gear": "ShiftStateD", "VehicleSpeed": 0.0, "Location": {"latitude": 12.5, "longitude": 34.6}}));
     for i in 1..25i64 {
         let fi = i as f64;
         let heading = if i < 12 { ((i * 5) % 360) as f64 } else { 200.0 };
         rec(td + i * 100, json!({"VehicleSpeed": 55.0 + (i % 5) as f64, "GpsHeading": heading,
-            "Location": {"latitude": 45.48 + fi * 0.004, "longitude": -73.60 + fi * 0.003}, "Odometer": 1000.0 + fi * 0.9,
+            "Location": {"latitude": 12.5 + fi * 0.004, "longitude": 34.6 + fi * 0.003}, "Odometer": 1000.0 + fi * 0.9,
             "EnergyRemaining": 60.0 - fi * 0.22, "Soc": 80.0 - fi * 0.24, "PackCurrent": -95.0, "PackVoltage": 392.0,
             "LifetimeEnergyUsed": 800.0 + fi * 0.2, "SelfDrivingMilesSinceReset": 10.0 + fi * 0.7, "MilesSinceReset": 100.0 + fi * 0.9,
             "OutsideTemp": -2.0, "InsideTemp": 20.0}));
@@ -43,7 +43,7 @@ pub fn synth_lines(vin: &str, now: i64) -> Vec<String> {
     rec(td + 1260, json!({"Gear": "ShiftStateD"}));
     let te = td + 25 * 100;
     rec(te, json!({"Gear": "ShiftStateP", "VehicleSpeed": 0.0, "Soc": 75.5, "EnergyRemaining": 54.5, "Odometer": 1022.5,
-        "Location": {"latitude": 45.58, "longitude": -73.53}, "SelfDrivingMilesSinceReset": 27.5, "MilesSinceReset": 122.5, "LifetimeEnergyUsed": 805.0}));
+        "Location": {"latitude": 12.6, "longitude": 34.67}, "SelfDrivingMilesSinceReset": 27.5, "MilesSinceReset": 122.5, "LifetimeEnergyUsed": 805.0}));
     let tc = te + 1800;
     rec(tc, json!({"DetailedChargeState": "DetailedChargeStateCharging", "FastChargerPresent": true, "FastChargerType": "FastChargerTesla", "ChargeLimitSoc": 90.0, "BatteryHeaterOn": true}));
     for i in 1..11i64 {

@@ -1,5 +1,5 @@
 ------------------------- MODULE HvContactorPrecharge -------------------------
-(* Grounding: formal/statechart/grounding.json live_readings.pack_voltage_v (a real first wake):
+(* Grounding: formal/statechart/grounding.json live_readings.pack_voltage_v:
    60.46 V with contactors open, 359.59 V with main contactors closed. *)
 EXTENDS TeslaMetagraph
 

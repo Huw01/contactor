@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Template. Render with deploy/macos/render.sh; do not hand-edit values into a file you commit.
-     Secrets (NEO4J_PASSWORD, Tesla tokens) never go in a plist: they live in @CONTACTOR_DATA_DIR@/.env (chmod 600). -->
+     Secrets (Tesla tokens) never go in a plist: they live in @CONTACTOR_DATA_DIR@/.env (chmod 600). -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -15,8 +15,6 @@
   <dict>
     <key>CONTACTOR_DATA_DIR</key>
     <string>@CONTACTOR_DATA_DIR@</string>
-    <key>NEO4J_HTTP</key>
-    <string>http://127.0.0.1:7474</string>
     <key>CONTACTOR_OFFLINE</key>
     <string>0</string>
   </dict>

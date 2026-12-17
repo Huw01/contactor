@@ -4,7 +4,7 @@ use crate::vehicle_key;
 use crate::energy;
 use super::statechart::{self, Observed};
 use super::util::*;
-use crate::pyjson::float_repr;
+use crate::canonical_json::float_repr;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row};
 use serde_json::{Map, Value, json};

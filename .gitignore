@@ -16,7 +16,6 @@ logs/
 data/
 certs/
 keys/
-neo4j/
 server.log*
 fleet-telemetry.json
 # Personal privacy denylist (real name, handles, places): local file + CI secret only, NEVER committed

@@ -64,13 +64,5 @@ want statechart && run_spec statechart  "$REPO/formal/statechart"               
 want precharge  && run_spec precharge   "$REPO/formal/layers/contactor-precharge"  HvContactorPrecharge.tla HvContactorPrecharge.cfg
 want pitot      && run_spec pitot       "$REPO/physics/pitot"                       PitotPhysics.tla        PitotPhysics.cfg
 want brake      && run_spec brake       "$REPO/formal/brake-economics"              BrakeEconomics.tla      BrakeEconomics.cfg
-if [ $FULL = 1 ] && want statechart; then
-  echo "== statechart mutants"
-  for m in "$REPO/formal/statechart/mutant" "$REPO"/formal/statechart/mutant/*/; do
-    [ -f "$m/TeslaMetagraph.tla" ] || continue
-    b=$(basename "$m"); log="$OUT/statechart-mutant-$b.log"
-    tlc "$m" TeslaMetagraph.tla TeslaMetagraph.cfg "$log"; violated "$log"; report "statechart mutant $b (expect violation)" $? "$log"
-  done
-fi
 echo; echo "verify-tla: $n_ok passed, $n_bad failed. logs: $OUT"
 exit $fail

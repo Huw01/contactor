@@ -1,44 +1,22 @@
 name: verify
 on: [push, pull_request]
 jobs:
-  formal-and-insights:
+  gates:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
-      # 2026-12-16: github.com/tlaplus/tlaplus tag v1.8.0 replaced tla2tools.jar
-      # (The Clarke release, Implementation-Version 2.0). Pin is the asset digest.
       - name: Get TLC v1.8.0 (sha256-pinned)
         run: scripts/fetch-tla-tools.sh
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
+          targets: wasm32-unknown-unknown
           components: clippy
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: engine clippy, tests, release tests, VIN self-test
-        run: |
-          cd engine
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
-          cargo test --release --locked
-          cargo run --locked --quiet -- --self-test
-          cargo run --locked --quiet -- decode-vin --self-test
-          cargo build --release --locked
-      - run: python3 scripts/check-api-schema.py
-      - run: python3 scripts/check-public-fixtures.py
-      - run: scripts/lint-invariants.sh
-      - run: scripts/verify-tla.sh --full
-      - run: scripts/verify-insights.sh
-      - run: physics/pitot/regen-selftest.sh
-  physics-kernel:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-        with:
-          targets: wasm32-unknown-unknown
-          components: clippy
       - name: Install wasm-bindgen 0.2.100
         run: |
           set -euo pipefail
@@ -49,5 +27,11 @@ jobs:
           tar -xzf /tmp/wasm-bindgen.tgz -C /tmp
           sudo install -m 755 /tmp/wasm-bindgen-0.2.100-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/wasm-bindgen
           test "$(wasm-bindgen --version | awk '{print $2}')" = 0.2.100
-      - name: kernel tests, clippy, parity, wasm drift
-        run: scripts/verify-kernel.sh
+      - name: gates
+        run: scripts/gates.sh --public-only
+      - name: release build, release tests, synthetic self-test
+        run: |
+          cd engine
+          cargo test --release --locked
+          cargo build --release --locked
+          cargo run --locked --quiet -- --self-test

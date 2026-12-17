@@ -6,11 +6,11 @@
 --     sqlite3 -readonly /path/to/raw_telemetry.db < queries.sql
 -- Needs SQLite >= 3.38 with math functions (cos, sin, radians, sqrt, atan). Preflight: SELECT cos(0), json_extract('{}','$.a');
 --
--- UNITS (measured, engine/src/engine.rs): VehicleSpeed is mph (engine multiplies by 1.609344), Odometer is miles,
---   EnergyRemaining kWh, PackVoltage V, PackCurrent A (sign UNVERIFIED, see param cur_sign), GradeEstimatePercent %,
+-- UNITS (measured, engine/src/engine.rs and engine/src/energy.rs): VehicleSpeed is mph (engine multiplies by 1.609344), Odometer is miles,
+--   EnergyRemaining kWh, PackVoltage V, PackCurrent A (negative = discharge; param cur_sign), GradeEstimatePercent %,
 --   GpsHeading deg, Gear is text 'ShiftStateD' etc (engine strips 'ShiftState'), sample ts is unix seconds UTC.
 --
--- TLC VALIDITY GATES enforced on every CdA / drag / Crr row (layers/ARCHITECTURE.md, physics/pitot/README.md):
+-- TLC VALIDITY GATES enforced on every CdA / drag / Crr row (physics/pitot/README.md):
 --   AeroGate = Trip window (Gear P ends it) AND gear in {D,N} AND closed bus (PackVoltage >= closed_min_v)
 --              AND speed >= 15 km/h (City/Highway) AND heading FRESH (sampled after the last Creep/Stopped sample, after trip start)
 --              AND Open-Meteo obs of THIS UTC hour and THIS 0.1 degree cell (same cache key the engine writes)
@@ -27,8 +27,8 @@ CREATE TEMP TABLE IF NOT EXISTS qp(k TEXT PRIMARY KEY, v REAL NOT NULL, note TEX
 INSERT OR IGNORE INTO qp(k,v,note) VALUES
   ('tick_s',10,'time-grid step. Matches the 10 s interval_seconds of VehicleSpeed/PackVoltage/PackCurrent (measured, config/vehicle-fields.example.json)'),
   ('hold_s',600,'max age of an as-of speed/voltage/current. minimum_delta suppresses unchanged frames, so a steady cruise is SPARSE and a held value stays valid until the next change (guess, risk = link drop inside a trip)'),
-  ('closed_min_v',330,'closed-bus floor. ARCHITECTURE F2: 200 V is unsafe (ramping/weld), LegacyVoltageOnly uses 330 V until BMSState (field 160) is streamed'),
-  ('slow_kmh',15,'City floor, Creep below. Same 15 km/h as the live headwind filter (measured, engine.rs)'),
+  ('closed_min_v',330,'closed-bus floor for these fits. Live ingest treats >= 200 V as closed; 200-330 V is the TLC ramping band until BMSState (field 160) is streamed'),
+  ('slow_kmh',15,'city floor for this pack. Creep is below it'),
   ('cda_floor_kmh',30,'CdA/Crr fit speed floor (guess, pitot README)'),
   ('hdg_max_age_s',900,'max age of a GpsHeading frame (guess). Heading must ALSO be newer than the last Creep/Stopped sample'),
   ('grade_max_age_s',900,'max age of a GradeEstimatePercent frame (guess). It must also be newer than the trip start (TripImu Ready, imu-carryover)'),
@@ -42,7 +42,7 @@ INSERT OR IGNORE INTO qp(k,v,note) VALUES
   ('m_eff_k',1.04,'rotational mass factor (guess, pitot README)'),
   ('eta_dt',0.9,'battery-to-wheel efficiency (guess)'),
   ('p_aux_w',350,'clean-row base aux, same watts as engine/src/dash/physics.rs BASE_AUX_W. HVAC On/Precondition/pack-heater watts are estimates (1800/3500/2500) and are excluded by heater_on, not subtracted. The old 500 W value was a flat HVAC+aux guess.'),
-  ('cur_sign',1,'+1 if PackCurrent > 0 means discharge. UNVERIFIED sign: run Q0b on the first logged drive (pitot README)'),
+  ('cur_sign',-1,'engine sign: PackCurrent < 0 is discharge (energy.rs). Q0b ratio near -1 confirms it; near +1 means this extract is flipped, so set cur_sign to +1'),
   ('crr_default',0.01,'used when RollingResistanceCoefficient has no frame yet (guess)'),
   ('vair_k',0.75,'10 m wind to car-height scale (guess, pitot README 0.7-0.8)'),
   ('cda_prior',0.6,'CdA prior in m2, ONLY for normalization, never fitted from a prior (guess, pitot README)'),
@@ -90,7 +90,7 @@ CREATE TEMP VIEW p AS SELECT
 FROM temp.qp;
 
 -- ===== 1. BUILD (re-run after changing qp) =================================
--- 1a. Trips from Gear (P ends a trip). N counts as inside the trip (fix F1: live engine ignores N, the raw samples keep it).
+-- 1a. Trips from Gear (P ends a trip). Gear::parse accepts N and the episode machine does not open or close on it, so N stays inside the trip. The raw samples keep it.
 DROP TABLE IF EXISTS temp.trip_win;
 CREATE TEMP TABLE trip_win AS
 WITH e AS (
@@ -203,12 +203,12 @@ SELECT COUNT(*) AS ticks_in_trips,
 FROM temp.tf;
 
 -- ===== Q0b. PackCurrent SIGN CALIBRATION (run on the first logged drive, then set cur_sign) ====
--- Status Ready Today. Compare integrated V*I with the car's own EnergyRemaining drop per trip. Ratio near +1 => cur_sign=+1, near -1 => cur_sign=-1.
+-- Status Ready Today. Compare integrated V*I with the car's own EnergyRemaining drop per trip. Ratio near -1 => cur_sign=-1 (engine sign, negative discharge). Ratio near +1 => cur_sign=+1.
 -- EnergyRemaining has minimum_delta 0.2 kWh, so only trips >= 10 km are meaningful (measured).
 SELECT w.t0, datetime(w.t0,'unixepoch') AS start_utc,
   ROUND(((SELECT num FROM samples s WHERE s.vin=w.vin AND s.name='EnergyRemaining' AND s.ts<=w.t0 ORDER BY s.ts DESC LIMIT 1)
        - (SELECT num FROM samples s WHERE s.vin=w.vin AND s.name='EnergyRemaining' AND s.ts<=w.t1 ORDER BY s.ts DESC LIMIT 1))*1000.0,0) AS er_drop_wh,
-  ROUND(SUM(t.volt*t.cur)*(SELECT tick_s FROM temp.p)/3600.0,0) AS raw_v_times_i_wh_plus_means_discharge,
+  ROUND(SUM(t.volt*t.cur)*(SELECT tick_s FROM temp.p)/3600.0,0) AS raw_v_times_i_wh,
   ROUND(SUM(t.volt*t.cur)*(SELECT tick_s FROM temp.p)/3600.0 / NULLIF((SELECT num FROM samples s WHERE s.vin=w.vin AND s.name='EnergyRemaining' AND s.ts<=w.t0 ORDER BY s.ts DESC LIMIT 1) - (SELECT num FROM samples s WHERE s.vin=w.vin AND s.name='EnergyRemaining' AND s.ts<=w.t1 ORDER BY s.ts DESC LIMIT 1),0) / 1000.0, 2) AS ratio_vi_over_er,
   ROUND(100.0*COUNT(t.volt*t.cur)/COUNT(*),0) AS pct_ticks_with_closed_bus_power
 FROM temp.trip_win w JOIN temp.tf t ON t.vin=w.vin AND t.t0=w.t0 AND t.g_bus=1
@@ -351,9 +351,9 @@ SELECT c.t_band AS t_band, c.n_clean_ticks AS n_clean_ticks, c.n_heater_ticks AS
 FROM cnt c LEFT JOIN d ON d.t_band=c.t_band
 ORDER BY c.t_band;
 
--- ===== Q6. NEUTRAL COAST-DOWN WINDOW FINDER + CdA/Crr FIT (needs fix F1 to be a first-class gear in the engine) ============
--- Insight: the cleanest aero test the car allows: Gear=N, no drive power, decel only from drag. Status Ready Today for windows IF samples contain Gear=N
--- (raw store keeps it, the live engine ignores it). Tight accuracy needs PedalPosition/BrakePedalPos to rule out friction brakes.
+-- ===== Q6. NEUTRAL COAST-DOWN WINDOW FINDER + CdA/Crr FIT ============
+-- Insight: the cleanest aero test the car allows: Gear=N, no drive power, decel only from drag. Status Ready Today for windows IF samples contain Gear=N.
+-- Gear::parse keeps Neutral; the episode machine does not open or close on it. This query reads N from samples. Tight accuracy needs PedalPosition/BrakePedalPos to rule out friction brakes.
 -- TLC: AeroGate AND gear=N on this tick and both neighbours AND KinImuReady AND |V*I| <= coast_p_max AND decel in (0, coast_max_decel] AND dry.
 -- Balance along the road: m_eff*a = -(0.5*rho*v_air^2*CdA + Crr*m*g*cos(phi)) - m*g*sin(phi).
 DROP TABLE IF EXISTS temp.coast_xy;

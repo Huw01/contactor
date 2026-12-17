@@ -8,4 +8,4 @@ The Rust classifier in `physics/kernel` uses the same residual:
 
 A counted friction event is a blended brake above one sigma, or an intervention brake above two sigma when the assist state is on. Sub-sigma presses are not billed. Cost is cumulative waste times the rate, and both totals are monotonic.
 
-The published large-state run (21M+ states, 0 errors) used a wider constant set. The constants in `BrakeEconomics.cfg` are the CI model: deadlock checking stays on, and every mutant is small enough to finish inside the gate. The proof obligations are the same nine invariants plus `MonotonicCumulativeCost`.
+The published large-state run (21M+ states, 0 errors) used a wider constant set. The constants in `BrakeEconomics.cfg` are the CI model: deadlock checking stays on, and every mutant is small enough to finish inside the gate. The proof obligations are eight invariants plus `MonotonicCumulativeCost`.

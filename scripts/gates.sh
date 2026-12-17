@@ -43,12 +43,13 @@ gate() {
 echo "== contactor gates (all mandatory, see AGENTS.md)"
 gate "cargo clippy --all-targets -- -D warnings" bash -c 'cd engine && cargo clippy --all-targets --locked -- -D warnings'
 gate "cargo test --locked"                       bash -c 'cd engine && cargo test --locked'
-gate "physics/kernel (test, clippy, parity, wasm)" scripts/verify-kernel.sh
+gate "physics/kernel + dashcam" scripts/verify-kernel.sh
 gate "scripts/lint-invariants.sh"                scripts/lint-invariants.sh
 gate "scripts/check-api-schema.py (fixture)"     python3 scripts/check-api-schema.py
 gate "scripts/check-public-fixtures.py"         python3 scripts/check-public-fixtures.py
 gate "scripts/verify-insights.sh"                scripts/verify-insights.sh
 gate "scripts/verify-tla.sh --full"              scripts/verify-tla.sh --full
+gate "physics/pitot/regen-selftest.sh"           physics/pitot/regen-selftest.sh
 if [ "$PERSONAL" = 1 ] && ! denylist_present; then
   n=$((n+1))
   printf '  FAIL  %-44s %s\n' "personal privacy denylist" "missing"

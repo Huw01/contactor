@@ -5,7 +5,6 @@ pub const HZ_MIN: f64 = 30.0;
 pub const HZ_MAX: f64 = 36.0;
 pub const NOMINAL_HZ: f64 = 36.0;
 pub const EARTH_RADIUS_M: f64 = 6_371_000.0;
-const MAX_FRAME: usize = 1 << 20;
 const MAX_LINE: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,16 +41,6 @@ impl Gear {
             2 => Gear::Reverse,
             3 => Gear::Neutral,
             n => Gear::Other(n),
-        }
-    }
-
-    pub fn as_i32(self) -> i32 {
-        match self {
-            Gear::Park => 0,
-            Gear::Drive => 1,
-            Gear::Reverse => 2,
-            Gear::Neutral => 3,
-            Gear::Other(n) => n,
         }
     }
 
@@ -102,16 +91,6 @@ impl AutopilotState {
             2 => AutopilotState::Autosteer,
             3 => AutopilotState::Tacc,
             n => AutopilotState::Other(n),
-        }
-    }
-
-    pub fn as_i32(self) -> i32 {
-        match self {
-            AutopilotState::Inactive => 0,
-            AutopilotState::SelfDriving => 1,
-            AutopilotState::Autosteer => 2,
-            AutopilotState::Tacc => 3,
-            AutopilotState::Other(n) => n,
         }
     }
 
@@ -338,371 +317,6 @@ pub fn stamp_missing(frames: &mut [SeiMetadata], hz: f64, t0: f64) -> Result<(),
     Ok(())
 }
 
-struct Cursor<'a> {
-    buf: &'a [u8],
-    i: usize,
-}
-
-impl<'a> Cursor<'a> {
-    fn u8(&mut self) -> Result<u8, DecodeError> {
-        let b = *self.buf.get(self.i).ok_or(err("truncated"))?;
-        self.i += 1;
-        Ok(b)
-    }
-
-    fn varint(&mut self) -> Result<u64, DecodeError> {
-        let mut n = 0u64;
-        let mut shift = 0u32;
-        for _ in 0..10 {
-            let b = self.u8()?;
-            let piece = u64::from(b & 0x7f);
-            if shift == 63 && piece > 1 {
-                return Err(err("varint"));
-            }
-            n |= piece << shift;
-            if b & 0x80 == 0 {
-                return Ok(n);
-            }
-            shift += 7;
-            if shift > 63 {
-                return Err(err("varint"));
-            }
-        }
-        Err(err("varint"))
-    }
-
-    fn take(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
-        let end = self.i.checked_add(n).ok_or(err("truncated"))?;
-        if end > self.buf.len() {
-            return Err(err("truncated"));
-        }
-        let s = &self.buf[self.i..end];
-        self.i = end;
-        Ok(s)
-    }
-
-    fn skip(&mut self, wt: u32) -> Result<(), DecodeError> {
-        match wt {
-            0 => {
-                self.varint()?;
-                Ok(())
-            }
-            1 => {
-                self.take(8)?;
-                Ok(())
-            }
-            2 => {
-                let n = self.varint()?;
-                if n > MAX_FRAME as u64 {
-                    return Err(err("too_large"));
-                }
-                self.take(n as usize)?;
-                Ok(())
-            }
-            5 => {
-                self.take(4)?;
-                Ok(())
-            }
-            _ => Err(err("wire_type")),
-        }
-    }
-}
-
-fn u32_of(n: u64) -> Result<u32, DecodeError> {
-    u32::try_from(n).map_err(|_| err("varint"))
-}
-
-fn i32_of(n: u64) -> Result<i32, DecodeError> {
-    i32::try_from(n).map_err(|_| err("varint"))
-}
-
-fn f32_of(c: &mut Cursor<'_>) -> Result<f32, DecodeError> {
-    let b = c.take(4)?;
-    let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    Ok(if v.is_finite() { v } else { 0.0 })
-}
-
-fn f64_of(c: &mut Cursor<'_>) -> Result<f64, DecodeError> {
-    let b = c.take(8)?;
-    let mut a = [0u8; 8];
-    a.copy_from_slice(b);
-    Ok(f64::from_le_bytes(a))
-}
-
-fn wire_ok(num: u32, wt: u32) -> bool {
-    match num {
-        1 | 2 | 3 | 7 | 8 | 9 | 10 => wt == 0,
-        4..=6 => wt == 5,
-        11..=16 => wt == 1,
-        _ => false,
-    }
-}
-
-fn apply(
-    m: &mut SeiMetadata,
-    seen: &mut u32,
-    num: u32,
-    wt: u32,
-    c: &mut Cursor<'_>,
-) -> Result<(), DecodeError> {
-    if (1..=16).contains(&num) && !wire_ok(num, wt) {
-        return Err(err("wire_type"));
-    }
-    match num {
-        1 => m.version = u32_of(c.varint()?)?,
-        2 => m.gear_state = Gear::from_i32(i32_of(c.varint()?)?),
-        3 => m.frame_seq_no = c.varint()?,
-        4 => m.vehicle_speed_mps = f32_of(c)?,
-        5 => m.accelerator_pedal_position = f32_of(c)?,
-        6 => m.steering_wheel_angle = f32_of(c)?,
-        7 => m.blinker_on_left = c.varint()? != 0,
-        8 => m.blinker_on_right = c.varint()? != 0,
-        9 => m.brake_applied = c.varint()? != 0,
-        10 => m.autopilot_state = AutopilotState::from_i32(i32_of(c.varint()?)?),
-        11 => {
-            let v = f64_of(c)?;
-            if v.is_finite() {
-                m.lat_deg = Some(v);
-            }
-        }
-        12 => {
-            let v = f64_of(c)?;
-            if v.is_finite() {
-                m.lon_deg = Some(v);
-            }
-        }
-        13 => {
-            let v = f64_of(c)?;
-            if v.is_finite() {
-                m.heading_deg = Some(v);
-            }
-        }
-        14 => {
-            let v = f64_of(c)?;
-            m.linear_acceleration_mps2_x = if v.is_finite() { v } else { 0.0 };
-            m.ax_known = true;
-        }
-        15 => {
-            let v = f64_of(c)?;
-            m.linear_acceleration_mps2_y = if v.is_finite() { v } else { 0.0 };
-            m.ax_known = true;
-        }
-        16 => {
-            let v = f64_of(c)?;
-            m.linear_acceleration_mps2_z = if v.is_finite() { v } else { 0.0 };
-            m.ax_known = true;
-        }
-        _ => c.skip(wt)?,
-    }
-    if (1..=16).contains(&num) {
-        *seen |= 1u32 << num;
-    }
-    Ok(())
-}
-
-fn decode_message(buf: &[u8]) -> Result<SeiMetadata, DecodeError> {
-    if buf.is_empty() || buf.len() > MAX_FRAME {
-        return Err(err(if buf.is_empty() { "empty" } else { "too_large" }));
-    }
-    let mut c = Cursor { buf, i: 0 };
-    let mut m = SeiMetadata::default();
-    let mut seen = 0u32;
-    while c.i < c.buf.len() {
-        let key = c.varint()?;
-        let wt = (key & 7) as u32;
-        let num = (key >> 3) as u32;
-        if num == 0 {
-            return Err(err("field"));
-        }
-        apply(&mut m, &mut seen, num, wt, &mut c)?;
-    }
-    if seen == 0 {
-        return Err(err("empty"));
-    }
-    Ok(m)
-}
-
-fn unescape(rbsp: &[u8]) -> Vec<u8> {
-    let mut o = Vec::with_capacity(rbsp.len());
-    let mut z = 0u8;
-    for &b in rbsp {
-        if z == 2 && b == 3 {
-            z = 0;
-            continue;
-        }
-        o.push(b);
-        z = if b == 0 {
-            z.saturating_add(1).min(2)
-        } else {
-            0
-        };
-    }
-    o
-}
-
-fn sei_count(b: &[u8]) -> Option<(usize, usize)> {
-    let mut v = 0usize;
-    let mut n = 0usize;
-    for &x in b {
-        n += 1;
-        v = v.saturating_add(usize::from(x));
-        if x != 0xff {
-            return Some((v, n));
-        }
-        if n > 8 {
-            return None;
-        }
-    }
-    None
-}
-
-fn nal_rbsp(buf: &[u8]) -> Option<&[u8]> {
-    let body = if buf.starts_with(&[0, 0, 0, 1]) {
-        &buf[4..]
-    } else if buf.starts_with(&[0, 0, 1]) {
-        &buf[3..]
-    } else if buf.len() >= 5 {
-        let n = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
-        if n + 4 == buf.len() { &buf[4..] } else { buf }
-    } else {
-        buf
-    };
-    if body.first().is_some_and(|b| b & 0x1f == 6) {
-        Some(&body[1..])
-    } else {
-        None
-    }
-}
-
-fn sei_candidates(buf: &[u8]) -> Vec<Vec<u8>> {
-    let Some(raw) = nal_rbsp(buf) else {
-        return Vec::new();
-    };
-    let rbsp = unescape(raw);
-    let mut i = 0usize;
-    let mut out = Vec::new();
-    while i < rbsp.len() {
-        let rest = &rbsp[i..];
-        if rest.first() == Some(&0x80) && rest[1..].iter().all(|b| *b == 0) {
-            break;
-        }
-        let Some((pt, n1)) = sei_count(rest) else {
-            break;
-        };
-        i += n1;
-        if i >= rbsp.len() {
-            break;
-        }
-        let Some((ps, n2)) = sei_count(&rbsp[i..]) else {
-            break;
-        };
-        i += n2;
-        if ps > MAX_FRAME || i + ps > rbsp.len() {
-            break;
-        }
-        if pt == 5 && ps > 0 {
-            let payload = &rbsp[i..i + ps];
-            if payload.len() >= 16 {
-                out.push(payload[16..].to_vec());
-            }
-            out.push(payload.to_vec());
-        }
-        i += ps;
-    }
-    out
-}
-
-pub fn decode(buf: &[u8]) -> Result<SeiMetadata, DecodeError> {
-    if buf.len() > MAX_FRAME {
-        return Err(err("too_large"));
-    }
-    if let Ok(m) = decode_message(buf) {
-        return Ok(m);
-    }
-    for p in sei_candidates(buf) {
-        if let Ok(m) = decode_message(&p) {
-            return Ok(m);
-        }
-    }
-    Err(err("sei_metadata"))
-}
-
-fn push_varint(out: &mut Vec<u8>, mut n: u64) {
-    loop {
-        let mut b = (n & 0x7f) as u8;
-        n >>= 7;
-        if n != 0 {
-            b |= 0x80;
-        }
-        out.push(b);
-        if n == 0 {
-            break;
-        }
-    }
-}
-
-fn push_key(out: &mut Vec<u8>, field: u32, wt: u32) {
-    push_varint(out, u64::from((field << 3) | wt));
-}
-
-fn push_f32(out: &mut Vec<u8>, field: u32, v: f32) {
-    if v.is_finite() && v != 0.0 {
-        push_key(out, field, 5);
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-}
-
-fn push_f64(out: &mut Vec<u8>, field: u32, v: f64) {
-    if v.is_finite() && v != 0.0 {
-        push_key(out, field, 1);
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-}
-
-fn push_enum(out: &mut Vec<u8>, field: u32, v: i32) {
-    if v > 0 {
-        push_key(out, field, 0);
-        push_varint(out, u64::from(v as u32));
-    }
-}
-
-pub fn encode(m: &SeiMetadata) -> Vec<u8> {
-    let mut o = Vec::new();
-    if m.version != 0 {
-        push_key(&mut o, 1, 0);
-        push_varint(&mut o, u64::from(m.version));
-    }
-    push_enum(&mut o, 2, m.gear_state.as_i32());
-    if m.frame_seq_no != 0 {
-        push_key(&mut o, 3, 0);
-        push_varint(&mut o, m.frame_seq_no);
-    }
-    push_f32(&mut o, 4, m.vehicle_speed_mps);
-    push_f32(&mut o, 5, m.accelerator_pedal_position);
-    push_f32(&mut o, 6, m.steering_wheel_angle);
-    if m.blinker_on_left {
-        push_key(&mut o, 7, 0);
-        push_varint(&mut o, 1);
-    }
-    if m.blinker_on_right {
-        push_key(&mut o, 8, 0);
-        push_varint(&mut o, 1);
-    }
-    if m.brake_applied {
-        push_key(&mut o, 9, 0);
-        push_varint(&mut o, 1);
-    }
-    push_enum(&mut o, 10, m.autopilot_state.as_i32());
-    if let Some(h) = m.heading_deg.filter(|h| h.is_finite()) {
-        push_key(&mut o, 13, 1);
-        o.extend_from_slice(&h.to_le_bytes());
-    }
-    push_f64(&mut o, 14, m.linear_acceleration_mps2_x);
-    push_f64(&mut o, 15, m.linear_acceleration_mps2_y);
-    push_f64(&mut o, 16, m.linear_acceleration_mps2_z);
-    o
-}
-
 fn json_f64(v: &Value) -> Option<f64> {
     v.as_f64()
         .or_else(|| v.as_i64().map(|n| n as f64))
@@ -790,11 +404,9 @@ fn frame_from_value(v: &Value) -> Result<SeiMetadata, String> {
         }
         if let Some(y) = a.get("y").and_then(json_f64) {
             m.linear_acceleration_mps2_y = y;
-            m.ax_known = true;
         }
         if let Some(z) = a.get("z").and_then(json_f64) {
             m.linear_acceleration_mps2_z = z;
-            m.ax_known = true;
         }
     }
     if let Some(x) = obj.get("linear_acceleration_mps2_x").and_then(json_f64) {
@@ -803,11 +415,9 @@ fn frame_from_value(v: &Value) -> Result<SeiMetadata, String> {
     }
     if let Some(y) = obj.get("linear_acceleration_mps2_y").and_then(json_f64) {
         m.linear_acceleration_mps2_y = y;
-        m.ax_known = true;
     }
     if let Some(z) = obj.get("linear_acceleration_mps2_z").and_then(json_f64) {
         m.linear_acceleration_mps2_z = z;
-        m.ax_known = true;
     }
     if let Some(b) = obj.get("blinker_on_left").and_then(json_bool) {
         m.blinker_on_left = b;
@@ -939,96 +549,6 @@ fn need(cond: bool, detail: &str) -> Result<(), String> {
     cond.then_some(()).ok_or_else(|| detail.to_string())
 }
 
-fn sample_frame() -> SeiMetadata {
-    SeiMetadata {
-        version: 1,
-        gear_state: Gear::Drive,
-        frame_seq_no: 100,
-        vehicle_speed_mps: 10.0,
-        accelerator_pedal_position: 0.2,
-        steering_wheel_angle: -4.5,
-        brake_applied: true,
-        autopilot_state: AutopilotState::SelfDriving,
-        linear_acceleration_mps2_x: -4.0,
-        linear_acceleration_mps2_y: 0.25,
-        linear_acceleration_mps2_z: 9.8,
-        ax_known: true,
-        blinker_on_left: true,
-        blinker_on_right: false,
-        heading_deg: Some(90.0),
-        ..SeiMetadata::default()
-    }
-}
-
-fn check_roundtrip() -> Result<(), String> {
-    let m = sample_frame();
-    let back = decode(&encode(&m)).map_err(|e| e.kind.to_string())?;
-    need(
-        back.version == 1 && back.gear_state == Gear::Drive && back.frame_seq_no == 100,
-        "identity fields",
-    )?;
-    need((back.vehicle_speed_mps - 10.0).abs() < 1e-6, "speed")?;
-    need(
-        (back.accelerator_pedal_position - 0.2).abs() < 1e-6,
-        "pedal",
-    )?;
-    need((back.steering_wheel_angle + 4.5).abs() < 1e-5, "steer")?;
-    need(
-        back.brake_applied && back.blinker_on_left && !back.blinker_on_right,
-        "flags",
-    )?;
-    need(
-        back.autopilot_state == AutopilotState::SelfDriving,
-        "autopilot",
-    )?;
-    need(
-        (back.linear_acceleration_mps2_x + 4.0).abs() < 1e-12 && back.ax_known,
-        "ax",
-    )?;
-    need(
-        back.heading_deg.is_some_and(|h| (h - 90.0).abs() < 1e-9),
-        "heading",
-    )?;
-    need(
-        back.lat_deg.is_none() && back.lon_deg.is_none(),
-        "encode wrote coordinates",
-    )
-}
-
-fn check_bytes() -> Result<(), String> {
-    let m = SeiMetadata {
-        version: 1,
-        gear_state: Gear::Drive,
-        frame_seq_no: 100,
-        vehicle_speed_mps: 10.0,
-        brake_applied: true,
-        linear_acceleration_mps2_x: -4.0,
-        ax_known: true,
-        ..SeiMetadata::default()
-    };
-    let mut expect = vec![0x08, 0x01, 0x10, 0x01, 0x18, 0x64, 0x25];
-    expect.extend_from_slice(&10.0f32.to_le_bytes());
-    expect.push(0x48);
-    expect.push(0x01);
-    expect.push(0x71);
-    expect.extend_from_slice(&(-4.0f64).to_le_bytes());
-    need(encode(&m) == expect, "field numbers drifted")
-}
-
-fn check_nal() -> Result<(), String> {
-    let raw = encode(&sample_frame());
-    let wrapped = wrap_sei(&raw);
-    let back = decode(&wrapped).map_err(|e| e.kind.to_string())?;
-    need(
-        back.frame_seq_no == 100 && back.gear_state == Gear::Drive && back.brake_applied,
-        "sei unwrap",
-    )?;
-    need(
-        (back.linear_acceleration_mps2_x + 4.0).abs() < 1e-9,
-        "sei ax",
-    )
-}
-
 fn check_jsonl_privacy() -> Result<(), String> {
     let lat = 12.345;
     let lon = 7.654;
@@ -1088,12 +608,6 @@ pub fn self_check() -> Vec<(&'static str, bool, String)> {
     let mut out = Vec::new();
     record(
         &mut out,
-        "sei protobuf roundtrip",
-        check_roundtrip().and(check_bytes()),
-    );
-    record(&mut out, "sei nal unwrap", check_nal());
-    record(
-        &mut out,
         "jsonl drops absolute coordinates",
         check_jsonl_privacy(),
     );
@@ -1103,35 +617,6 @@ pub fn self_check() -> Vec<(&'static str, bool, String)> {
         check_rate(),
     );
     out
-}
-
-fn wrap_sei(proto: &[u8]) -> Vec<u8> {
-    let mut payload = vec![0x11u8; 16];
-    payload.extend_from_slice(proto);
-    let mut rbsp = vec![5u8, u8::try_from(payload.len()).unwrap_or(0)];
-    rbsp.extend_from_slice(&payload);
-    rbsp.push(0x80);
-    let mut nal = vec![0x00, 0x00, 0x00, 0x01, 0x06];
-    nal.extend_from_slice(&escape_rbsp(&rbsp));
-    nal
-}
-
-fn escape_rbsp(src: &[u8]) -> Vec<u8> {
-    let mut o = Vec::new();
-    let mut z = 0u8;
-    for &b in src {
-        if z == 2 && b <= 3 {
-            o.push(3);
-            z = 0;
-        }
-        o.push(b);
-        z = if b == 0 {
-            z.saturating_add(1).min(2)
-        } else {
-            0
-        };
-    }
-    o
 }
 
 #[cfg(test)]
@@ -1145,43 +630,34 @@ mod tests {
     }
 
     #[test]
-    fn field_16_and_unknown_fields_roundtrip() {
-        let m = SeiMetadata {
-            linear_acceleration_mps2_z: 9.8,
-            ax_known: true,
-            version: 1,
-            ..SeiMetadata::default()
-        };
-        let mut b = encode(&m);
-        assert_eq!(&b[..2], &[0x08, 0x01]);
-        assert_eq!(&b[2..4], &[0x81, 0x01]);
-        b.extend_from_slice(&[0xA0, 0x01, 0x01]);
-        let back = decode(&b).unwrap();
-        assert!((back.linear_acceleration_mps2_z - 9.8).abs() < 1e-12);
-        assert!(back.lat_deg.is_none());
-    }
-
-    #[test]
-    fn gps_on_the_wire_never_comes_back_out() {
-        let mut raw = encode(&sample_frame());
-        raw.push(0x59);
-        raw.extend_from_slice(&12.345f64.to_le_bytes());
-        raw.push(0x61);
-        raw.extend_from_slice(&7.654f64.to_le_bytes());
-        let decoded = decode(&raw).unwrap();
-        assert_eq!(decoded.lat_deg, Some(12.345));
-        assert_eq!(decoded.lon_deg, Some(7.654));
-        let again = decode(&encode(&decoded)).unwrap();
-        assert!(again.lat_deg.is_none() && again.lon_deg.is_none());
-        let text = to_value(&decoded).to_string();
-        assert!(!text.contains("12.345") && !text.contains("7.654"));
-        assert!(!forbidden_line(&text));
-    }
-
-    #[test]
-    fn truncated_and_empty_buffers_fail() {
-        assert_eq!(decode(&[]).unwrap_err().kind, "sei_metadata");
-        assert_eq!(decode(&[0x08]).unwrap_err().kind, "sei_metadata");
-        assert!(decode(&[0x08, 0x01]).is_ok());
+    fn ax_known_only_when_x_is_present() {
+        let y_only = frame_from_value(&json!({"linear_acceleration_mps2_y": 0.4})).unwrap();
+        assert!(!y_only.ax_known);
+        assert!((y_only.linear_acceleration_mps2_y - 0.4).abs() < 1e-12);
+        assert_eq!(y_only.linear_acceleration_mps2_x, 0.0);
+        let z_only = frame_from_value(&json!({"linear_acceleration_mps2": {"z": 9.8}})).unwrap();
+        assert!(!z_only.ax_known);
+        assert!((z_only.linear_acceleration_mps2_z - 9.8).abs() < 1e-12);
+        let x = frame_from_value(&json!({"linear_acceleration_mps2_x": -3.5})).unwrap();
+        assert!(x.ax_known);
+        assert!((x.linear_acceleration_mps2_x + 3.5).abs() < 1e-12);
+        let both = frame_from_value(&json!({
+            "linear_acceleration_mps2": {"y": 0.2, "z": 9.8},
+            "linear_acceleration_mps2_x": -1.0
+        }))
+        .unwrap();
+        assert!(both.ax_known);
+        assert!((both.linear_acceleration_mps2_y - 0.2).abs() < 1e-12);
+        assert!((both.linear_acceleration_mps2_z - 9.8).abs() < 1e-12);
+        assert!(
+            !to_value(&y_only)
+                .to_string()
+                .contains("linear_acceleration")
+        );
+        assert!(
+            to_value(&x)
+                .to_string()
+                .contains("linear_acceleration_mps2_x")
+        );
     }
 }

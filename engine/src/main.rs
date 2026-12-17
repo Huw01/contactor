@@ -6,7 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const USAGE: &str = "usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline]\n       contactor serve [--help]\n       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR]\n       contactor decode-vin <VIN> [--json] | --self-test\n       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] | --self-test\n       contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]";
+const USAGE: &str = "usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline]\n       contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN] [--fake-now SEC]\n       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR] [--name FILE]\n       contactor decode-vin <VIN> [<VIN> ...] [--json] | --self-test\n       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] [--mass KG] [--regen-cap MPS2] | --self-test\n       contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]";
 
 #[derive(Default)]
 struct Args {
@@ -212,5 +212,38 @@ fn follow(e: &mut Engine, path: &Path) -> R<()> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::USAGE;
+
+    fn command_line(usage: &str) -> &str {
+        usage.trim_start_matches("usage: ")
+    }
+
+    #[test]
+    fn usage_lists_every_subcommand_flag() {
+        for part in [
+            contactor::dash::serve::USAGE,
+            contactor::tiles::USAGE,
+            contactor::vin::USAGE,
+            contactor::critical_events::USAGE,
+        ] {
+            assert!(USAGE.contains(command_line(part)), "{part}");
+        }
+        assert!(USAGE.contains("contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]"));
+        assert!(USAGE.contains("--fake-now SEC"));
+        assert!(USAGE.contains("--mass KG"));
+        assert!(USAGE.contains("--regen-cap MPS2"));
+        assert!(USAGE.contains("--tiles-dir DIR"));
+        assert!(USAGE.contains("--name FILE"));
+    }
+
+    #[test]
+    fn readme_includes_the_usage_string() {
+        let readme = include_str!("../README.md");
+        assert!(readme.contains(USAGE), "engine/README.md must include the CLI usage string");
     }
 }
