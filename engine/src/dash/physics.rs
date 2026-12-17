@@ -3,6 +3,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub const MASS: f64 = 2000.0;
+pub const CDA_PRIOR: f64 = 0.58;
+pub const CRR_PRIOR: f64 = 0.0095;
+pub const STACK_CRR: f64 = 0.0092;
 pub const GRAV: f64 = 9.81;
 pub const RHO_REF: f64 = 1.225;
 pub const ETA: f64 = 0.90;
@@ -11,8 +14,6 @@ pub const BASE_AUX_W: f64 = 350.0;
 const HVAC_ON_W: f64 = 1800.0;
 const HVAC_PRE_W: f64 = 3500.0;
 const PACK_HEAT_W: f64 = 2500.0;
-pub const CDA_PRIOR: f64 = 0.58;
-pub const CRR_PRIOR: f64 = 0.0095;
 const STACK_CRUISE_KMH: f64 = 95.0;
 
 pub fn hvac_leaf(state: &str) -> &str {
@@ -203,7 +204,7 @@ pub fn model_stack_wh_km(temp_c: f64) -> Value {
     let (v_kmh, headwind_kmh) = (STACK_CRUISE_KMH, 0.0);
     let v = v_kmh / 3.6;
     let rho = 101000.0 / (287.05 * (temp_c + 273.15));
-    let crr = 0.0092 * (1.0 + 0.0075 * (15.0 - temp_c).max(0.0));
+    let crr = STACK_CRR * (1.0 + 0.0075 * (15.0 - temp_c).max(0.0));
     let va = v + headwind_kmh / 3.6;
     let roll = crr * MASS * GRAV / 3.6;
     let aero = 0.5 * rho * CDA_PRIOR * va * va.abs() / 3.6;

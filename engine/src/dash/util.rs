@@ -1,6 +1,7 @@
 use crate::canonical_json::float_repr;
 use serde_json::Value;
 use std::fmt::Write;
+use std::sync::OnceLock;
 use time::format_description::well_known::Rfc3339;
 use time::format_description::parse as fd;
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, Weekday};
@@ -290,30 +291,184 @@ fn nth_sunday(year: i32, month: Month, n: u8) -> Date {
     first + Duration::days(lead + 7 * (n as i64 - 1))
 }
 
-fn dst_window_utc(year: i32) -> (i64, i64) {
-    let start = PrimitiveDateTime::new(nth_sunday(year, Month::March, 2), Time::from_hms(7, 0, 0).unwrap_or(Time::MIDNIGHT));
-    let end = PrimitiveDateTime::new(nth_sunday(year, Month::November, 1), Time::from_hms(6, 0, 0).unwrap_or(Time::MIDNIGHT));
+fn last_sunday(year: i32, month: Month) -> Date {
+    let (dy, next) = match month {
+        Month::December => (1, Month::January),
+        other => (0, Month::try_from(other as u8 + 1).unwrap_or(Month::January)),
+    };
+    let first_next = Date::from_calendar_date(year + dy, next, 1).unwrap_or(Date::MAX);
+    let last = first_next - Duration::days(1);
+    last - Duration::days(last.weekday().number_days_from_sunday() as i64)
+}
+
+fn na_window(year: i32, std_off: i32) -> (i64, i64) {
+    let start = PrimitiveDateTime::new(nth_sunday(year, Month::March, 2), Time::from_hms(2, 0, 0).unwrap_or(Time::MIDNIGHT));
+    let end = PrimitiveDateTime::new(nth_sunday(year, Month::November, 1), Time::from_hms(1, 0, 0).unwrap_or(Time::MIDNIGHT));
+    (start.assume_utc().unix_timestamp() - i64::from(std_off), end.assume_utc().unix_timestamp() - i64::from(std_off))
+}
+
+fn eu_window(year: i32) -> (i64, i64) {
+    let start = PrimitiveDateTime::new(last_sunday(year, Month::March), Time::from_hms(1, 0, 0).unwrap_or(Time::MIDNIGHT));
+    let end = PrimitiveDateTime::new(last_sunday(year, Month::October), Time::from_hms(1, 0, 0).unwrap_or(Time::MIDNIGHT));
     (start.assume_utc().unix_timestamp(), end.assume_utc().unix_timestamp())
 }
 
-pub fn toronto_offset_secs(ts: i64) -> i32 {
-    let (a, b) = dst_window_utc(utc(ts).year());
-    if a <= ts && ts < b { -4 * 3600 } else { -5 * 3600 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DstRule {
+    NorthAmerica,
+    Europe,
+    None,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CivilZone {
+    pub name: String,
+    pub std_offset_secs: i32,
+    pub dst: DstRule,
+}
+
+static ZONE: OnceLock<CivilZone> = OnceLock::new();
+
+fn active_zone() -> &'static CivilZone {
+    ZONE.get_or_init(CivilZone::toronto)
+}
+
+pub fn install_zone(zone: CivilZone) {
+    let _ = ZONE.set(zone);
+}
+
+pub fn civil_zone_name() -> &'static str {
+    active_zone().name.as_str()
+}
+
+impl CivilZone {
+    pub fn toronto() -> Self {
+        CivilZone { name: "America/Toronto".into(), std_offset_secs: -5 * 3600, dst: DstRule::NorthAmerica }
+    }
+
+    pub fn parse(spec: &str) -> Result<Self, String> {
+        let spec = spec.trim();
+        if spec.is_empty() || spec == "America/Toronto" {
+            return Ok(Self::toronto());
+        }
+        let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
+        if parts.len() != 3 {
+            return Err(format!("time zone must be an IANA name or name,±HH:MM,north_america|europe|none (got {spec:?})"));
+        }
+        let name = parts[0];
+        if !iana_ok(name) {
+            return Err(format!("time zone name must be an IANA token (got {name:?})"));
+        }
+        let dst = match parts[2] {
+            "north_america" => DstRule::NorthAmerica,
+            "europe" => DstRule::Europe,
+            "none" => DstRule::None,
+            other => return Err(format!("dst rule must be north_america, europe, or none (got {other:?})")),
+        };
+        Ok(CivilZone { name: name.to_string(), std_offset_secs: parse_offset(parts[1])?, dst })
+    }
+
+    pub fn offset_secs(&self, ts: i64) -> i32 {
+        let year = utc(ts).year();
+        let inside = match self.dst {
+            DstRule::None => false,
+            DstRule::NorthAmerica => {
+                let (a, b) = na_window(year, self.std_offset_secs);
+                a <= ts && ts < b
+            }
+            DstRule::Europe => {
+                let (a, b) = eu_window(year);
+                a <= ts && ts < b
+            }
+        };
+        if inside { self.std_offset_secs + 3600 } else { self.std_offset_secs }
+    }
+
+    pub fn local(&self, ts: i64) -> OffsetDateTime {
+        utc(ts).to_offset(UtcOffset::from_whole_seconds(self.offset_secs(ts)).unwrap_or(UtcOffset::UTC))
+    }
+
+    pub fn from_local(&self, wall: PrimitiveDateTime) -> i64 {
+        let naive = wall.assume_utc().unix_timestamp();
+        let dst_off = match self.dst {
+            DstRule::None => self.std_offset_secs,
+            DstRule::NorthAmerica | DstRule::Europe => self.std_offset_secs + 3600,
+        };
+        let dst_ts = naive - i64::from(dst_off);
+        if self.offset_secs(dst_ts) == dst_off { dst_ts } else { naive - i64::from(self.std_offset_secs) }
+    }
+
+    pub fn iso_local(&self, ts: i64) -> String {
+        let d = self.local(ts);
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
+            d.year(),
+            d.month() as u8,
+            d.day(),
+            d.hour(),
+            d.minute(),
+            d.second(),
+            offset_str(d.offset().whole_seconds())
+        )
+    }
+
+    pub fn local_date(&self, ts: i64) -> Date {
+        self.local(ts).date()
+    }
+
+    pub fn parse_iso_ts(&self, s: &str) -> Option<i64> {
+        let s = s.trim();
+        if let Ok(d) = OffsetDateTime::parse(s, &Rfc3339) {
+            return Some(d.unix_timestamp());
+        }
+        let with_offset = fd("[year]-[month]-[day]T[hour]:[minute][optional [:[second]]][optional [.[subsecond]]][offset_hour sign:mandatory]:[offset_minute]").ok()?;
+        if let Ok(d) = OffsetDateTime::parse(&s.replacen(' ', "T", 1), &with_offset) {
+            return Some(d.unix_timestamp());
+        }
+        let naive = fd("[year]-[month]-[day]T[hour]:[minute][optional [:[second]]][optional [.[subsecond]]]").ok()?;
+        if let Ok(d) = PrimitiveDateTime::parse(&s.replacen(' ', "T", 1), &naive) {
+            return Some(self.from_local(d));
+        }
+        let date_only = fd("[year]-[month]-[day]").ok()?;
+        Date::parse(s, &date_only).ok().map(|d| self.from_local(PrimitiveDateTime::new(d, Time::MIDNIGHT)))
+    }
+}
+
+fn iana_ok(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.contains('/') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
+}
+
+fn parse_offset(s: &str) -> Result<i32, String> {
+    let (sign, rest) = if let Some(r) = s.strip_prefix('+') {
+        (1i32, r)
+    } else if let Some(r) = s.strip_prefix('-') {
+        (-1, r)
+    } else {
+        return Err(format!("standard offset must look like ±HH:MM (got {s:?})"));
+    };
+    let (hs, ms) = if let Some((h, m)) = rest.split_once(':') {
+        (h, m)
+    } else if rest.len() == 4 && rest.chars().all(|c| c.is_ascii_digit()) {
+        (&rest[..2], &rest[2..])
+    } else if (rest.len() == 1 || rest.len() == 2) && rest.chars().all(|c| c.is_ascii_digit()) {
+        (rest, "00")
+    } else {
+        return Err(format!("standard offset must look like ±HH:MM (got {s:?})"));
+    };
+    let h: i32 = hs.parse().map_err(|_| format!("standard offset must look like ±HH:MM (got {s:?})"))?;
+    let m: i32 = ms.parse().map_err(|_| format!("standard offset must look like ±HH:MM (got {s:?})"))?;
+    if !(0..=18).contains(&h) || !(0..60).contains(&m) || (h == 18 && m != 0) {
+        return Err(format!("standard offset must be within ±18:00 (got {s:?})"));
+    }
+    Ok(sign * (h * 3600 + m * 60))
 }
 
 pub fn local(ts: i64) -> OffsetDateTime {
-    utc(ts).to_offset(UtcOffset::from_whole_seconds(toronto_offset_secs(ts)).unwrap_or(UtcOffset::UTC))
+    active_zone().local(ts)
 }
 
 pub fn from_local(wall: PrimitiveDateTime) -> i64 {
-    let naive = wall.assume_utc().unix_timestamp();
-    let dst = naive + 4 * 3600;
-    let std = naive + 5 * 3600;
-    if toronto_offset_secs(dst) == -4 * 3600 {
-        dst
-    } else {
-        std
-    }
+    active_zone().from_local(wall)
 }
 
 fn offset_str(secs: i32) -> String {
@@ -323,17 +478,7 @@ fn offset_str(secs: i32) -> String {
 }
 
 pub fn iso_local(ts: i64) -> String {
-    let d = local(ts);
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
-        d.year(),
-        d.month() as u8,
-        d.day(),
-        d.hour(),
-        d.minute(),
-        d.second(),
-        offset_str(d.offset().whole_seconds())
-    )
+    active_zone().iso_local(ts)
 }
 
 pub fn iso_utc(ts: i64) -> String {
@@ -342,7 +487,7 @@ pub fn iso_utc(ts: i64) -> String {
 }
 
 pub fn local_date(ts: i64) -> Date {
-    local(ts).date()
+    active_zone().local_date(ts)
 }
 
 pub fn is_weekday(d: Weekday) -> bool {
@@ -350,20 +495,25 @@ pub fn is_weekday(d: Weekday) -> bool {
 }
 
 pub fn parse_iso_ts(s: &str) -> Option<i64> {
-    let s = s.trim();
-    if let Ok(d) = OffsetDateTime::parse(s, &Rfc3339) {
-        return Some(d.unix_timestamp());
+    active_zone().parse_iso_ts(s)
+}
+
+pub fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
     }
-    let with_offset = fd("[year]-[month]-[day]T[hour]:[minute][optional [:[second]]][optional [.[subsecond]]][offset_hour sign:mandatory]:[offset_minute]").ok()?;
-    if let Ok(d) = OffsetDateTime::parse(&s.replacen(' ', "T", 1), &with_offset) {
-        return Some(d.unix_timestamp());
-    }
-    let naive = fd("[year]-[month]-[day]T[hour]:[minute][optional [:[second]]][optional [.[subsecond]]]").ok()?;
-    if let Ok(d) = PrimitiveDateTime::parse(&s.replacen(' ', "T", 1), &naive) {
-        return Some(from_local(d));
-    }
-    let date_only = fd("[year]-[month]-[day]").ok()?;
-    Date::parse(s, &date_only).ok().map(|d| from_local(PrimitiveDateTime::new(d, Time::MIDNIGHT)))
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -451,13 +601,31 @@ mod tests {
 
     #[test]
     fn toronto_local_time_follows_north_american_dst() {
-        assert_eq!(iso_local(1765552020), "2025-12-12T10:07:00-05:00");
-        assert_eq!(iso_local(1752336000), "2025-07-12T12:00:00-04:00");
-        assert_eq!(iso_local(1741503600), "2025-03-09T03:00:00-04:00");
-        assert_eq!(iso_local(1741503599), "2025-03-09T01:59:59-05:00");
+        let z = CivilZone::toronto();
+        assert_eq!(z, CivilZone::parse("America/Toronto").unwrap());
+        assert_eq!(z, CivilZone::parse("America/Toronto,-05:00,north_america").unwrap());
+        for ts in [1765552020, 1752336000, 1741503600, 1741503599] {
+            assert_eq!(iso_local(ts), z.iso_local(ts));
+        }
+        assert_eq!(z.iso_local(1765552020), "2025-12-12T10:07:00-05:00");
+        assert_eq!(z.iso_local(1752336000), "2025-07-12T12:00:00-04:00");
+        assert_eq!(z.iso_local(1741503600), "2025-03-09T03:00:00-04:00");
+        assert_eq!(z.iso_local(1741503599), "2025-03-09T01:59:59-05:00");
         assert_eq!(iso_utc(0), "1970-01-01T00:00:00+00:00");
-        assert_eq!(parse_iso_ts("2025-12-13T04:00:00+00:00"), Some(1765598400));
+        assert_eq!(z.parse_iso_ts("2025-12-13T04:00:00+00:00"), Some(1765598400));
         assert_eq!(parse_iso_ts("not a time"), None);
+        let la = CivilZone::parse("America/Los_Angeles,-08:00,north_america").unwrap();
+        assert_eq!(la.iso_local(1752336000), "2025-07-12T09:00:00-07:00");
+        assert_eq!(la.iso_local(1765552020), "2025-12-12T07:07:00-08:00");
+        let berlin = CivilZone::parse("Europe/Berlin,+01:00,europe").unwrap();
+        assert_eq!(berlin.iso_local(1752336000), "2025-07-12T18:00:00+02:00");
+        assert_eq!(berlin.iso_local(1765552020), "2025-12-12T16:07:00+01:00");
+        let shanghai = CivilZone::parse("Asia/Shanghai,+08:00,none").unwrap();
+        assert_eq!(shanghai.iso_local(1752336000), "2025-07-13T00:00:00+08:00");
+        assert_eq!(shanghai.iso_local(1765552020), "2025-12-12T23:07:00+08:00");
+        assert!(CivilZone::parse("Europe/Berlin").is_err());
+        assert!(CivilZone::parse("Europe/Berlin,+01:00,moon").is_err());
+        assert_eq!(percent_decode("a%2Fb%20c%zz"), "a/b c%zz");
     }
 
     #[test]

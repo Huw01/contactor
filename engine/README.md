@@ -23,7 +23,7 @@ fleet-telemetry `logs/server.log` -> **contactor** -> `raw_telemetry.db` (SQLite
 
 ```
 usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline]
-       contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN] [--fake-now SEC]
+       contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN] [--tz NAME|NAME,±HH:MM,north_america|europe|none] [--fake-now SEC]
        contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR] [--name FILE]
        contactor decode-vin <VIN> [<VIN> ...] [--json] | --self-test
        contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] [--mass KG] [--regen-cap MPS2] | --self-test
