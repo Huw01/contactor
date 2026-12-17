@@ -817,8 +817,8 @@
         ],
         "additionalProperties": false
        },
-       "minItems": 15,
-       "maxItems": 15
+       "minItems": 17,
+       "maxItems": 17
       },
       "invariants_catalog": {
        "type": "array",

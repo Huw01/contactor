@@ -45,6 +45,7 @@ gate "cargo clippy --all-targets -- -D warnings" bash -c 'cd engine && cargo cli
 gate "cargo test --locked"                       bash -c 'cd engine && cargo test --locked'
 gate "physics/kernel + dashcam" scripts/verify-kernel.sh
 gate "scripts/lint-invariants.sh"                scripts/lint-invariants.sh
+gate "scripts/check-statechart-sync.py"          python3 scripts/check-statechart-sync.py
 gate "scripts/check-api-schema.py (fixture)"     python3 scripts/check-api-schema.py
 gate "scripts/check-public-fixtures.py"         python3 scripts/check-public-fixtures.py
 gate "scripts/verify-insights.sh"                scripts/verify-insights.sh

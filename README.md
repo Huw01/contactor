@@ -101,7 +101,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `engine/` | The one native `contactor` binary: ingest (`server.log` into SQLite), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`, `contactor dashcam`. |
 | `dashboard/` | Lab (`/`), Drives (`/drives`), Cockpit, Consumer, Wiki, Ride Replay (`/replay`), and Dashcam (`/dashcam`). `api/` holds the contract, JSON schema, and replay fixture. Pages are embedded in the binary at build time. |
 | `dashcam/` | Dashcam MP4 SEI parser. Native library for the CLI and `wasm32-unknown-unknown` for `/dashcam`. |
-| `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 157 states, 0 violations. |
+| `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 312 states, 0 violations. |
 | `formal/layers/contactor-precharge/` | HV contactor and precharge TLA+ layer. |
 | `formal/brake-economics/` | Friction-versus-regen bookkeeping, checked by TLC. |
 | `formal/physics/` | Lean 4 development of the champion longitudinal model. |
