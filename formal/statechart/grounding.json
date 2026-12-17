@@ -20,6 +20,8 @@
       "NoDeadlock"
     ],
     "violations": 0,
+    "mutants_caught": 8,
+    "mutants_total": 8,
     "result": "Model checking completed. No error has been found."
   },
   "live_readings": {
