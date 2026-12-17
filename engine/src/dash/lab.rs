@@ -1,8 +1,8 @@
 use super::util::{iso_local, rnd};
+use contactor_physics::{kept_indices, LocalMeters, EARTH_R_M};
 use serde_json::{Map, Value, json};
 
-pub const STRIP_M: f64 = 500.0;
-const EARTH_R_M: f64 = 6_378_137.0;
+pub use contactor_physics::STRIP_M;
 
 pub struct Fix {
     pub ts: i64,
@@ -201,28 +201,16 @@ pub fn kept_track(points: &[TrackPoint]) -> Vec<TrackPoint> {
     }
     let origin = (points[0].lat, points[0].lon);
     let lat0 = origin.0.to_radians();
-    let mut east = Vec::with_capacity(points.len());
-    let mut north = Vec::with_capacity(points.len());
-    for p in points {
-        east.push((p.lon - origin.1).to_radians() * EARTH_R_M * lat0.cos());
-        north.push((p.lat - origin.0).to_radians() * EARTH_R_M);
-    }
-    let mut s = Vec::with_capacity(points.len());
-    s.push(0.0);
-    for i in 1..points.len() {
-        let de = east[i] - east[i - 1];
-        let dn = north[i] - north[i - 1];
-        s.push(s[i - 1] + de.hypot(dn));
-    }
-    let total = s[s.len() - 1];
-    if total < STRIP_M * 2.0 {
-        return Vec::new();
-    }
-    points
+    let local: Vec<LocalMeters> = points
         .iter()
-        .enumerate()
-        .filter(|(i, _)| s[*i] + 1e-6 >= STRIP_M && s[*i] <= total - STRIP_M + 1e-6)
-        .map(|(_, p)| TrackPoint { lat: p.lat, lon: p.lon, t_s: p.t_s })
+        .map(|p| LocalMeters {
+            east_m: (p.lon - origin.1).to_radians() * EARTH_R_M * lat0.cos(),
+            north_m: (p.lat - origin.0).to_radians() * EARTH_R_M,
+        })
+        .collect();
+    kept_indices(&local)
+        .into_iter()
+        .map(|i| TrackPoint { lat: points[i].lat, lon: points[i].lon, t_s: points[i].t_s })
         .collect()
 }
 

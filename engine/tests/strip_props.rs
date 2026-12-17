@@ -1,4 +1,4 @@
-use contactor::dash::lab::{kept_track, TrackPoint, STRIP_M};
+use contactor::dash::lab::{kept_track, track_doc, TrackPoint, STRIP_M};
 use contactor_physics::{end_strip_indices, strip_local, LocalMeters};
 
 const EARTH_R_M: f64 = 6_378_137.0;
@@ -108,6 +108,8 @@ fn unstripped(local: &[LocalMeters]) -> Vec<LocalMeters> {
 
 #[test]
 fn three_strips_keep_the_same_window_and_local_output_starts_at_origin() {
+    assert!((STRIP_M - 500.0).abs() < 1e-12);
+    assert_eq!(track_doc("replay", true, "vkSYN", "a", &[])["strip_m"].as_i64(), Some(500));
     for local in tracks() {
         assert!(window_holds(&local, &end_strip_indices(&local)), "replay indices");
         let kept = strip_local(&local);
