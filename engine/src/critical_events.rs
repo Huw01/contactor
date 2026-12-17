@@ -1140,7 +1140,7 @@ fn check_merge() -> Result<(), String> {
             t_s: 0.0,
             speed_mps: Some(15.0),
             ax_mps2: Some(0.0),
-            autopilot: Some(AutopilotState::Inactive),
+            autopilot: Some(AutopilotState::None),
             ..TelemetrySample::default()
         },
         TelemetrySample {
@@ -1155,7 +1155,7 @@ fn check_merge() -> Result<(), String> {
             t_s: 12.0,
             speed_mps: Some(15.0),
             ax_mps2: Some(0.0),
-            autopilot: Some(AutopilotState::Inactive),
+            autopilot: Some(AutopilotState::None),
             ..TelemetrySample::default()
         },
         TelemetrySample {
@@ -1250,7 +1250,7 @@ fn check_autopilot() -> Result<(), String> {
             t_s: 5.0,
             speed_mps: Some(15.0),
             ax_mps2: Some(0.0),
-            autopilot: Some(AutopilotState::Inactive),
+            autopilot: Some(AutopilotState::None),
             brake: Some(false),
             ..TelemetrySample::default()
         },

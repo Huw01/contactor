@@ -1,13 +1,14 @@
 use crate::canonical_json::float_repr;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::fmt::Write;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use time::format_description::well_known::Rfc3339;
 use time::format_description::parse as fd;
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, Weekday};
 
 pub use crate::engine::MI;
-pub const LIVE_FLOOR_V: f64 = 200.0;
 pub const HV_FLOOR_V: f64 = 330.0;
 
 #[derive(Debug)]
@@ -42,36 +43,8 @@ impl From<std::io::Error> for DashError {
 
 pub type DR<T> = Result<T, DashError>;
 
-struct StackBuf {
-    b: [u8; 64],
-    n: usize,
-}
-
-impl Write for StackBuf {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let end = self.n + s.len();
-        let dst = self.b.get_mut(self.n..end).ok_or(std::fmt::Error)?;
-        dst.copy_from_slice(s.as_bytes());
-        self.n = end;
-        Ok(())
-    }
-}
-
-pub fn rnd(x: f64, n: usize) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    let mut buf = StackBuf { b: [0; 64], n: 0 };
-    if write!(buf, "{x:.n$}").is_ok() {
-        if let Ok(s) = std::str::from_utf8(&buf.b[..buf.n]) {
-            return s.parse().unwrap_or(x);
-        }
-    }
-    format!("{x:.n$}").parse().unwrap_or(x)
-}
-
 pub fn rnd_opt(x: Option<f64>, n: usize) -> Option<f64> {
-    x.map(|v| rnd(v, n))
+    x.map(|v| crate::domain::round_ties_even(v, n))
 }
 
 pub fn fsum<I: IntoIterator<Item = f64>>(it: I) -> f64 {
@@ -240,7 +213,7 @@ pub fn bearing_deg(a: (f64, f64), b: (f64, f64)) -> f64 {
 pub fn band_of(v: Option<f64>) -> &'static str {
     match v {
         None => "unknown",
-        Some(x) if x < LIVE_FLOOR_V => "collapsed",
+        Some(x) if crate::domain::PackVoltageReading::classify(x).contactors_open() => "collapsed",
         Some(x) if x < HV_FLOOR_V => "ramping",
         Some(_) => "nominal",
     }
@@ -329,6 +302,31 @@ pub enum DstRule {
     NorthAmerica,
     Europe,
     None,
+    Posix,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PosixWhen {
+    month: u8,
+    week: u8,
+    wday: u8,
+    secs: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PosixRule {
+    dst_offset_secs: i32,
+    start: PosixWhen,
+    end: PosixWhen,
+}
+
+impl PosixRule {
+    fn covers(&self, std_off: i32, ts: i64) -> bool {
+        let year = utc(ts).year();
+        let start = when_utc(year, &self.start, std_off);
+        let end = when_utc(year, &self.end, self.dst_offset_secs);
+        if start <= end { start <= ts && ts < end } else { ts < end || ts >= start }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,30 +334,74 @@ pub struct CivilZone {
     pub name: String,
     pub std_offset_secs: i32,
     pub dst: DstRule,
+    rule: Option<PosixRule>,
 }
 
-static ZONE: OnceLock<CivilZone> = OnceLock::new();
+thread_local! {
+    static PINNED: RefCell<Option<CivilZone>> = const { RefCell::new(None) };
+}
 
-fn active_zone() -> &'static CivilZone {
-    ZONE.get_or_init(CivilZone::toronto)
+static HOST: OnceLock<CivilZone> = OnceLock::new();
+static INSTALLED: Mutex<Option<CivilZone>> = Mutex::new(None);
+
+pub struct ZonePin {
+    prev: Option<CivilZone>,
+}
+
+impl Drop for ZonePin {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        PINNED.with(|p| *p.borrow_mut() = prev);
+    }
+}
+
+pub fn pin_zone(zone: CivilZone) -> ZonePin {
+    ZonePin { prev: PINNED.with(|p| p.borrow_mut().replace(zone)) }
+}
+
+fn installed_slot() -> std::sync::MutexGuard<'static, Option<CivilZone>> {
+    INSTALLED.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 pub fn install_zone(zone: CivilZone) {
-    let _ = ZONE.set(zone);
+    *installed_slot() = Some(zone.clone());
+    PINNED.with(|p| *p.borrow_mut() = Some(zone));
 }
 
-pub fn civil_zone_name() -> &'static str {
-    active_zone().name.as_str()
+fn active_zone() -> CivilZone {
+    if let Some(z) = PINNED.with(|p| p.borrow().clone()) {
+        return z;
+    }
+    if let Some(z) = installed_slot().as_ref().cloned() {
+        return z;
+    }
+    HOST.get_or_init(CivilZone::host).clone()
+}
+
+pub fn civil_zone_name() -> String {
+    active_zone().name
 }
 
 impl CivilZone {
+    fn bare(name: &str, std_offset_secs: i32, dst: DstRule) -> Self {
+        CivilZone { name: name.into(), std_offset_secs, dst, rule: None }
+    }
+
+    pub fn utc() -> Self {
+        Self::bare("UTC", 0, DstRule::None)
+    }
+
     pub fn toronto() -> Self {
-        CivilZone { name: "America/Toronto".into(), std_offset_secs: -5 * 3600, dst: DstRule::NorthAmerica }
+        Self::bare("America/Toronto", -5 * 3600, DstRule::NorthAmerica)
+    }
+
+    pub fn host() -> Self {
+        system_host_zone()
     }
 
     pub fn parse(spec: &str) -> Result<Self, String> {
         let spec = spec.trim();
-        if spec.is_empty() || spec == "America/Toronto" {
+        if spec == "America/Toronto" {
             return Ok(Self::toronto());
         }
         let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
@@ -376,13 +418,26 @@ impl CivilZone {
             "none" => DstRule::None,
             other => return Err(format!("dst rule must be north_america, europe, or none (got {other:?})")),
         };
-        Ok(CivilZone { name: name.to_string(), std_offset_secs: parse_offset(parts[1])?, dst })
+        Ok(Self::bare(name, parse_offset(parts[1])?, dst))
+    }
+
+    fn daylight_offset_secs(&self) -> i32 {
+        if let Some(rule) = &self.rule {
+            return rule.dst_offset_secs;
+        }
+        match self.dst {
+            DstRule::None | DstRule::Posix => self.std_offset_secs,
+            DstRule::NorthAmerica | DstRule::Europe => self.std_offset_secs + 3600,
+        }
     }
 
     pub fn offset_secs(&self, ts: i64) -> i32 {
+        if let Some(rule) = &self.rule {
+            return if rule.covers(self.std_offset_secs, ts) { rule.dst_offset_secs } else { self.std_offset_secs };
+        }
         let year = utc(ts).year();
         let inside = match self.dst {
-            DstRule::None => false,
+            DstRule::None | DstRule::Posix => false,
             DstRule::NorthAmerica => {
                 let (a, b) = na_window(year, self.std_offset_secs);
                 a <= ts && ts < b
@@ -401,10 +456,7 @@ impl CivilZone {
 
     pub fn from_local(&self, wall: PrimitiveDateTime) -> i64 {
         let naive = wall.assume_utc().unix_timestamp();
-        let dst_off = match self.dst {
-            DstRule::None => self.std_offset_secs,
-            DstRule::NorthAmerica | DstRule::Europe => self.std_offset_secs + 3600,
-        };
+        let dst_off = self.daylight_offset_secs();
         let dst_ts = naive - i64::from(dst_off);
         if self.offset_secs(dst_ts) == dst_off { dst_ts } else { naive - i64::from(self.std_offset_secs) }
     }
@@ -474,6 +526,269 @@ fn parse_offset(s: &str) -> Result<i32, String> {
     Ok(sign * (h * 3600 + m * 60))
 }
 
+fn nth_wday(year: i32, month: Month, week: u8, wday: u8) -> Date {
+    let first = Date::from_calendar_date(year, month, 1).unwrap_or(Date::MIN);
+    let lead = (i64::from(wday) + 7 - i64::from(first.weekday().number_days_from_sunday())) % 7;
+    let mut date = first + Duration::days(lead + 7 * (i64::from(week) - 1));
+    if date.month() != month {
+        date -= Duration::days(7);
+    }
+    date
+}
+
+fn when_utc(year: i32, when: &PosixWhen, offset_before: i32) -> i64 {
+    let month = Month::try_from(when.month).unwrap_or(Month::January);
+    let midnight = PrimitiveDateTime::new(nth_wday(year, month, when.week, when.wday), Time::MIDNIGHT).assume_utc().unix_timestamp();
+    midnight + i64::from(when.secs) - i64::from(offset_before)
+}
+
+struct Px<'a> {
+    s: &'a str,
+}
+
+impl<'a> Px<'a> {
+    fn eat(&mut self, c: char) -> bool {
+        if let Some(rest) = self.s.strip_prefix(c) {
+            self.s = rest;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn digits(&mut self, max: usize) -> Option<i32> {
+        let n = self.s.chars().take_while(|c| c.is_ascii_digit()).count();
+        if n == 0 || n > max {
+            return None;
+        }
+        let v = self.s[..n].parse().ok()?;
+        self.s = &self.s[n..];
+        Some(v)
+    }
+
+    fn name(&mut self) -> Option<&'a str> {
+        if let Some(rest) = self.s.strip_prefix('<') {
+            let end = rest.find('>')?;
+            if end == 0 {
+                return None;
+            }
+            let name = &rest[..end];
+            self.s = &rest[end + 1..];
+            return Some(name);
+        }
+        let n = self.s.find(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-' | ','))?;
+        if n < 3 {
+            return None;
+        }
+        let name = &self.s[..n];
+        self.s = &self.s[n..];
+        Some(name)
+    }
+
+    fn has_hms(&self) -> bool {
+        let s = self.s.strip_prefix('+').or_else(|| self.s.strip_prefix('-')).unwrap_or(self.s);
+        s.chars().next().is_some_and(|c| c.is_ascii_digit())
+    }
+
+    fn hms_secs(&mut self) -> Option<i32> {
+        let neg = self.eat('-');
+        if !neg {
+            self.eat('+');
+        }
+        let h = self.digits(3)?;
+        if h > 167 {
+            return None;
+        }
+        let mut secs = h * 3600;
+        if self.eat(':') {
+            let m = self.digits(2)?;
+            if m > 59 {
+                return None;
+            }
+            secs += m * 60;
+            if self.eat(':') {
+                let s = self.digits(2)?;
+                if s > 59 {
+                    return None;
+                }
+                secs += s;
+            }
+        }
+        Some(if neg { -secs } else { secs })
+    }
+
+    fn trans(&mut self) -> Option<PosixWhen> {
+        if !self.eat('M') {
+            return None;
+        }
+        let month = self.digits(2)?;
+        if !self.eat('.') {
+            return None;
+        }
+        let week = self.digits(1)?;
+        if !self.eat('.') {
+            return None;
+        }
+        let wday = self.digits(1)?;
+        let secs = if self.eat('/') { self.hms_secs()? } else { 2 * 3600 };
+        if !(1..=12).contains(&month) || !(1..=5).contains(&week) || !(0..=6).contains(&wday) {
+            return None;
+        }
+        Some(PosixWhen { month: month as u8, week: week as u8, wday: wday as u8, secs })
+    }
+}
+
+fn parse_posix(text: &str) -> Option<(i32, Option<PosixRule>)> {
+    let mut p = Px { s: text.trim() };
+    let _std_name = p.name()?;
+    let std_off = -p.hms_secs()?;
+    if p.s.is_empty() {
+        return Some((std_off, None));
+    }
+    let _dst_name = p.name()?;
+    let dst_off = if p.has_hms() { -p.hms_secs()? } else { std_off + 3600 };
+    if !p.eat(',') {
+        return None;
+    }
+    let start = p.trans()?;
+    if !p.eat(',') {
+        return None;
+    }
+    let end = p.trans()?;
+    if !p.s.is_empty() {
+        return None;
+    }
+    Some((std_off, Some(PosixRule { dst_offset_secs: dst_off, start, end })))
+}
+
+fn fits_na(std_off: i32, rule: &PosixRule) -> bool {
+    rule.dst_offset_secs == std_off + 3600
+        && rule.start.month == 3
+        && rule.start.week == 2
+        && rule.start.wday == 0
+        && rule.start.secs == 7200
+        && rule.end.month == 11
+        && rule.end.week == 1
+        && rule.end.wday == 0
+        && rule.end.secs == 7200
+}
+
+fn fits_eu(std_off: i32, rule: &PosixRule) -> bool {
+    rule.dst_offset_secs == std_off + 3600
+        && rule.start.month == 3
+        && rule.start.week == 5
+        && rule.start.wday == 0
+        && rule.start.secs == 3600 + std_off
+        && rule.end.month == 10
+        && rule.end.week == 5
+        && rule.end.wday == 0
+        && rule.end.secs == 3600 + rule.dst_offset_secs
+}
+
+fn zone_from_posix_text(name: &str, posix: &str) -> Option<CivilZone> {
+    let (std_off, rule) = parse_posix(posix)?;
+    match rule {
+        None => Some(CivilZone::bare(name, std_off, DstRule::None)),
+        Some(r) if fits_na(std_off, &r) => Some(CivilZone::bare(name, std_off, DstRule::NorthAmerica)),
+        Some(r) if fits_eu(std_off, &r) => Some(CivilZone::bare(name, std_off, DstRule::Europe)),
+        Some(r) => Some(CivilZone { name: name.into(), std_offset_secs: std_off, dst: DstRule::Posix, rule: Some(r) }),
+    }
+}
+
+fn tzif_posix(bytes: &[u8]) -> Option<&str> {
+    let line = bytes.rsplit(|b| *b == b'\n').find(|part| !part.is_empty())?;
+    let text = std::str::from_utf8(line).ok()?;
+    if text.starts_with("TZif") { None } else { Some(text) }
+}
+
+fn is_utc_name(name: &str) -> bool {
+    matches!(name, "UTC" | "GMT" | "GMT0" | "Etc/UTC" | "Etc/GMT" | "Etc/GMT0")
+}
+
+fn safe_zone_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.contains("..")
+        && !name.starts_with('/')
+        && !name.starts_with('.')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
+}
+
+fn zoneinfo_name(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    let mut rest = text.rsplit_once("zoneinfo/")?.1;
+    if let Some(r) = rest.strip_prefix("posix/") {
+        rest = r;
+    }
+    if let Some(r) = rest.strip_prefix("right/") {
+        rest = r;
+    }
+    if !safe_zone_name(rest) {
+        return None;
+    }
+    Some(rest.to_string())
+}
+
+fn zone_from_iana(name: &str, read: &impl Fn(&Path) -> Option<Vec<u8>>) -> Option<CivilZone> {
+    if !safe_zone_name(name) {
+        return None;
+    }
+    if name == "America/Toronto" {
+        return Some(CivilZone::toronto());
+    }
+    if is_utc_name(name) {
+        return Some(CivilZone::bare(name, 0, DstRule::None));
+    }
+    let bytes = read(&Path::new("/usr/share/zoneinfo").join(name))?;
+    zone_from_posix_text(name, tzif_posix(&bytes)?)
+}
+
+fn zone_from_path(path: &Path, read: &impl Fn(&Path) -> Option<Vec<u8>>) -> Option<CivilZone> {
+    let name = zoneinfo_name(path)?;
+    if name == "America/Toronto" {
+        return Some(CivilZone::toronto());
+    }
+    if is_utc_name(&name) {
+        return Some(CivilZone::bare(&name, 0, DstRule::None));
+    }
+    let bytes = read(path).or_else(|| read(&Path::new("/usr/share/zoneinfo").join(&name)))?;
+    zone_from_posix_text(&name, tzif_posix(&bytes)?)
+}
+
+fn zone_from_tz_value(spec: &str, read: &impl Fn(&Path) -> Option<Vec<u8>>) -> Option<CivilZone> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        return Some(CivilZone::utc());
+    }
+    if let Some(rest) = spec.strip_prefix(':') {
+        let rest = rest.trim();
+        if rest.starts_with('/') {
+            return zone_from_path(Path::new(rest), read);
+        }
+        return zone_from_iana(rest, read);
+    }
+    if safe_zone_name(spec) && (spec.contains('/') || is_utc_name(spec)) {
+        return zone_from_iana(spec, read);
+    }
+    zone_from_posix_text(spec, spec)
+}
+
+fn host_zone(tz_env: Option<&str>, localtime: Option<&Path>, read: &impl Fn(&Path) -> Option<Vec<u8>>) -> CivilZone {
+    if let Some(spec) = tz_env {
+        return zone_from_tz_value(spec, read).unwrap_or_else(CivilZone::utc);
+    }
+    if let Some(path) = localtime {
+        return zone_from_path(path, read).unwrap_or_else(CivilZone::utc);
+    }
+    CivilZone::utc()
+}
+
+fn system_host_zone() -> CivilZone {
+    let tz = std::env::var("TZ").ok();
+    let link = std::fs::read_link("/etc/localtime").ok().map(|p| if p.is_absolute() { p } else { PathBuf::from("/etc").join(p) });
+    host_zone(tz.as_deref(), link.as_deref(), &|p| std::fs::read(p).ok())
+}
+
 pub fn local(ts: i64) -> OffsetDateTime {
     active_zone().local(ts)
 }
@@ -490,11 +805,6 @@ fn offset_str(secs: i32) -> String {
 
 pub fn iso_local(ts: i64) -> String {
     active_zone().iso_local(ts)
-}
-
-pub fn iso_utc(ts: i64) -> String {
-    let d = utc(ts);
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00", d.year(), d.month() as u8, d.day(), d.hour(), d.minute(), d.second())
 }
 
 pub fn local_date(ts: i64) -> Date {
@@ -530,7 +840,9 @@ pub fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::{iso, round_ties_even};
     use serde_json::json;
+    use std::path::Path;
 
     #[test]
     fn on_txt_treats_stateoff_and_unknown_as_off() {
@@ -559,10 +871,10 @@ mod tests {
 
     #[test]
     fn python_round_is_half_even_on_the_exact_binary_value() {
-        assert_eq!(rnd(0.125, 2), 0.12);
-        assert_eq!(rnd(2.675, 2), 2.67);
-        assert_eq!(rnd(2.5, 0), 2.0);
-        assert!(rnd(f64::NAN, 2).is_nan());
+        assert_eq!(round_ties_even(0.125, 2), 0.12);
+        assert_eq!(round_ties_even(2.675, 2), 2.67);
+        assert_eq!(round_ties_even(2.5, 0), 2.0);
+        assert!(round_ties_even(f64::NAN, 2).is_nan());
     }
 
     #[test]
@@ -579,7 +891,7 @@ mod tests {
         for x in xs.into_iter().filter(|x| x.is_finite()) {
             for n in 0..9 {
                 let want: f64 = format!("{x:.n$}").parse().unwrap_or(x);
-                assert_eq!(rnd(x, n).to_bits(), want.to_bits(), "{x:e} {n}");
+                assert_eq!(round_ties_even(x, n).to_bits(), want.to_bits(), "{x:e} {n}");
             }
         }
     }
@@ -614,8 +926,10 @@ mod tests {
     #[test]
     fn toronto_local_time_follows_north_american_dst() {
         let z = CivilZone::toronto();
+        let _pin = pin_zone(z.clone());
         assert_eq!(z, CivilZone::parse("America/Toronto").unwrap());
         assert_eq!(z, CivilZone::parse("America/Toronto,-05:00,north_america").unwrap());
+        assert!(CivilZone::parse("").is_err());
         for ts in [1765552020, 1752336000, 1741503600, 1741503599] {
             assert_eq!(iso_local(ts), z.iso_local(ts));
         }
@@ -623,7 +937,7 @@ mod tests {
         assert_eq!(z.iso_local(1752336000), "2025-07-12T12:00:00-04:00");
         assert_eq!(z.iso_local(1741503600), "2025-03-09T03:00:00-04:00");
         assert_eq!(z.iso_local(1741503599), "2025-03-09T01:59:59-05:00");
-        assert_eq!(iso_utc(0), "1970-01-01T00:00:00+00:00");
+        assert_eq!(iso(0), "1970-01-01T00:00:00+00:00");
         assert_eq!(z.parse_iso_ts("2025-12-13T04:00:00+00:00"), Some(1765598400));
         assert_eq!(parse_iso_ts("not a time"), None);
         let la = CivilZone::parse("America/Los_Angeles,-08:00,north_america").unwrap();
@@ -638,6 +952,52 @@ mod tests {
         assert!(CivilZone::parse("Europe/Berlin").is_err());
         assert!(CivilZone::parse("Europe/Berlin,+01:00,moon").is_err());
         assert_eq!(percent_decode("a%2Fb%20c%zz"), "a/b c%zz");
+        assert_eq!(band_of(Some(199.99)), "collapsed");
+        assert_eq!(band_of(Some(crate::domain::MIN_PACK_VOLTAGE_V)), "ramping");
+        assert!(crate::domain::PackVoltageReading::classify(199.99).contactors_open());
+        assert!(!crate::domain::PackVoltageReading::classify(crate::domain::MIN_PACK_VOLTAGE_V).contactors_open());
+    }
+
+    #[test]
+    fn host_zone_reads_tz_then_the_localtime_symlink_then_utc() {
+        let none = |_: &Path| None;
+        assert_eq!(host_zone(None, None, &none), CivilZone::utc());
+        assert_eq!(host_zone(Some(""), None, &none), CivilZone::utc());
+        assert_eq!(host_zone(Some("America/Toronto"), None, &none), CivilZone::toronto());
+        assert_eq!(host_zone(None, Some(Path::new("/usr/share/zoneinfo/America/Toronto")), &none), CivilZone::toronto());
+        assert_eq!(host_zone(None, Some(Path::new("/usr/share/zoneinfo/posix/America/Toronto")), &none), CivilZone::toronto());
+        assert_eq!(host_zone(Some("Etc/UTC"), None, &none).name, "Etc/UTC");
+        assert_eq!(host_zone(Some("Etc/UTC"), None, &none).std_offset_secs, 0);
+        assert_eq!(host_zone(Some("not a zone"), None, &none), CivilZone::utc());
+        assert_eq!(host_zone(None, Some(Path::new("/etc/localtime")), &none), CivilZone::utc());
+        let berlin_file = b"\nCET-1CEST,M3.5.0,M10.5.0/3\n";
+        let berlin = host_zone(Some("Europe/Berlin"), None, &|p| {
+            assert_eq!(p, Path::new("/usr/share/zoneinfo/Europe/Berlin"));
+            Some(berlin_file.to_vec())
+        });
+        assert_eq!(berlin, CivilZone::parse("Europe/Berlin,+01:00,europe").unwrap());
+        assert_eq!(zone_from_posix_text("America/Toronto", "EST5EDT,M3.2.0,M11.1.0").unwrap(), CivilZone::toronto());
+        assert_eq!(
+            zone_from_posix_text("America/Los_Angeles", "PST8PDT,M3.2.0,M11.1.0").unwrap(),
+            CivilZone::parse("America/Los_Angeles,-08:00,north_america").unwrap()
+        );
+        assert_eq!(
+            zone_from_posix_text("Europe/London", "GMT0BST,M3.5.0/1,M10.5.0/2").unwrap(),
+            CivilZone::parse("Europe/London,+00:00,europe").unwrap()
+        );
+        assert_eq!(zone_from_posix_text("Asia/Shanghai", "CST-8").unwrap(), CivilZone::parse("Asia/Shanghai,+08:00,none").unwrap());
+        let sydney = zone_from_posix_text("Australia/Sydney", "AEST-10AEDT,M10.1.0,M4.1.0/3").unwrap();
+        assert_eq!(sydney.name, "Australia/Sydney");
+        assert_eq!(sydney.dst, DstRule::Posix);
+        assert_eq!(sydney.iso_local(1752336000), "2025-07-13T02:00:00+10:00");
+        assert_eq!(sydney.iso_local(1736899200), "2025-01-15T11:00:00+11:00");
+        assert_eq!(sydney.iso_local(1759593599), "2025-10-05T01:59:59+10:00");
+        assert_eq!(sydney.iso_local(1759593600), "2025-10-05T03:00:00+11:00");
+        assert_eq!(sydney.iso_local(1743868799), "2025-04-06T02:59:59+11:00");
+        assert_eq!(sydney.iso_local(1743868800), "2025-04-06T02:00:00+10:00");
+        let _la = pin_zone(CivilZone::parse("America/Los_Angeles,-08:00,north_america").unwrap());
+        assert_eq!(iso_local(1752336000), "2025-07-12T09:00:00-07:00");
+        assert_eq!(civil_zone_name(), "America/Los_Angeles");
     }
 
     #[test]

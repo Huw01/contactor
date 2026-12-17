@@ -1,4 +1,5 @@
-use super::util::{iso_local, rnd};
+use super::util::iso_local;
+use crate::domain::round_ties_even;
 use contactor_physics::{kept_indices, LocalMeters, EARTH_R_M};
 use serde_json::{Map, Value, json};
 
@@ -69,7 +70,7 @@ pub fn coordinates_policy(omit: bool, synthetic: bool) -> &'static str {
 
 fn num(v: Option<f64>, n: usize) -> Value {
     match v.filter(|x| x.is_finite()) {
-        Some(x) => json!(rnd(x, n)),
+        Some(x) => json!(round_ties_even(x, n)),
         None => Value::Null,
     }
 }
@@ -84,8 +85,8 @@ pub fn car_doc(c: &CarIn<'_>) -> Value {
         Value::Null
     } else if let Some(f) = c.fix.as_ref() {
         json!({
-            "lat": rnd(f.lat, 6),
-            "lon": rnd(f.lon, 6),
+            "lat": round_ties_even(f.lat, 6),
+            "lon": round_ties_even(f.lon, 6),
             "as_of_ts": f.ts,
             "stale_sec": c.as_of_ts.saturating_sub(f.ts).max(0),
             "label": f.label,
@@ -151,7 +152,7 @@ pub fn envelope(mode: &str, synthetic: bool, omit: bool, key: &str, rows: Vec<Va
 pub fn charge_view(session: &Value, alias: &str, location: Value, synthetic: bool) -> Value {
     let started = session.get("started_ts").and_then(Value::as_i64).unwrap_or(0);
     let ended = session.get("ended_ts").and_then(Value::as_i64);
-    let dur = ended.map(|e| rnd((e - started).max(0) as f64 / 60.0, 1));
+    let dur = ended.map(|e| round_ties_even((e - started).max(0) as f64 / 60.0, 1));
     let mut out = session.clone();
     if let Value::Object(ref mut m) = out {
         m.insert("id".into(), session.get("session_id").cloned().unwrap_or_else(|| json!(alias)));
@@ -184,7 +185,7 @@ pub fn location_value(omit: bool, fix: Option<(f64, f64)>, label: Option<String>
         return Value::Null;
     }
     match fix {
-        Some((lat, lon)) => json!({"lat": rnd(lat, 6), "lon": rnd(lon, 6), "label": label}),
+        Some((lat, lon)) => json!({"lat": round_ties_even(lat, 6), "lon": round_ties_even(lon, 6), "label": label}),
         None => Value::Null,
     }
 }
@@ -216,7 +217,7 @@ pub fn kept_track(points: &[TrackPoint]) -> Vec<TrackPoint> {
 
 pub fn track_doc(mode: &str, synthetic: bool, id: &str, alias: &str, kept: &[TrackPoint]) -> Value {
     let reason = if kept.is_empty() { Some("shorter_than_strip") } else { None };
-    let points: Vec<Value> = kept.iter().map(|p| json!({"lat": rnd(p.lat, 6), "lon": rnd(p.lon, 6), "t_s": rnd(p.t_s, 3)})).collect();
+    let points: Vec<Value> = kept.iter().map(|p| json!({"lat": round_ties_even(p.lat, 6), "lon": round_ties_even(p.lon, 6), "t_s": round_ties_even(p.t_s, 3)})).collect();
     json!({
         "api_version": super::API_VERSION,
         "contract": super::CONTRACT,
