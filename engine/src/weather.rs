@@ -1,5 +1,5 @@
 use crate::domain::{iso, py_round};
-use crate::pyjson::float_repr;
+use crate::canonical_json::float_repr;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
@@ -27,14 +27,6 @@ pub fn air_density(temp_c: f64, rh_pct: f64, pressure_hpa: f64) -> f64 {
     let pv = (rh_pct / 100.0) * sat_vapor_pressure_hpa(temp_c) * 100.0;
     let pd = pressure_hpa * 100.0 - pv;
     pd / (287.058 * tk) + pv / (461.495 * tk)
-}
-
-pub fn headwind_component(wind_speed_kmh: f64, wind_dir_deg: f64, heading_deg: f64) -> f64 {
-    wind_speed_kmh * (wind_dir_deg - heading_deg).to_radians().cos()
-}
-
-pub fn crosswind_component(wind_speed_kmh: f64, wind_dir_deg: f64, heading_deg: f64) -> f64 {
-    (wind_speed_kmh * (wind_dir_deg - heading_deg).to_radians().sin()).abs()
 }
 
 pub fn wx_key(lat: f64, lon: f64, ts: i64) -> (f64, f64, i64) {
@@ -120,15 +112,15 @@ pub fn fetch_weather(lat: f64, lon: f64, ts: i64, now: i64) -> Result<Map<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pyjson::dumps;
+    use crate::canonical_json::dumps;
 
     #[test]
     fn normalize_weather_is_byte_identical_to_python() {
         let row = json!({"time":"2025-12-13T04:00","temperature_2m":0.3,"apparent_temperature":-3.1,"relative_humidity_2m":85,
             "dew_point_2m":-1.9,"surface_pressure":1003.4,"wind_speed_10m":12.5,"wind_direction_10m":250,"wind_gusts_10m":25.2,
             "precipitation":0.0,"rain":0.0,"snowfall":0.0,"weather_code":3});
-        let w = normalize_weather(row.as_object().unwrap(), 45.5, -73.6, json!(170.0), "open-meteo:forecast/hourly");
-        let py = r#"{"obs_id": "wx-45.50_-73.60-2025-12-13T04:00:00+00:00", "ts": "2025-12-13T04:00:00+00:00", "lat": 45.5, "lon": -73.6, "elevation_m": 170.0, "temp_c": 0.3, "apparent_temp_c": -3.1, "relative_humidity_pct": 85, "dew_point_c": -1.9, "wind_speed_kmh": 12.5, "wind_direction_deg": 250, "wind_gusts_kmh": 25.2, "precipitation_mm": 0.0, "rain_mm": 0.0, "snowfall_cm": 0.0, "surface_pressure_hpa": 1003.4, "weather_code": 3, "air_density_kg_m3": 1.2757, "freezing_risk": true, "frost_defrost_risk": false, "source": "open-meteo:forecast/hourly"}"#;
+        let w = normalize_weather(row.as_object().unwrap(), 12.5, 34.6, json!(170.0), "open-meteo:forecast/hourly");
+        let py = r#"{"obs_id": "wx-12.50_34.60-2025-12-13T04:00:00+00:00", "ts": "2025-12-13T04:00:00+00:00", "lat": 12.5, "lon": 34.6, "elevation_m": 170.0, "temp_c": 0.3, "apparent_temp_c": -3.1, "relative_humidity_pct": 85, "dew_point_c": -1.9, "wind_speed_kmh": 12.5, "wind_direction_deg": 250, "wind_gusts_kmh": 25.2, "precipitation_mm": 0.0, "rain_mm": 0.0, "snowfall_cm": 0.0, "surface_pressure_hpa": 1003.4, "weather_code": 3, "air_density_kg_m3": 1.2757, "freezing_risk": true, "frost_defrost_risk": false, "source": "open-meteo:forecast/hourly"}"#;
         assert_eq!(dumps(&Value::Object(w)), py);
     }
 
@@ -140,15 +132,8 @@ mod tests {
     }
 
     #[test]
-    fn wind_components_match_python() {
-        assert!((headwind_component(12.5, 250.0, 200.0) - 8.034845121081743).abs() < 1e-12);
-        assert!((crosswind_component(12.5, 250.0, 200.0) - 9.575555538987226).abs() < 1e-12);
-        assert!(headwind_component(10.0, 0.0, 180.0) < 0.0);
-    }
-
-    #[test]
     fn wx_key_rounds_like_python() {
-        assert_eq!(wx_key(45.48, -73.57, 1765599043), (45.5, -73.6, 1765598400));
-        assert_eq!(wx_key(45.25, -73.6, 0), (45.2, -73.6, 0));
+        assert_eq!(wx_key(12.48, 34.57, 1765599043), (12.5, 34.6, 1765598400));
+        assert_eq!(wx_key(12.25, 34.6, 0), (12.2, 34.6, 0));
     }
 }

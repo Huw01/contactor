@@ -1,5 +1,5 @@
 use crate::domain::*;
-use crate::pyjson::dumps;
+use crate::canonical_json::dumps;
 use crate::store::{self, Val};
 use crate::vehicle_key;
 use crate::weather::{self, wx_key};
@@ -35,19 +35,10 @@ fn obj(v: Value) -> Map<String, Value> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct PrevRef {
-    pub label: String,
-    pub idkey: String,
-    pub id: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct VehicleState {
     pub gear: Option<String>,
     pub active: ActiveEpisode,
-    pub prev: Option<PrevRef>,
-    pub last_snapshot: i64,
     pub loc: Option<(f64, f64)>,
     pub charge_state: Option<String>,
     pub last_charging_ts: Option<i64>,
@@ -182,7 +173,7 @@ impl Engine {
     pub fn handle(&mut self, vin: &str, ts: i64, sigs: &Map<String, Value>, resend: bool) -> R<bool> {
         store::begin(&self.db, "contactor_record").s()?;
         let out = self.handle_in_tx(vin, ts, sigs, resend);
-        let done = store::finish(&self.db, "contactor_record", true).s();
+        let done = store::finish(&self.db, "contactor_record", out.is_ok()).s();
         let out = out?;
         done?;
         Ok(out)
@@ -193,26 +184,22 @@ impl Engine {
         if new.is_empty() || resend {
             return Ok(!new.is_empty());
         }
-        let (mut st, repairs, before) = self.load_state_body(vin)?;
+        let (mut st, before) = self.load_state_body(vin)?;
         if let Some(loc) = new.get("Location").and_then(loc_of) {
             st.loc = Some(loc);
         }
-        self.process(vin, ts, &new, &mut st, repairs)?;
+        self.process(vin, ts, &new, &mut st)?;
         self.save_state_if_changed(vin, &st, before.as_deref())?;
         Ok(true)
     }
 
-    fn process(&mut self, vin: &str, ts: i64, sigs: &Map<String, Value>, st: &mut VehicleState, repairs: Vec<Effect>) -> R<()> {
-        for fx in repairs {
-            log(&format!("repairing illegal legacy state: {fx:?}"));
-            self.apply(vin, ts, st, fx)?;
-        }
+    fn process(&mut self, vin: &str, ts: i64, sigs: &Map<String, Value>, st: &mut VehicleState) -> R<()> {
         if let Some(g) = sigs.get("Gear") {
             let raw = value_str(g);
             let g = norm_enum(&raw, "ShiftState");
             if let Some(gear) = Gear::parse(g) {
                 let key = self.vehicle_key(vin)?;
-                let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
+                let at = At { vehicle_key: &key, ts };
                 st.gear = Some(g.to_string());
                 self.step(vin, ts, st, Event::Gear(gear), &at)?;
             }
@@ -221,12 +208,12 @@ impl Engine {
             let raw = value_str(cs);
             norm_enum(&raw, "DetailedChargeState").to_string()
         });
-        let closed = detailed.as_deref().is_some_and(|s| matches!(ChargeEvent::parse(s), ChargeEvent::End(_)));
+        let closed = detailed.as_deref().is_some_and(crate::charge::detailed_charge_close);
         if let Some(s) = detailed {
             st.charge_state = Some(s.clone());
             let ev = ChargeEvent::parse(&s);
             let key = self.vehicle_key(vin)?;
-            let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
+            let at = At { vehicle_key: &key, ts };
             self.step(vin, ts, st, Event::Charge(ev), &at)?;
             if ev == ChargeEvent::Charging && st.active.episode(EpisodeKind::Charge).is_some() {
                 st.last_charging_ts = Some(ts);
@@ -234,7 +221,7 @@ impl Engine {
         }
         if !closed && crate::charge::frame_power_open(sigs) {
             let key = self.vehicle_key(vin)?;
-            let at = At { vehicle_key: &key, ts, gear_known: st.gear.is_some() };
+            let at = At { vehicle_key: &key, ts };
             self.step(vin, ts, st, Event::Charge(ChargeEvent::Charging), &at)?;
             if st.active.episode(EpisodeKind::Charge).is_some() {
                 st.last_charging_ts = Some(ts);
@@ -257,25 +244,15 @@ impl Engine {
     }
 
     fn apply(&mut self, vin: &str, ts: i64, st: &mut VehicleState, fx: Effect) -> R<()> {
-        use EpisodeKind::{Park, Trip};
         match fx {
-            Effect::OpenTrip { trip, partial: _ } => {
+            Effect::OpenTrip => {
                 st.trip_wx = Some(TripWx { last_t: ts, last_odo_km: self.odo_km(vin, ts)?, retry_at: 0 });
-                st.prev = Some(PrevRef { label: Trip.label().into(), idkey: Trip.idkey().into(), id: trip.id });
                 Ok(())
             }
-            Effect::CloseTrip { trip: _ } => {
+            Effect::CloseTrip => {
                 st.trip_wx = None;
                 Ok(())
             }
-            Effect::OpenPark { park, partial: _ } => {
-                st.prev = Some(PrevRef { label: Park.label().into(), idkey: Park.idkey().into(), id: park.id });
-                Ok(())
-            }
-            Effect::ClosePark { park: _ } => Ok(()),
-            Effect::OpenCharge { charge: _ } => Ok(()),
-            Effect::LinkDuring { charge_id: _, park_id: _ } => Ok(()),
-            Effect::CloseCharge { charge: _, end_state: _ } => Ok(()),
             Effect::BindContext(kind) => self.bind_context(kind, ts, st),
             Effect::Ignored { reason } => {
                 log(&format!("ignored at {}: {reason}", iso(ts)));
@@ -366,91 +343,15 @@ impl Engine {
         Ok(())
     }
 
-    pub fn load_state(&mut self, vin: &str) -> R<(VehicleState, Vec<Effect>)> {
-        self.load_state_body(vin).map(|(st, repairs, _)| (st, repairs))
+    pub fn load_state(&self, vin: &str) -> R<VehicleState> {
+        self.load_state_body(vin).map(|(st, _)| st)
     }
 
-    fn load_state_body(&mut self, vin: &str) -> R<(VehicleState, Vec<Effect>, Option<String>)> {
+    fn load_state_body(&self, vin: &str) -> R<(VehicleState, Option<String>)> {
         let body: Option<String> = self.db.prepare_cached("SELECT body FROM state WHERE vin=?").s()?.query_row([vin], |r| r.get(0)).optional().s()?;
-        let Some(body) = body else { return Ok((VehicleState::default(), vec![], None)) };
-        let (st, repairs) = self.parse_state(&body)?;
-        Ok((st, repairs, Some(body)))
-    }
-
-    fn parse_state(&mut self, body: &str) -> R<(VehicleState, Vec<Effect>)> {
-        let v: Value = serde_json::from_str(body).s()?;
-        Ok(self.state_from_json(&v))
-    }
-
-    fn state_from_json(&mut self, v: &Value) -> (VehicleState, Vec<Effect>) {
-        let trip = self.load_episode(&v["trip"], EpisodeKind::Trip);
-        let park = self.load_episode(&v["park"], EpisodeKind::Park);
-        let charge = self.load_episode(&v["charge"], EpisodeKind::Charge);
-        let mut repairs = Vec::new();
-        let active = match (trip, park, charge) {
-            (Some(trip), park, charge) => {
-                if let Some(c) = charge {
-                    repairs.push(Effect::CloseCharge { charge: c, end_state: ChargeEnd::Disconnected });
-                }
-                if let Some(p) = park {
-                    repairs.push(Effect::ClosePark { park: p });
-                }
-                ActiveEpisode::Driving { trip }
-            }
-            (None, Some(park), charge) => ActiveEpisode::Parked { park, charge },
-            (None, None, Some(c)) => {
-                repairs.push(Effect::CloseCharge { charge: c, end_state: ChargeEnd::Disconnected });
-                ActiveEpisode::None
-            }
-            (None, None, None) => ActiveEpisode::None,
-        };
-        let i = |x: &Value| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64));
-        let prev = match (&v["prev"]["label"], &v["prev"]["idkey"], &v["prev"]["id"]) {
-            (Value::String(l), Value::String(k), Value::String(id)) => Some(PrevRef { label: l.clone(), idkey: k.clone(), id: id.clone() }),
-            _ => None,
-        };
-        let loc = match (v["loc"].get(0).and_then(Value::as_f64), v["loc"].get(1).and_then(Value::as_f64)) {
-            (Some(a), Some(b)) => Some((a, b)),
-            _ => None,
-        };
-        let st = VehicleState {
-            gear: v["gear"].as_str().map(String::from),
-            active,
-            prev,
-            last_snapshot: i(&v["last_snapshot"]).unwrap_or(0),
-            loc,
-            charge_state: v["charge_state"].as_str().map(String::from),
-            last_charging_ts: i(&v["last_charging_ts"]),
-            trip_wx: v["trip_wx"]["last_t"].as_i64().map(|last_t| TripWx {
-                last_t,
-                last_odo_km: v["trip_wx"]["last_odo_km"].as_f64(),
-                retry_at: v["trip_wx"]["retry_at"].as_i64().unwrap_or(0),
-            }),
-        };
-        (st, repairs)
-    }
-
-    fn load_episode(&mut self, v: &Value, kind: EpisodeKind) -> Option<Episode> {
-        let id = v.get("id")?.as_str()?.to_string();
-        let start = v.get("start").and_then(|s| s.as_i64().or_else(|| s.as_f64().map(|f| f as i64)))?;
-        let ctx = if v.get("place").is_some() {
-            let place = v["place"].as_bool().unwrap_or(false);
-            let wx = v["wx"].as_bool().unwrap_or(false);
-            let pid = v["place_id"].as_str().unwrap_or("").to_string();
-            let retry = v.get("wx_try").and_then(Value::as_i64).map_or(0, |t| t + WX_RETRY_S);
-            match (place, wx) {
-                (true, true) => ContextBinding::Bound { place_id: pid, weather_id: v["obs_id"].as_str().unwrap_or("").to_string() },
-                (true, false) => ContextBinding::Pending { place: Some(pid), wx_retry_at: retry },
-                _ => ContextBinding::Pending { place: None, wx_retry_at: retry },
-            }
-        } else {
-            self.hydrate_ctx(kind, &id)
-        };
-        Some(Episode { id, start, ctx, during: v["during"].as_bool().unwrap_or(false) })
-    }
-
-    fn hydrate_ctx(&mut self, _kind: EpisodeKind, _id: &str) -> ContextBinding {
-        ContextBinding::Pending { place: None, wx_retry_at: 0 }
+        let Some(body) = body else { return Ok((VehicleState::default(), None)) };
+        let st = state_from_json(&serde_json::from_str(&body).s()?);
+        Ok((st, Some(body)))
     }
 
     pub fn save_state(&self, vin: &str, st: &VehicleState) -> R<()> {
@@ -474,6 +375,53 @@ impl Engine {
         done?;
         Ok(out)
     }
+}
+
+fn state_from_json(v: &Value) -> VehicleState {
+    let trip = load_episode(&v["trip"]);
+    let park = load_episode(&v["park"]);
+    let charge = load_episode(&v["charge"]);
+    let active = match (trip, park, charge) {
+        (Some(trip), _, _) => ActiveEpisode::Driving { trip },
+        (None, Some(park), charge) => ActiveEpisode::Parked { park, charge },
+        (None, None, _) => ActiveEpisode::None,
+    };
+    let i = |x: &Value| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64));
+    let loc = match (v["loc"].get(0).and_then(Value::as_f64), v["loc"].get(1).and_then(Value::as_f64)) {
+        (Some(a), Some(b)) => Some((a, b)),
+        _ => None,
+    };
+    VehicleState {
+        gear: v["gear"].as_str().map(String::from),
+        active,
+        loc,
+        charge_state: v["charge_state"].as_str().map(String::from),
+        last_charging_ts: i(&v["last_charging_ts"]),
+        trip_wx: v["trip_wx"]["last_t"].as_i64().map(|last_t| TripWx {
+            last_t,
+            last_odo_km: v["trip_wx"]["last_odo_km"].as_f64(),
+            retry_at: v["trip_wx"]["retry_at"].as_i64().unwrap_or(0),
+        }),
+    }
+}
+
+fn load_episode(v: &Value) -> Option<Episode> {
+    let id = v.get("id")?.as_str()?.to_string();
+    let start = v.get("start").and_then(|s| s.as_i64().or_else(|| s.as_f64().map(|f| f as i64)))?;
+    let ctx = if v.get("place").is_some() {
+        let place = v["place"].as_bool().unwrap_or(false);
+        let wx = v["wx"].as_bool().unwrap_or(false);
+        let pid = v["place_id"].as_str().unwrap_or("").to_string();
+        let retry = v.get("wx_try").and_then(Value::as_i64).map_or(0, |t| t + WX_RETRY_S);
+        match (place, wx) {
+            (true, true) => ContextBinding::Bound { place_id: pid, weather_id: v["obs_id"].as_str().unwrap_or("").to_string() },
+            (true, false) => ContextBinding::Pending { place: Some(pid), wx_retry_at: retry },
+            _ => ContextBinding::Pending { place: None, wx_retry_at: retry },
+        }
+    } else {
+        ContextBinding::default()
+    };
+    Some(Episode { id, start, ctx, during: v["during"].as_bool().unwrap_or(false) })
 }
 
 fn state_body(st: &VehicleState) -> String {
@@ -510,8 +458,6 @@ fn state_json(st: &VehicleState) -> Value {
         "trip": ep(st.active.episode(EpisodeKind::Trip), false),
         "park": ep(st.active.episode(EpisodeKind::Park), false),
         "charge": ep(st.active.episode(EpisodeKind::Charge), true),
-        "prev": st.prev.as_ref().map(|p| json!({"label": p.label, "idkey": p.idkey, "id": p.id})),
-        "last_snapshot": st.last_snapshot,
         "loc": st.loc.map(|(a, b)| vec![a, b]),
         "charge_state": st.charge_state,
     }));
@@ -557,14 +503,14 @@ impl Engine {
                 i += 1;
             }
             let saved = states.iter().position(|(v, _)| *v == vin);
-            let (mut st, repairs) = match saved {
-                Some(k) => self.state_from_json(&states[k].1),
-                None => (VehicleState::default(), vec![]),
+            let mut st = match saved {
+                Some(k) => state_from_json(&states[k].1),
+                None => VehicleState::default(),
             };
             if let Some(loc) = sigs.get("Location").and_then(loc_of) {
                 st.loc = Some(loc);
             }
-            if let Err(e) = self.process(&vin, ts, &sigs, &mut st, repairs) {
+            if let Err(e) = self.process(&vin, ts, &sigs, &mut st) {
                 self.flush_states(&states)?;
                 return Err(e);
             }
@@ -664,11 +610,11 @@ mod tests {
                 sigs.insert(name.clone(), v);
                 i += 1;
             }
-            let (mut st, repairs) = e.load_state(&vin).unwrap();
+            let mut st = e.load_state(&vin).unwrap();
             if let Some(loc) = sigs.get("Location").and_then(loc_of) {
                 st.loc = Some(loc);
             }
-            e.process(&vin, ts, &sigs, &mut st, repairs).unwrap();
+            e.process(&vin, ts, &sigs, &mut st).unwrap();
             e.save_state(&vin, &st).unwrap();
         }
         assert_eq!(got_state, state_rows(&e));
@@ -681,17 +627,17 @@ mod tests {
         let t0 = 1_797_048_000;
         frame(&mut e, "V2", t0, json!({"Gear": "ShiftStateP", "Soc": 70.0}));
         frame(&mut e, "V2", t0 + 60, json!({"DetailedChargeState": "DetailedChargeStateCharging"}));
-        let (st, _) = e.load_state("V2").unwrap();
+        let st = e.load_state("V2").unwrap();
         assert!(st.active.episode(EpisodeKind::Charge).is_some_and(|c| c.during));
         assert_eq!(wx_rows(&e), 0, "no GPS yet: weather stays uncached");
         frame(&mut e, "V2", t0 + 120, json!({"Location": {"latitude": 12.5, "longitude": 34.6}}));
         frame(&mut e, "V2", t0 + 180, json!({"Location": {"latitude": 12.5, "longitude": 34.6}, "Soc": 70.5}));
-        let (st, _) = e.load_state("V2").unwrap();
+        let st = e.load_state("V2").unwrap();
         assert!(st.active.episode(EpisodeKind::Park).unwrap().ctx.is_bound());
         assert!(st.active.episode(EpisodeKind::Charge).unwrap().ctx.is_bound());
         assert_eq!(wx_rows(&e), 1, "one observation cached for the shared hour");
         frame(&mut e, "V2", t0 + 600, json!({"Gear": "ShiftStateD"}));
-        let (st, _) = e.load_state("V2").unwrap();
+        let st = e.load_state("V2").unwrap();
         assert!(matches!(&st.active, ActiveEpisode::Driving { trip } if trip.ctx.is_bound()));
     }
 
@@ -702,14 +648,14 @@ mod tests {
         let t0 = 1_797_048_000;
         frame(&mut e, "V3", t0, json!({"Gear": "ShiftStateP", "Location": {"latitude": 12.5, "longitude": 34.6}}));
         frame(&mut e, "V3", t0 + 100, json!({"Soc": 1.0}));
-        let (st, _) = e.load_state("V3").unwrap();
+        let st = e.load_state("V3").unwrap();
         assert_eq!(st.active.episode(EpisodeKind::Park).unwrap().ctx, ContextBinding::Pending { place: Some("loc-12.500_34.600".into()), wx_retry_at: t0 + 300 });
         e.offline = false;
         frame(&mut e, "V3", t0 + 200, json!({"Soc": 2.0}));
         assert_eq!(wx_rows(&e), 0);
         frame(&mut e, "V3", t0 + 300, json!({"Soc": 3.0}));
         assert_eq!(wx_rows(&e), 1);
-        let (st, _) = e.load_state("V3").unwrap();
+        let st = e.load_state("V3").unwrap();
         assert!(st.active.episode(EpisodeKind::Park).unwrap().ctx.is_bound());
     }
 
@@ -723,7 +669,7 @@ mod tests {
         frame(&mut e, "V4", 2000, json!({"Gear": "ShiftStateD"}));
         let before = body(&e, "V4");
         frame(&mut e, "V4", 2100, json!({"DetailedChargeState": "DetailedChargeStateCharging"}));
-        let (st, _) = e.load_state("V4").unwrap();
+        let st = e.load_state("V4").unwrap();
         assert!(matches!(st.active, ActiveEpisode::Driving { .. }));
         assert_eq!(body(&e, "V4")["charge"], before["charge"]);
     }
@@ -739,19 +685,55 @@ mod tests {
     }
 
     #[test]
-    fn legacy_state_round_trips_without_a_graph() {
-        let mut e = engine();
-        let legacy = r#"{"gear": "P", "trip": null, "park": {"id": "park-V6-2025-12-13T04:10:43+00:00", "start": 1765599043}, "charge": null, "prev": {"label": "ParkSession", "idkey": "park_id", "id": "park-V6-2025-12-13T04:10:43+00:00"}, "last_snapshot": 1765599043, "loc": [12.5, 34.6], "charge_state": "Disconnected"}"#;
+    fn legacy_state_ignores_unknown_keys_and_drops_them_on_save() {
+        let e = engine();
+        let legacy = r#"{"gear": "P", "trip": null, "park": {"id": "park-V6-2025-12-13T04:10:43+00:00", "start": 1765599043}, "charge": null, "prev": {"label": "ParkSession", "idkey": "park_id", "id": "park-V6-2025-12-13T04:10:43+00:00"}, "last_snapshot": 1765599043, "loc": [12.5, 34.6], "charge_state": "Disconnected", "extra": true}"#;
         e.db.execute("INSERT INTO state VALUES ('V6', ?)", [legacy]).unwrap();
-        let (st, repairs) = e.load_state("V6").unwrap();
-        assert!(repairs.is_empty());
+        let st = e.load_state("V6").unwrap();
         assert!(matches!(st.active.episode(EpisodeKind::Park).unwrap().ctx, ContextBinding::Pending { place: None, .. }));
         assert_eq!(st.gear.as_deref(), Some("P"));
         assert_eq!(st.loc, Some((12.5, 34.6)));
-        assert_eq!(st.last_snapshot, 1765599043);
+        assert_eq!(st.charge_state.as_deref(), Some("Disconnected"));
         e.save_state("V6", &st).unwrap();
-        let (st2, _) = e.load_state("V6").unwrap();
+        let saved = body(&e, "V6");
+        assert!(saved.get("prev").is_none());
+        assert!(saved.get("last_snapshot").is_none());
+        assert!(saved.get("extra").is_none());
+        assert_eq!(saved["loc"], json!([12.5, 34.6]));
+        let st2 = e.load_state("V6").unwrap();
         assert_eq!(st2, st);
+        let both = r#"{"gear":"D","trip":{"id":"trip-V6-2025-12-13T04:10:43+00:00","start":1765599043},"park":{"id":"park-old","start":1},"charge":{"id":"charge-old","start":1,"during":true},"prev":{"label":"Trip"},"last_snapshot":1}"#;
+        e.db.execute("INSERT OR REPLACE INTO state VALUES ('V6', ?)", [both]).unwrap();
+        let st = e.load_state("V6").unwrap();
+        assert!(matches!(st.active, ActiveEpisode::Driving { .. }));
+        assert!(st.active.episode(EpisodeKind::Park).is_none());
+        assert!(st.active.episode(EpisodeKind::Charge).is_none());
+        let orphan = r#"{"charge":{"id":"charge-only","start":1},"prev":null,"last_snapshot":0}"#;
+        e.db.execute("INSERT OR REPLACE INTO state VALUES ('V6', ?)", [orphan]).unwrap();
+        let st = e.load_state("V6").unwrap();
+        assert!(matches!(st.active, ActiveEpisode::None));
+    }
+
+    #[test]
+    fn a_failed_record_rolls_the_savepoint_back() {
+        let mut e = engine();
+        e.db.execute_batch("CREATE TEMP TRIGGER boom BEFORE INSERT ON state BEGIN SELECT RAISE(ABORT, 'boom'); END;").unwrap();
+        let mut d = Map::new();
+        d.insert("Vin".into(), json!("V8"));
+        d.insert("CreatedAt".into(), json!("2025-12-13T04:10:43Z"));
+        d.insert("IsResend".into(), json!(false));
+        d.insert("Gear".into(), json!("ShiftStateP"));
+        d.insert("Soc".into(), json!(50.0));
+        let line = json!({"data": d, "metadata": {"txtype": "V", "vin": "V8"}, "msg": "record_payload", "vin": "V8"});
+        let err = e.feed(&line.to_string()).unwrap_err();
+        assert!(err.contains("boom"), "{err}");
+        let n: i64 = e.db.query_row("SELECT count(*) FROM samples", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+        assert!(e.db.is_autocommit());
+        e.db.execute_batch("DROP TRIGGER boom").unwrap();
+        assert_eq!(frame(&mut e, "V8", 1_797_048_000, json!({"Gear": "ShiftStateP", "Soc": 50.0})), 1);
+        let n: i64 = e.db.query_row("SELECT count(*) FROM samples WHERE vin='V8'", [], |r| r.get(0)).unwrap();
+        assert!(n > 0);
     }
 
     #[test]
@@ -762,12 +744,12 @@ mod tests {
         frame(&mut e, "VB", t0 + 600, json!({"Gear": "ShiftStateD", "DestinationName": "Home", "Odometer": 1000.0, "Location": {"latitude": 12.5, "longitude": 34.6}}));
         let cached = wx_rows(&e);
         frame(&mut e, "VB", t0 + 600 + 100, json!({"VehicleSpeed": 55.0, "Odometer": 1010.0, "Location": {"latitude": 12.6, "longitude": 34.7}}));
-        let (st, _) = e.load_state("VB").unwrap();
+        let st = e.load_state("VB").unwrap();
         assert!(st.trip_wx.is_some_and(|w| w.last_t > t0 + 600), "{:?}", st.trip_wx);
         assert!(wx_rows(&e) >= cached);
         e.fetch = Box::new(|_, _, _| Err("open-meteo 500".into()));
         frame(&mut e, "VB", t0 + 600 + 200, json!({"Odometer": 1020.0, "Location": {"latitude": 12.7, "longitude": 34.8}}));
-        let (st, _) = e.load_state("VB").unwrap();
+        let st = e.load_state("VB").unwrap();
         assert!(st.trip_wx.unwrap().retry_at > 0);
         let name: String = e.db.query_row("SELECT txt FROM samples WHERE vin='VB' AND name='DestinationName'", [], |r| r.get(0)).unwrap();
         assert_eq!(name, "Home");
@@ -778,11 +760,11 @@ mod tests {
         let mut e = engine();
         frame(&mut e, "VD", 1000, json!({"Gear": "ShiftStateD", "Odometer": 10.0}));
         frame(&mut e, "VD", 1100, json!({"Gear": "ShiftStateN", "VehicleSpeed": 20.0}));
-        let (st, _) = e.load_state("VD").unwrap();
+        let st = e.load_state("VD").unwrap();
         assert!(matches!(st.active, ActiveEpisode::Driving { .. }));
         frame(&mut e, "VD", 1200, json!({"Gear": "ShiftStateD"}));
         frame(&mut e, "VD", 1300, json!({"Gear": "ShiftStateP", "Odometer": 11.0}));
-        let (st, _) = e.load_state("VD").unwrap();
+        let st = e.load_state("VD").unwrap();
         assert!(matches!(st.active, ActiveEpisode::Parked { .. }));
         assert!(body(&e, "VD")["trip"].is_null());
     }

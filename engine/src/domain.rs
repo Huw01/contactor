@@ -11,19 +11,6 @@ pub fn trip_wx_due(last_t: i64, last_odo_km: Option<f64>, t: i64, odo_km: Option
     t - last_t >= TRIP_WX_EVERY_S || matches!((last_odo_km, odo_km), (Some(a), Some(b)) if b - a >= TRIP_WX_EVERY_KM)
 }
 
-pub fn trip_wx_schedule(t0: i64, odo0_km: Option<f64>, pts: &[(i64, Option<f64>)]) -> Vec<i64> {
-    let (mut last_t, mut last_odo) = (t0, odo0_km);
-    let mut out = Vec::new();
-    for &(t, odo) in pts {
-        if t > t0 && trip_wx_due(last_t, last_odo, t, odo) {
-            out.push(t);
-            last_t = t;
-            last_odo = odo.or(last_odo);
-        }
-    }
-    out
-}
-
 pub fn signal_on(num: Option<f64>, txt: Option<&str>) -> bool {
     match (num, txt) {
         (Some(n), _) => n > 0.0,
@@ -222,33 +209,6 @@ pub enum EpisodeKind {
 
 impl EpisodeKind {
     pub const ALL: [EpisodeKind; 3] = [EpisodeKind::Trip, EpisodeKind::Park, EpisodeKind::Charge];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Trip => "Trip",
-            Self::Park => "ParkSession",
-            Self::Charge => "ChargeSession",
-        }
-    }
-    pub fn idkey(self) -> &'static str {
-        match self {
-            Self::Trip => "trip_id",
-            Self::Park => "park_id",
-            Self::Charge => "session_id",
-        }
-    }
-    pub fn place_rel(self) -> &'static str {
-        match self {
-            Self::Trip => "STARTED_AT",
-            Self::Park | Self::Charge => "AT_PLACE",
-        }
-    }
-    pub fn vehicle_rel(self) -> &'static str {
-        match self {
-            Self::Trip => "TOOK_TRIP",
-            Self::Park => "PARKED",
-            Self::Charge => "CHARGED",
-        }
-    }
     fn id_prefix(self) -> &'static str {
         match self {
             Self::Trip => "trip",
@@ -328,7 +288,7 @@ pub enum ChargeEvent {
 
 impl ChargeEvent {
     pub fn parse(s: &str) -> Self {
-        match s {
+        match norm_enum(s, "DetailedChargeState") {
             "Starting" | "Charging" => Self::Charging,
             "Complete" => Self::End(ChargeEnd::Complete),
             "Stopped" => Self::End(ChargeEnd::Stopped),
@@ -348,18 +308,12 @@ pub enum Event {
 pub struct At<'a> {
     pub vehicle_key: &'a str,
     pub ts: i64,
-    pub gear_known: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
-    OpenTrip { trip: Episode, partial: bool },
-    CloseTrip { trip: Episode },
-    OpenPark { park: Episode, partial: bool },
-    ClosePark { park: Episode },
-    OpenCharge { charge: Episode },
-    LinkDuring { charge_id: String, park_id: String },
-    CloseCharge { charge: Episode, end_state: ChargeEnd },
+    OpenTrip,
+    CloseTrip,
     BindContext(EpisodeKind),
     Ignored { reason: &'static str },
 }
@@ -386,32 +340,23 @@ impl ActiveEpisode {
     pub fn step(self, ev: Event, at: &At) -> (Self, Vec<Effect>) {
         use EpisodeKind::{Charge, Park, Trip};
         let open = |k| Episode::open(k, at.vehicle_key, at.ts);
-        let partial = !at.gear_known;
         match (self, ev) {
             (s @ Self::Driving { .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => (s, vec![]),
-            (Self::Parked { park, charge }, Event::Gear(Gear::Drive | Gear::Reverse)) => {
-                let mut fx = Vec::new();
-                if let Some(c) = charge {
-                    fx.push(Effect::CloseCharge { charge: c, end_state: ChargeEnd::Disconnected });
-                }
-                fx.push(Effect::ClosePark { park });
+            (Self::Parked { .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => {
                 let trip = open(Trip);
-                fx.push(Effect::OpenTrip { trip: trip.clone(), partial });
-                fx.push(Effect::BindContext(Trip));
-                (Self::Driving { trip }, fx)
+                (Self::Driving { trip }, vec![Effect::OpenTrip, Effect::BindContext(Trip)])
             }
             (Self::None, Event::Gear(Gear::Drive | Gear::Reverse)) => {
                 let trip = open(Trip);
-                (Self::Driving { trip: trip.clone() }, vec![Effect::OpenTrip { trip, partial }, Effect::BindContext(Trip)])
+                (Self::Driving { trip }, vec![Effect::OpenTrip, Effect::BindContext(Trip)])
             }
-            (Self::Driving { trip }, Event::Gear(Gear::Park)) => {
+            (Self::Driving { .. }, Event::Gear(Gear::Park)) => {
                 let park = open(Park);
-                let fx = vec![Effect::CloseTrip { trip }, Effect::OpenPark { park: park.clone(), partial }, Effect::BindContext(Park)];
-                (Self::Parked { park, charge: None }, fx)
+                (Self::Parked { park, charge: None }, vec![Effect::CloseTrip, Effect::BindContext(Park)])
             }
             (Self::None, Event::Gear(Gear::Park)) => {
                 let park = open(Park);
-                (Self::Parked { park: park.clone(), charge: None }, vec![Effect::OpenPark { park, partial }, Effect::BindContext(Park)])
+                (Self::Parked { park, charge: None }, vec![Effect::BindContext(Park)])
             }
             (s @ Self::Parked { .. }, Event::Gear(Gear::Park)) => (s, vec![]),
             (s, Event::Gear(Gear::Neutral)) => (s, vec![]),
@@ -422,28 +367,14 @@ impl ActiveEpisode {
                 let park = open(Park);
                 let mut charge = open(Charge);
                 charge.during = true;
-                let fx = vec![
-                    Effect::OpenPark { park: park.clone(), partial: true },
-                    Effect::BindContext(Park),
-                    Effect::OpenCharge { charge: charge.clone() },
-                    Effect::LinkDuring { charge_id: charge.id.clone(), park_id: park.id.clone() },
-                    Effect::BindContext(Charge),
-                ];
-                (Self::Parked { park, charge: Some(charge) }, fx)
+                (Self::Parked { park, charge: Some(charge) }, vec![Effect::BindContext(Park), Effect::BindContext(Charge)])
             }
             (Self::Parked { park, charge: None }, Event::Charge(ChargeEvent::Charging)) => {
                 let mut charge = open(Charge);
                 charge.during = true;
-                let fx = vec![
-                    Effect::OpenCharge { charge: charge.clone() },
-                    Effect::LinkDuring { charge_id: charge.id.clone(), park_id: park.id.clone() },
-                    Effect::BindContext(Charge),
-                ];
-                (Self::Parked { park, charge: Some(charge) }, fx)
+                (Self::Parked { park, charge: Some(charge) }, vec![Effect::BindContext(Charge)])
             }
-            (Self::Parked { park, charge: Some(c) }, Event::Charge(ChargeEvent::End(end))) => {
-                (Self::Parked { park, charge: None }, vec![Effect::CloseCharge { charge: c, end_state: end }])
-            }
+            (Self::Parked { park, charge: Some(_) }, Event::Charge(ChargeEvent::End(_))) => (Self::Parked { park, charge: None }, vec![]),
             (s, _) => (s, vec![]),
         }
     }
@@ -512,71 +443,76 @@ mod tests {
         assert_eq!(iso(1765599043), "2025-12-13T04:10:43+00:00");
     }
 
-    fn at(ts: i64, gear_known: bool) -> At<'static> {
-        At { vehicle_key: "vkTEST", ts, gear_known }
+    fn at(ts: i64) -> At<'static> {
+        At { vehicle_key: "vkTEST", ts }
     }
 
     fn parked_charging() -> ActiveEpisode {
-        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Park), &at(100, false));
-        let (s, _) = s.step(Event::Charge(ChargeEvent::Charging), &at(200, true));
+        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Park), &at(100));
+        let (s, _) = s.step(Event::Charge(ChargeEvent::Charging), &at(200));
         s
     }
 
     #[test]
     fn charge_while_driving_is_a_no_op() {
-        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Drive), &at(100, true));
+        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Drive), &at(100));
         let before = s.clone();
-        let (s, fx) = s.step(Event::Charge(ChargeEvent::Charging), &at(150, true));
+        let (s, fx) = s.step(Event::Charge(ChargeEvent::Charging), &at(150));
         assert_eq!(s, before);
         assert!(matches!(fx.as_slice(), [Effect::Ignored { .. }]));
     }
 
     #[test]
     fn cold_start_charge_opens_park_with_charge() {
-        let (s, fx) = ActiveEpisode::None.step(Event::Charge(ChargeEvent::Charging), &at(100, false));
+        let (s, fx) = ActiveEpisode::None.step(Event::Charge(ChargeEvent::Charging), &at(100));
         let ActiveEpisode::Parked { park, charge: Some(c) } = &s else { panic!("{s:?}") };
         assert_eq!(park.id, "park-vkTEST-1970-01-01T00:01:40+00:00");
         assert_eq!(c.id, "charge-vkTEST-1970-01-01T00:01:40+00:00");
         assert!(c.during);
-        assert!(matches!(&fx[0], Effect::OpenPark { partial: true, .. }));
-        assert!(fx.iter().any(|f| matches!(f, Effect::LinkDuring { .. })));
+        assert_eq!(fx, vec![Effect::BindContext(EpisodeKind::Park), Effect::BindContext(EpisodeKind::Charge)]);
     }
 
     #[test]
-    fn drive_while_parked_and_charging_closes_charge_then_park_then_opens_trip() {
-        let (s, fx) = parked_charging().step(Event::Gear(Gear::Drive), &at(900, true));
-        assert!(matches!(s, ActiveEpisode::Driving { .. }));
-        assert!(matches!(&fx[0], Effect::CloseCharge { end_state: ChargeEnd::Disconnected, .. }));
-        assert!(matches!(&fx[1], Effect::ClosePark { .. }));
-        assert!(matches!(&fx[2], Effect::OpenTrip { partial: false, .. }));
-        assert_eq!(fx[3], Effect::BindContext(EpisodeKind::Trip));
+    fn drive_while_parked_and_charging_opens_a_trip() {
+        let before = parked_charging();
+        assert!(matches!(before, ActiveEpisode::Parked { charge: Some(_), .. }));
+        let (s, fx) = before.step(Event::Gear(Gear::Drive), &at(900));
+        let ActiveEpisode::Driving { trip } = &s else { panic!("{s:?}") };
+        assert_eq!(trip.start, 900);
+        assert!(trip.ctx.place().is_none());
+        assert_eq!(fx, vec![Effect::OpenTrip, Effect::BindContext(EpisodeKind::Trip)]);
     }
 
     #[test]
     fn park_after_trip_closes_trip_opens_park() {
-        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Drive), &at(100, true));
-        let (s, fx) = s.step(Event::Gear(Gear::Park), &at(500, true));
-        assert!(matches!(s, ActiveEpisode::Parked { charge: None, .. }));
-        assert!(matches!(&fx[0], Effect::CloseTrip { trip } if trip.start == 100));
-        assert!(matches!(&fx[1], Effect::OpenPark { park, partial: false } if park.start == 500));
+        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Drive), &at(100));
+        let ActiveEpisode::Driving { trip } = &s else { panic!("{s:?}") };
+        assert_eq!(trip.start, 100);
+        let (s, fx) = s.step(Event::Gear(Gear::Park), &at(500));
+        let ActiveEpisode::Parked { park, charge: None } = &s else { panic!("{s:?}") };
+        assert_eq!(park.start, 500);
+        assert_eq!(fx, vec![Effect::CloseTrip, Effect::BindContext(EpisodeKind::Park)]);
     }
 
     #[test]
     fn stopped_and_no_power_close_and_idle_does_not() {
         let s = parked_charging();
-        let (s2, fx) = s.clone().step(Event::Charge(ChargeEvent::parse("Stopped")), &at(400, true));
-        assert!(matches!(&fx[..], [Effect::CloseCharge { end_state: ChargeEnd::Stopped, .. }]));
+        let (s2, fx) = s.clone().step(Event::Charge(ChargeEvent::parse("Stopped")), &at(400));
+        assert!(fx.is_empty());
         assert!(matches!(s2, ActiveEpisode::Parked { charge: None, .. }));
-        let (s3, fx) = s.step(Event::Charge(ChargeEvent::parse("NoPower")), &at(400, true));
-        assert!(matches!(&fx[..], [Effect::CloseCharge { end_state: ChargeEnd::NoPower, .. }]));
+        let (s3, fx) = s.step(Event::Charge(ChargeEvent::parse("DetailedChargeStateNoPower")), &at(400));
+        assert!(fx.is_empty());
         assert!(matches!(s3, ActiveEpisode::Parked { charge: None, .. }));
         for raw in ["Idle", "ClearFaults", "ChargeStateCharging"] {
-            let (s4, fx) = parked_charging().step(Event::Charge(ChargeEvent::parse(raw)), &at(400, true));
+            let (s4, fx) = parked_charging().step(Event::Charge(ChargeEvent::parse(raw)), &at(400));
             assert!(fx.is_empty(), "{raw}");
             assert!(matches!(s4, ActiveEpisode::Parked { charge: Some(_), .. }));
         }
         assert!(matches!(ChargeEvent::parse("Starting"), ChargeEvent::Charging));
-        assert!(matches!(ChargeEvent::parse("Disconnected"), ChargeEvent::End(ChargeEnd::Disconnected)));
+        assert!(matches!(ChargeEvent::parse("DetailedChargeStateDisconnected"), ChargeEvent::End(ChargeEnd::Disconnected)));
+        assert!(crate::charge::detailed_charge_open("DetailedChargeStateCharging"));
+        assert!(crate::charge::detailed_charge_close("Stopped"));
+        assert!(!crate::charge::detailed_charge_close("Starting"));
     }
 
     #[test]
@@ -584,33 +520,33 @@ mod tests {
         let s = parked_charging();
         let ActiveEpisode::Parked { park: p0, .. } = &s else { panic!() };
         let p0 = p0.clone();
-        let (s, fx) = s.step(Event::Charge(ChargeEvent::End(ChargeEnd::Complete)), &at(800, true));
+        let (s, fx) = s.step(Event::Charge(ChargeEvent::End(ChargeEnd::Complete)), &at(800));
         assert_eq!(s, ActiveEpisode::Parked { park: p0, charge: None });
-        assert!(matches!(&fx[..], [Effect::CloseCharge { end_state: ChargeEnd::Complete, .. }]));
+        assert!(fx.is_empty());
     }
 
     #[test]
     fn repeated_events_are_idempotent() {
         let s = parked_charging();
-        let (s2, fx) = s.clone().step(Event::Charge(ChargeEvent::Charging), &at(300, true));
+        let (s2, fx) = s.clone().step(Event::Charge(ChargeEvent::Charging), &at(300));
         assert_eq!((s2, fx.len()), (s.clone(), 0));
-        let (s3, fx) = s.clone().step(Event::Gear(Gear::Park), &at(300, true));
+        let (s3, fx) = s.clone().step(Event::Gear(Gear::Park), &at(300));
         assert_eq!((s3, fx.len()), (s, 0));
-        let (s4, fx) = ActiveEpisode::None.step(Event::Charge(ChargeEvent::End(ChargeEnd::Complete)), &at(1, true));
+        let (s4, fx) = ActiveEpisode::None.step(Event::Charge(ChargeEvent::End(ChargeEnd::Complete)), &at(1));
         assert_eq!((s4, fx.len()), (ActiveEpisode::None, 0));
     }
 
     #[test]
     fn neutral_never_closes_or_opens_an_episode() {
-        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Drive), &at(100, true));
+        let (s, _) = ActiveEpisode::None.step(Event::Gear(Gear::Drive), &at(100));
         let before = s.clone();
-        let (s, fx) = s.step(Event::Gear(Gear::Neutral), &at(200, true));
+        let (s, fx) = s.step(Event::Gear(Gear::Neutral), &at(200));
         assert_eq!((&s, fx.len()), (&before, 0), "coast-down in N keeps the trip open");
-        let (s, fx) = s.step(Event::Gear(Gear::Drive), &at(300, true));
+        let (s, fx) = s.step(Event::Gear(Gear::Drive), &at(300));
         assert_eq!((&s, fx.len()), (&before, 0));
-        let (p, _) = ActiveEpisode::None.step(Event::Gear(Gear::Park), &at(100, true));
-        assert_eq!(p.clone().step(Event::Gear(Gear::Neutral), &at(200, true)), (p, vec![]));
-        assert_eq!(ActiveEpisode::None.step(Event::Gear(Gear::Neutral), &at(1, false)), (ActiveEpisode::None, vec![]));
+        let (p, _) = ActiveEpisode::None.step(Event::Gear(Gear::Park), &at(100));
+        assert_eq!(p.clone().step(Event::Gear(Gear::Neutral), &at(200)), (p, vec![]));
+        assert_eq!(ActiveEpisode::None.step(Event::Gear(Gear::Neutral), &at(1)), (ActiveEpisode::None, vec![]));
         assert_eq!(Gear::parse("N"), Some(Gear::Neutral));
         assert_eq!(Gear::parse("Invalid"), None);
     }
@@ -621,10 +557,6 @@ mod tests {
         assert!(trip_wx_due(0, Some(0.0), 1800, Some(0.0)));
         assert!(trip_wx_due(0, Some(0.0), 60, Some(10.0)));
         assert!(!trip_wx_due(0, None, 60, Some(50.0)), "no odometer baseline: time rule only");
-        let pts: Vec<(i64, Option<f64>)> = (1..=40).map(|i| (i * 100, Some(i as f64))).collect();
-        assert_eq!(trip_wx_schedule(0, Some(0.0), &pts), vec![1000, 2000, 3000, 4000]);
-        let slow: Vec<(i64, Option<f64>)> = (1..=40).map(|i| (i * 100, Some(i as f64 * 0.1))).collect();
-        assert_eq!(trip_wx_schedule(0, Some(0.0), &slow), vec![1800, 3600]);
     }
 
     #[test]
@@ -645,15 +577,15 @@ mod tests {
         let c = ContextBinding::default();
         let (c, steps) = c.advance(None, 1000, "");
         assert!(steps.is_empty());
-        let (c, steps) = c.advance(Some((45.48, -73.6)), 1010, "");
-        assert_eq!(steps, vec![ContextStep::BindPlace { place_id: "loc-45.480_-73.600".into() }, ContextStep::FetchWeather]);
-        let (c, steps) = c.advance(Some((45.48, -73.6)), 1200, "");
+        let (c, steps) = c.advance(Some((12.5, 34.6)), 1010, "");
+        assert_eq!(steps, vec![ContextStep::BindPlace { place_id: "loc-12.500_34.600".into() }, ContextStep::FetchWeather]);
+        let (c, steps) = c.advance(Some((12.5, 34.6)), 1200, "");
         assert!(steps.is_empty());
-        let (c, steps) = c.advance(Some((46.0, -73.0)), 1310, "");
+        let (c, steps) = c.advance(Some((13.0, 35.0)), 1310, "");
         assert_eq!(steps, vec![ContextStep::FetchWeather]);
-        assert_eq!(c.place(), Some("loc-45.480_-73.600"));
+        assert_eq!(c.place(), Some("loc-12.500_34.600"));
         let c = c.weather_bound("wx-1");
-        assert_eq!(c, ContextBinding::Bound { place_id: "loc-45.480_-73.600".into(), weather_id: "wx-1".into() });
+        assert_eq!(c, ContextBinding::Bound { place_id: "loc-12.500_34.600".into(), weather_id: "wx-1".into() });
         let (c2, steps) = c.clone().advance(Some((1.0, 1.0)), 9999, "");
         assert!(steps.is_empty());
         assert_eq!(c2, c);

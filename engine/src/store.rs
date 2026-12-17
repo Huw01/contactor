@@ -1,4 +1,4 @@
-use crate::pyjson::dumps;
+use crate::canonical_json::dumps;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS samples(
   PRIMARY KEY (vin, ts, name)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS samples_name_ts ON samples(vin, name, ts);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, vin TEXT, ts INTEGER, kind TEXT, body TEXT);
+CREATE INDEX IF NOT EXISTS events_vin_kind_ts ON events(vin, kind, ts);
 CREATE TABLE IF NOT EXISTS state(vin TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS weather_cache(obs_id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -65,17 +66,6 @@ impl Val {
             _ => None,
         }
     }
-    pub fn to_json(&self) -> Value {
-        match self {
-            Self::Num(n) => serde_json::json!(n),
-            Self::Txt(s) => Value::String(s.clone()),
-            Self::Loc(a, b) => serde_json::json!([a, b]),
-        }
-    }
-}
-
-pub fn opt_json(v: &Option<Val>) -> Value {
-    v.as_ref().map_or(Value::Null, Val::to_json)
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +207,8 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
         assert_eq!(meta_get(&db, "follow:/x").unwrap().as_deref(), Some("1234"), "follow offset preserved");
         let outbox: i64 = db.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='outbox'", [], |r| r.get(0)).unwrap();
         assert_eq!(outbox, 0);
+        let idx: i64 = db.query_row("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='events_vin_kind_ts'", [], |r| r.get(0)).unwrap();
+        assert_eq!(idx, 1);
         drop(db);
         let db = open_db(&p).unwrap();
         assert_eq!(cols(&db).len(), 9);
@@ -230,26 +222,6 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
         drop(db);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
-        }
-    }
-
-    #[test]
-    fn point_and_range_lookups_use_the_name_index() {
-        let db = Connection::open_in_memory().unwrap();
-        init_schema(&db).unwrap();
-        for sql in [
-            "EXPLAIN QUERY PLAN SELECT num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts<=? ORDER BY ts DESC LIMIT 1",
-            "EXPLAIN QUERY PLAN SELECT ts,num,txt,lat,lon FROM samples INDEXED BY samples_name_ts WHERE vin=? AND name=? AND ts BETWEEN ? AND ? ORDER BY ts",
-        ] {
-            let n = sql.matches('?').count();
-            let plan: Vec<String> = db
-                .prepare(sql)
-                .unwrap()
-                .query_map(rusqlite::params_from_iter(std::iter::repeat_n(1, n)), |r| r.get(3))
-                .unwrap()
-                .map(Result::unwrap)
-                .collect();
-            assert!(plan.iter().any(|p| p.contains("samples_name_ts") && p.contains("name=?")), "{plan:?}");
         }
     }
 
