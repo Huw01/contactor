@@ -244,7 +244,7 @@ async function openMap() {
   $("#mapView").classList.add("open");
   if (!state.full) {
     const center = state.car.location ? [state.car.location.lon, state.car.location.lat] : [0, 0];
-    state.full = await mountMap($("#fullMap"), { tiles: state.tiles[0] || "", flavor: state.light ? "light" : "grayscale", center, zoom: 11 });
+    state.full = await mountMap($("#fullMap"), { tiles: state.tiles[0] || "", flavor: state.light ? "light" : "dark", center, zoom: 11 });
   }
   state.full.resize();
   state.full.update(mapData());

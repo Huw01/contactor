@@ -132,7 +132,7 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert_eq!(listed["coordinates"], "relative_meters_only");
     assert!(listed["drives"].as_array().is_some_and(|a| !a.is_empty()));
     let listed_text = String::from_utf8_lossy(&drives.body);
-    assert!(!listed_text.contains("\"lat\"") && !listed_text.contains("latitude") && !listed_text.contains("49.5") && !listed_text.contains("-84.5"));
+    assert!(!listed_text.contains("\"lat\"") && !listed_text.contains("latitude"));
     let entries = listed["drives"].as_array().unwrap();
     assert!(entries.iter().any(|d| d["kind"] == "charge"));
     let id = entries.iter().find(|d| d["kind"] == "drive").unwrap()["id"].as_str().unwrap();

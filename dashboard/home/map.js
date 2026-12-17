@@ -1,3 +1,5 @@
+import { tilesNote } from "./copy.js";
+
 const registered = { ok: false };
 
 async function kit() {
@@ -48,7 +50,7 @@ function localFonts(layers) {
       Object.keys(v).forEach((k) => { out[k] = walk(v[k]); });
       return out;
     }
-    if (v === "Noto Sans Italic") return "Noto Sans Regular";
+    if (v === "Noto Sans Italic" || v === "Noto Sans Devanagari Regular v1") return "Noto Sans Regular";
     return v;
   };
   return walk(layers);
@@ -79,7 +81,7 @@ export async function mountMap(el, opts) {
     g.fillStyle = dark ? "#10141b" : "#e7edf4";
     g.fillRect(0, 0, w, h);
     const pts = collect(data);
-    note.textContent = tileName ? "" : (data && data.hidden ? "Location hidden" : "Map tiles not installed: contactor tiles fetch");
+    note.textContent = tilesNote(Boolean(tileName), Boolean(data && data.hidden));
     if (!pts.length) return;
     const b = bounds(pts);
     const project = (ll) => {
@@ -150,7 +152,7 @@ export async function mountMap(el, opts) {
       const spec = styleFor(flavor, tileName);
       spec.layers = localFonts(loaded.layers("protomaps", loaded.namedFlavor(flavor === "light" ? "light" : "dark"), { lang: "en" }));
       canvas.remove();
-      note.textContent = "";
+      note.textContent = tilesNote(true, false);
       map = new lib.Map({
         container: el,
         style: spec,
@@ -161,11 +163,12 @@ export async function mountMap(el, opts) {
       });
       map.on("load", () => { paintLayers(map, data, opts.small, lib, markers); fit(); });
     } catch (e) {
-      note.textContent = "Map tiles not installed: contactor tiles fetch";
+      note.textContent = tilesNote(false, false);
     }
   }
   function update(next) {
     data = next;
+    note.textContent = tilesNote(Boolean(map), Boolean(data && data.hidden));
     if (map && map.isStyleLoaded()) {
       markers.forEach((m) => m.remove());
       markers = [];

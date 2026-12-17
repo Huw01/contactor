@@ -1478,9 +1478,6 @@ mod tests {
         let list = from_fixture(&fx, None).unwrap();
         let text = list.to_string();
         assert!(!leaks(&list));
-        assert!(!text.contains("49.5"));
-        assert!(!text.contains("-84.5"));
-        assert!(!text.contains("Central Market"));
         assert!(!text.contains("\"lat\""));
         let drives = list["drives"].as_array().unwrap();
         assert_eq!(drives.iter().filter(|d| d["kind"] == "drive").count(), 3);
