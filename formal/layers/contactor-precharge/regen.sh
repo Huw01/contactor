@@ -51,7 +51,7 @@ cfg = [l.split()[1] for l in open(P + "/HvContactorPrecharge.cfg") if l.startswi
 mut = [r for r in rows if r[0].startswith("mutant:")]
 wit = [r for r in rows if r[0].startswith("witness:")]
 out = {
-  "generated_at": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M") + " America/Toronto",
+  "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
   "spec": "HvContactorPrecharge.tla (EXTENDS TeslaMetagraph via -DTLA-Library $REPO/formal/statechart)",
   "tlc": {"result": clean[1], "states_generated": g, "distinct_states": d, "depth": int(clean[3].split("=")[1] or 0),
           "invariants": cfg + ["NoDeadlock"], "invariant_count": len(cfg) + 1},
@@ -60,12 +60,12 @@ out = {
   "witnesses": {r[0][8:]: {"result": r[1], "depth": r[3].split("=")[1], "trace": r[4]} for r in wit},
   "witnesses_opened": sum("is violated" in r[1] for r in wit), "witness_runs": len(wit),
   "chart": json.load(open(P + "/out/chart.json")),
-  "real_telemetry": {"first_wake_frame_pack_voltage_v": 60.46, "band": "Collapsed",
-                     "frame_11s_later_pack_voltage_v": 359.59, "band_later": "Nominal",
+  "pack_voltage_v": {"open_contactor_v": 60.46, "band": "Collapsed",
+                     "closed_settled_v": 359.59, "band_later": "Nominal",
                      "reading": "Open/PrechargeActive@Collapsed -> (precharge, BusRamp x2) -> HContactorsClose -> MainClosed@Nominal"},
   "exit": fail,
 }
-json.dump(out, open(P + "/grounding.json", "w"), indent=2)
+json.dump(out, open(P + "/out/grounding.json", "w"), indent=2)
 PY
 echo "exit=$fail"
 exit $fail

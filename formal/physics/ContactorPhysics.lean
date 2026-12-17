@@ -1,6 +1,6 @@
 /-
   ContactorPhysics.lean — Tesla Lab TL-43
-  Formal structural invariants of the Champion (E + C) Model Y longitudinal model.
+  Formal structural invariants of the champion longitudinal model.
   No sorry, no custom axioms. Units: SI (N, m, s, W, J/K). Relative quantities only;
   this file contains no vehicle identifiers, coordinates, or place names.
 -/
@@ -14,7 +14,7 @@ namespace ContactorPhysics
 
 /-! ## 1. Longitudinal force balance and sign conventions
 
-Champion ODE (Candidate E, arena/candidate_e.py):
+Champion ODE (physics/kernel/src/ode.rs):
   m (1 + γ) dv/dt = P_wheel / v − F_aero(v + v_wind) − C_rr m g − m g sinθ − F_brake
 with F_aero(v_a) = ½ ρ C_dA v_a |v_a|, v_wind > 0 = headwind, sinθ > 0 = uphill,
 P > 0 = drive, P < 0 = regen, F_brake ≥ 0 = friction brakes. -/

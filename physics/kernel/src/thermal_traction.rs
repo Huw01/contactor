@@ -882,7 +882,7 @@ fn parse_input(root: &Value) -> Result<ThermalTractionIn, &'static str> {
         Some(_) => return Err("bad surface"),
     };
     let compound = match root.get("compound") {
-        None => Compound::Winter,
+        None => Compound::AllSeason,
         Some(Value::String(s)) => parse_compound(s)?,
         Some(_) => return Err("bad compound"),
     };
@@ -1600,7 +1600,7 @@ mod tests {
         assert!((defaults["highway_ms"].as_f64().unwrap() - 29.0).abs() < 1e-15);
         assert!((defaults["mass_kg"].as_f64().unwrap() - 1992.0).abs() < 1e-9);
         assert_eq!(defaults["surface"], "dry_asphalt");
-        assert_eq!(defaults["compound"], "winter");
+        assert_eq!(defaults["compound"], "all_season");
     }
 
     #[test]

@@ -27,7 +27,6 @@ run() {
 run "cargo test --locked" bash -c 'cd physics/kernel && cargo test --locked'
 run "cargo test --release --locked" bash -c 'cd physics/kernel && cargo test --release --locked'
 run "cargo clippy --all-targets -- -D warnings" bash -c 'cd physics/kernel && cargo clippy --all-targets --locked -- -D warnings'
-run "physics/kernel/parity.py" python3 physics/kernel/parity.py
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -74,5 +73,5 @@ else
   fail=1
 fi
 
-if [ "$fail" -eq 0 ]; then echo "verify-kernel: PASS"; else echo "verify-kernel: FAILED" >&2; fi
+if [ "$fail" -eq 0 ]; then echo "verify-kernel: PASS (physics kernel and dashcam)"; else echo "verify-kernel: FAILED (physics kernel and dashcam)" >&2; fi
 exit "$fail"

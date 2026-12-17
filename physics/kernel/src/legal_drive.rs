@@ -188,9 +188,6 @@ mod tests {
 
     fn committed() -> String {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dashboard/replay/legal-speed.json");
-        if std::env::var_os("LEGAL_WRITE").is_some() {
-            std::fs::write(path, legal_drive_json()).unwrap();
-        }
         std::fs::read_to_string(path).unwrap()
     }
 
