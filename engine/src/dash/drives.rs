@@ -1477,7 +1477,7 @@ mod tests {
         assert!(signals.iter().any(|s| s["id"] == "headwind_kmh" && s["kind"] == "inferred" && s["source"] == "weather"));
         assert!(samples.iter().any(|s| s["interpolated"] == true));
         assert!(samples.iter().any(|s| s["interpolated"] == false));
-        let spec: Value = serde_json::from_slice(include_bytes!("../../../dashboard/replay/juniper.json")).unwrap();
+        let spec: Value = serde_json::from_slice(include_bytes!("../../../dashboard/replay/body.json")).unwrap();
         assert_eq!(spec["default_variant"], "standard");
         let standard = &spec["variants"]["standard"];
         assert_eq!(standard["length_mm"], 4794);

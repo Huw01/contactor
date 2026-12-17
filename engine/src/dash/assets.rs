@@ -16,7 +16,7 @@ const REPLAY_GLUE: &[u8] = include_bytes!("../../../dashboard/replay/contactor_p
 const REPLAY_WASM: &[u8] = include_bytes!("../../../dashboard/replay/contactor_physics_bg.wasm");
 const REPLAY_THREE: &[u8] = include_bytes!("../../../dashboard/replay/three.module.js");
 const REPLAY_FIXTURE: &[u8] = include_bytes!("../../../dashboard/replay/fixture.json");
-const REPLAY_JUNIPER: &[u8] = include_bytes!("../../../dashboard/replay/juniper.json");
+const REPLAY_BODY: &[u8] = include_bytes!("../../../dashboard/replay/body.json");
 const REPLAY_CF: &[u8] = include_bytes!("../../../dashboard/replay/counterfactual.js");
 const REPLAY_LEGAL: &[u8] = include_bytes!("../../../dashboard/replay/legal-speed.json");
 const REPLAY_SPEC: &[u8] = include_bytes!("../../../dashboard/replay/spec.js");
@@ -65,7 +65,7 @@ pub struct Site {
     pub replay_wasm: Asset,
     pub replay_three: Asset,
     pub replay_fixture: Asset,
-    pub replay_juniper: Asset,
+    pub replay_body: Asset,
     pub replay_counterfactual: Asset,
     pub replay_legal: Asset,
     pub replay_spec: Asset,
@@ -129,7 +129,7 @@ impl Site {
                 replay_wasm: Asset::Embedded(REPLAY_WASM),
                 replay_three: Asset::Embedded(REPLAY_THREE),
                 replay_fixture: Asset::Embedded(REPLAY_FIXTURE),
-                replay_juniper: Asset::Embedded(REPLAY_JUNIPER),
+                replay_body: Asset::Embedded(REPLAY_BODY),
                 replay_counterfactual: Asset::Embedded(REPLAY_CF),
                 replay_legal: Asset::Embedded(REPLAY_LEGAL),
                 replay_spec: Asset::Embedded(REPLAY_SPEC),
@@ -161,7 +161,7 @@ impl Site {
                 replay_wasm: Asset::from_disk(d.join("replay/contactor_physics_bg.wasm"))?,
                 replay_three: Asset::from_disk(d.join("replay/three.module.js"))?,
                 replay_fixture: Asset::from_disk(d.join("replay/fixture.json"))?,
-                replay_juniper: Asset::from_disk(d.join("replay/juniper.json"))?,
+                replay_body: Asset::from_disk(d.join("replay/body.json"))?,
                 replay_counterfactual: Asset::from_disk(d.join("replay/counterfactual.js"))?,
                 replay_legal: Asset::from_disk(d.join("replay/legal-speed.json"))?,
                 replay_spec: Asset::from_disk(d.join("replay/spec.js"))?,
@@ -202,7 +202,7 @@ impl Site {
             "/replay/contactor_physics_bg.wasm" => Some((&self.replay_wasm, wasm)),
             "/replay/three.module.js" => Some((&self.replay_three, js)),
             "/replay/fixture.json" => Some((&self.replay_fixture, json)),
-            "/replay/juniper.json" => Some((&self.replay_juniper, json)),
+            "/replay/body.json" => Some((&self.replay_body, json)),
             "/replay/counterfactual.js" => Some((&self.replay_counterfactual, js)),
             "/replay/legal-speed.json" => Some((&self.replay_legal, json)),
             "/replay/spec.js" => Some((&self.replay_spec, js)),

@@ -1,3 +1,4 @@
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow). Barlow Condensed ships in this directory. The upstream OFL declares no Reserved Font Name.
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -1,4 +1,6 @@
 {
+ "synthetic": true,
+ "trace": "local-metres",
  "samples": [
   {
    "t_s": 0.0,

@@ -1,4 +1,4 @@
-import { juniperDelta } from "./spec.js";
+import { bodyDelta } from "./spec.js";
 
 const COMP = {
   5120: Int8Array,
@@ -301,7 +301,7 @@ export async function parseGlb(THREE, buffer, options) {
   });
   if (bin) await bindTextures(THREE, json, bin, mats);
   const root = new THREE.Group();
-  root.name = "model-y";
+  root.name = "car";
   const scene = (json.scenes && json.scenes[json.scene || 0]) || { nodes: [0] };
   (scene.nodes || []).forEach((index) => {
     root.add(buildNode(THREE, json, bin, mats, index));
@@ -433,7 +433,7 @@ export function placeContract(THREE, root, spec) {
       height_m: size.y,
     };
   }
-  const delta = juniperDelta(measured, spec || {});
+  const delta = bodyDelta(measured, spec || {});
   const report = {
     origin: "contract",
     up: "y",
@@ -442,7 +442,7 @@ export function placeContract(THREE, root, spec) {
     scale: 1,
     offset_m: off,
     bbox_m: measured,
-    juniper_mm: spec ? {
+    body_mm: spec ? {
       length: spec.length_mm,
       width_excl_mirrors: spec.width_excl_mirrors_mm,
       width_mirrors: spec.width_mirrors_out_mm,
@@ -452,7 +452,7 @@ export function placeContract(THREE, root, spec) {
     delta_mm: { length: delta.length_mm, width: delta.width_mm, height: delta.height_mm },
   };
   console.info("[replay] model-y.glb bbox", report);
-  if (delta.off) console.warn("[replay] model-y.glb is off juniper.json by more than 5 mm", report.delta_mm);
+  if (delta.off) console.warn("[replay] model-y.glb is off body.json by more than 5 mm", report.delta_mm);
   return report;
 }
 
