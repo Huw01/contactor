@@ -1052,7 +1052,7 @@ impl LiveSource {
         ]);
         let ymd = format!("{:04}-{:02}-{:02}", loc.year(), loc.month() as u8, loc.day());
         Ok(json!({
-            "generated_ts": now, "wake_cost_usd": 0,
+            "generated_ts": now,
             "window": {"from_ts": t_from, "to_ts": now, "label": format!("21:00 -> now, {}", civil_zone_name())},
             "state_now": {"phase": live["phase"], "link": live["link"], "soc_pct": live["soc_pct"], "range_km": live["range_km"], "inside_temp_c": live["inside_temp_c"],
                           "outside_temp_c": live["outside_temp_c"], "band": live["voltage_band"]["band"], "age_sec": live["staleness_sec"]},
@@ -1455,7 +1455,7 @@ impl LiveSource {
         let out_of_range = count(c, &format!("SELECT count(*) FROM samples WHERE vin=? AND ts BETWEEN ? AND ? AND {}", ingest::out_of_range_sql()), rusqlite::params![vin, t0, horizon])?;
         let texts = rows(c, "SELECT num FROM samples WHERE vin=? AND typeof(num) IN ('text','blob') LIMIT 100000", [vin], |r| Ok(num_of(r.get_ref(0)?)))?;
         let non_numeric = texts.iter().filter(|v| v.is_none_or(|x| !x.is_finite())).count();
-        let future = count(c, "SELECT count(*) FROM samples WHERE typeof(ts)='integer' AND (ts>? OR ts<?)", rusqlite::params![horizon, ingest::MIN_PLAUSIBLE_TS])?;
+        let future = count(c, "SELECT count(*) FROM samples WHERE vin=? AND typeof(ts)='integer' AND (ts>? OR ts<?)", rusqlite::params![vin, horizon, ingest::MIN_PLAUSIBLE_TS])?;
         let bad_ts = count(c, "SELECT count(*) FROM samples WHERE vin=? AND typeof(ts)<>'integer'", [vin])?;
         let odo = self.num(c, vin, "Odometer", t0, now, 0)?;
         let quarantined: i64 = trips.iter().filter_map(|t| t["wake_frames_quarantined"].as_i64()).sum();
@@ -2009,5 +2009,35 @@ mod tests {
         assert_eq!(measured["spread_mv"], json!(2.0));
         assert_eq!(measured["date_label"], "2025-12-12");
         assert_ne!(measured["source"], "brief_dec11");
+    }
+
+    #[test]
+    fn implausible_timestamps_are_counted_for_the_selected_vehicle_only() {
+        let path = std::env::temp_dir().join(format!("contactor-lab-ts-{}.db", std::process::id()));
+        let salt = std::env::temp_dir().join(format!("contactor-lab-ts-salt-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&salt);
+        let now = 1_700_000_000_i64;
+        let mine = "LABTS0000000001";
+        let other = "LABTS0000000002";
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            crate::store::init_schema(&db).unwrap();
+            let put = |vin: &str, ts: i64, name: &str| {
+                db.execute("INSERT INTO samples(vin, ts, name, num, txt, lat, lon, resend, recv_ts) VALUES (?1,?2,?3,1,NULL,NULL,NULL,0,?2)", params![vin, ts, name]).unwrap();
+            };
+            put(mine, now, "Gear");
+            put(mine, 100, "Odometer");
+            put(mine, now + 1_000, "Soc");
+            put(other, 50, "PackVoltage");
+            put(other, 60, "PackCurrent");
+            put(other, now + 100_000, "Soc");
+        }
+        let live = LiveSource::new(&path, Some(mine.into()), None, Clock::new(Some(now)), &salt);
+        let snap = live.snapshot().unwrap();
+        assert_eq!(snap["source"]["data_quality"]["rows_implausible_ts"], json!(2));
+        assert!(snap["morning_brief"].get("wake_cost_usd").is_none());
+        drop(live);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(&salt);
     }
 }
