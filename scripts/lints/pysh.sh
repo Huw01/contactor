@@ -23,9 +23,9 @@ else
   echo "FAIL  scripts/tla-env.sh does not parse under sh"; rc=1
 fi
 
-stray=$(git -C "$REPO" ls-files '*.tla' | grep '/TeslaMetagraph\.tla$' | grep -vE '^formal/statechart/(TeslaMetagraph\.tla|mutant/(.*/)?TeslaMetagraph\.tla)$')
-if [ -n "$stray" ]; then echo "FAIL  TeslaMetagraph.tla copied outside formal/statechart and its mutant tree: $stray"; rc=1
-else echo "PASS  TeslaMetagraph.tla exists only at formal/statechart/ and its mutant tree"; fi
+stray=$(git -C "$REPO" ls-files '*.tla' | grep '/TeslaMetagraph\.tla$' | grep -vE '^formal/statechart/TeslaMetagraph\.tla$')
+if [ -n "$stray" ]; then echo "FAIL  TeslaMetagraph.tla copied outside formal/statechart/TeslaMetagraph.tla: $stray"; rc=1
+else echo "PASS  TeslaMetagraph.tla exists only at formal/statechart/TeslaMetagraph.tla"; fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

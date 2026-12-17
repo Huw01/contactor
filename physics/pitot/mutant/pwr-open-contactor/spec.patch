@@ -1,0 +1,10 @@
+--- a/PitotPhysics.tla
++++ b/PitotPhysics.tla
+@@ -74,7 +74,6 @@
+ 
+ PwrGate ==
+   /\ episode # "None"
+-  /\ PackHigh
+   /\ (Classify = "DriveThermal" => chgPwr = "Zero")
+ 
+ SpeedFrame ==

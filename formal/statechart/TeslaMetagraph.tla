@@ -12,9 +12,10 @@ VARIABLES
   cache,
   bindStale,
   snapVolt,
-  buffered
+  buffered,
+  replayed
 
-vars == <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered>>
+vars == <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered, replayed>>
 
 Phases   == {"Asleep", "Waking", "Parked", "Driving", "Charging"}
 Episodes == {"None", "Park", "ParkCharge", "Trip"}
@@ -36,6 +37,11 @@ TypeOK ==
   /\ bindStale \in BOOLEAN
   /\ snapVolt \in Volts
   /\ buffered \in BOOLEAN
+  /\ replayed \in BOOLEAN
+
+EpisodeCtxPairing ==
+  /\ (ctx = "None") <=> (episode = "None")
+  /\ (chargeCtx = "None") <=> (episode # "ParkCharge")
 
 Init ==
   /\ phase = "Asleep"
@@ -45,16 +51,17 @@ Init ==
   /\ cache = "None" /\ bindStale = FALSE
   /\ snapVolt = "None"
   /\ buffered = FALSE
+  /\ replayed = FALSE
 
 SeeLocation ==
   /\ phase # "Asleep" /\ conn = "Connected" /\ cache \in {"None", "Stale"}
   /\ cache' = "Place"
-  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, bindStale, snapVolt, buffered, replayed>>
 
 CacheWeather ==
   /\ conn = "Connected" /\ cache = "Place"
   /\ cache' = "PlaceWx"
-  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, bindStale, snapVolt, buffered, replayed>>
 
 BindContext ==
   /\ conn = "Connected" /\ cache = "PlaceWx"
@@ -62,34 +69,35 @@ BindContext ==
   /\ ctx' = (IF ctx = "Pending" THEN "Bound" ELSE ctx)
   /\ chargeCtx' = (IF chargeCtx = "Pending" THEN "Bound" ELSE chargeCtx)
   /\ bindStale' = (bindStale \/ cache # "PlaceWx")
-  /\ UNCHANGED <<phase, conn, contactor, episode, cache, snapVolt, buffered>>
+  /\ UNCHANGED <<phase, conn, contactor, episode, cache, snapVolt, buffered, replayed>>
 
 CarWakes ==
   /\ phase = "Asleep"
   /\ phase' = "Waking"
-  /\ UNCHANGED <<conn, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<conn, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered, replayed>>
 
 LinkComes ==
   /\ phase # "Asleep" /\ conn = "Disconnected"
   /\ conn' = "Connected"
-  /\ UNCHANGED <<phase, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<phase, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered, replayed>>
 
 LinkDrops ==
   /\ phase # "Asleep" /\ conn = "Connected"
   /\ conn' = "Disconnected"
   /\ buffered' = TRUE
-  /\ UNCHANGED <<phase, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt>>
+  /\ UNCHANGED <<phase, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt, replayed>>
 
 ReplayBufferedFrames ==
   /\ conn = "Connected" /\ buffered
   /\ buffered' = FALSE
+  /\ replayed' = TRUE
   /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt>>
 
 TakeSnapshot ==
   /\ phase \in {"Parked", "Driving", "Charging"} /\ conn = "Connected"
   /\ BusVolt(contactor) = "High"
   /\ snapVolt' = BusVolt(contactor)
-  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, buffered>>
+  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, buffered, replayed>>
 
 ContactorsClose ==
   /\ phase = "Waking" /\ conn = "Connected"
@@ -97,15 +105,24 @@ ContactorsClose ==
   /\ contactor' = "Closed"
   /\ episode' = (IF episode = "None" THEN "Park" ELSE episode)
   /\ ctx' = (IF episode = "None" THEN "Pending" ELSE ctx)
-  /\ UNCHANGED <<conn, chargeCtx, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<conn, chargeCtx, cache, bindStale, snapVolt, buffered, replayed>>
 
 DriverStartsDriving ==
-  /\ phase = "Parked" /\ conn = "Connected"
+  /\ conn = "Connected"
+  /\ phase \in {"Parked", "Charging"}
   /\ phase' = "Driving"
   /\ episode' = "Trip"
   /\ ctx' = "Pending"
   /\ chargeCtx' = "None"
-  /\ UNCHANGED <<conn, contactor, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<conn, contactor, cache, bindStale, snapVolt, buffered, replayed>>
+
+ColdStartTrip ==
+  /\ phase = "Waking" /\ episode = "None" /\ conn = "Connected"
+  /\ phase' = "Driving"
+  /\ contactor' = "Closed"
+  /\ episode' = "Trip"
+  /\ ctx' = "Pending"
+  /\ UNCHANGED <<conn, chargeCtx, cache, bindStale, snapVolt, buffered, replayed>>
 
 DriverParks ==
   /\ phase = "Driving" /\ conn = "Connected"
@@ -113,21 +130,25 @@ DriverParks ==
   /\ episode' = "Park"
   /\ ctx' = "Pending"
   /\ cache' = (IF cache = "None" THEN "None" ELSE "Stale")
-  /\ UNCHANGED <<conn, contactor, chargeCtx, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<conn, contactor, chargeCtx, bindStale, snapVolt, buffered, replayed>>
 
 ChargingStarts ==
   /\ phase = "Parked" /\ conn = "Connected" /\ episode = "Park"
   /\ phase' = "Charging"
   /\ episode' = "ParkCharge"
   /\ chargeCtx' = "Pending"
-  /\ UNCHANGED <<conn, contactor, ctx, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<conn, contactor, ctx, cache, bindStale, snapVolt, buffered, replayed>>
 
 ChargingEnds ==
   /\ phase = "Charging" /\ conn = "Connected"
   /\ phase' = "Parked"
   /\ episode' = "Park"
   /\ chargeCtx' = "None"
-  /\ UNCHANGED <<conn, contactor, ctx, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<conn, contactor, ctx, cache, bindStale, snapVolt, buffered, replayed>>
+
+RepeatedChargeFrame ==
+  /\ phase = "Charging"
+  /\ UNCHANGED vars
 
 ChargeFrameWhileNotParked ==
   /\ phase \in {"Asleep", "Waking", "Driving"}
@@ -138,13 +159,14 @@ CarFallsAsleep ==
   /\ phase' = "Asleep"
   /\ contactor' = "Open"
   /\ conn' = "Disconnected"
-  /\ UNCHANGED <<episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered>>
+  /\ UNCHANGED <<episode, ctx, chargeCtx, cache, bindStale, snapVolt, buffered, replayed>>
 
 Next ==
   \/ CarWakes \/ LinkComes \/ LinkDrops \/ ReplayBufferedFrames
   \/ TakeSnapshot \/ ContactorsClose
   \/ SeeLocation \/ CacheWeather \/ BindContext
-  \/ DriverStartsDriving \/ DriverParks \/ ChargingStarts \/ ChargingEnds
+  \/ DriverStartsDriving \/ ColdStartTrip \/ DriverParks
+  \/ ChargingStarts \/ ChargingEnds \/ RepeatedChargeFrame
   \/ ChargeFrameWhileNotParked
   \/ CarFallsAsleep
 
@@ -168,8 +190,17 @@ EpisodeContextValid == ~bindStale
 ContactorMatchesPhase ==
   contactor = (IF phase \in {"Asleep", "Waking"} THEN "Open" ELSE "Closed")
 
+NoSleepWithBuffer == phase = "Asleep" => ~buffered
+
 BoundIsTerminal ==
   [][/\ (ctx = "Bound" /\ (episode = "Trip") = (episode' = "Trip")) => ctx' = "Bound"
      /\ (chargeCtx = "Bound" /\ episode' = "ParkCharge") => chargeCtx' = "Bound"]_vars
+
+NeverLinkDrop == ~buffered
+NeverReplayed == ~replayed
+NeverCharge == phase # "Charging"
+NeverTrip == episode # "Trip"
+NeverBound == ctx # "Bound" /\ chargeCtx # "Bound"
+NeverSlept == ~(phase = "Asleep" /\ episode = "Park")
 
 =========================================================================

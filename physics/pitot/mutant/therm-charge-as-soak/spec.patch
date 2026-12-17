@@ -1,0 +1,12 @@
+--- a/PitotPhysics.tla
++++ b/PitotPhysics.tla
+@@ -53,8 +53,7 @@
+ 
+ Classify ==
+   CASE episode = "Trip"       -> "DriveThermal"
+-    [] episode = "ParkCharge" -> "ChargeThermal"
+-    [] hvac = "On"            -> "Preheat"
++
+     [] OTHER                  -> "Soak"
+ 
+ PackHigh == BusVolt(contactor) = "High"

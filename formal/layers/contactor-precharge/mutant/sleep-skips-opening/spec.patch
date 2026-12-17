@@ -1,0 +1,11 @@
+--- a/HvContactorPrecharge.tla
++++ b/HvContactorPrecharge.tla
+@@ -170,7 +170,7 @@
+ 
+ HCarFallsAsleep ==
+   /\ CarFallsAsleep
+-  /\ hvState' = "Opening" /\ load' = "None"
++  /\ hvState' = "MainClosed" /\ load' = "None"
+   /\ UNCHANGED <<bus, obsVolt, obsBms, faultFlag, snapBad, openBad>> /\ Restale
+ 
+ HNext ==

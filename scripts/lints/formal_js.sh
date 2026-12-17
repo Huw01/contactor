@@ -26,12 +26,39 @@ for c in "$REPO/formal/layers/contactor-precharge/HvContactorPrecharge.cfg" "$RE
 done
 grep -qx 'PROPERTY BoundIsTerminal' "$base" && good "TeslaMetagraph.cfg checks BoundIsTerminal" || bad "TeslaMetagraph.cfg missing BoundIsTerminal"
 
-echo "[4] every mutant spec really differs from its base spec"
+echo "[4] every mutant is a patch of the clean spec, and EXPECT names that spec's operator"
 same=0
-for m in "$REPO"/formal/layers/contactor-precharge/mutant/*/HvContactorPrecharge.tla; do cmp -s "$m" "$REPO/formal/layers/contactor-precharge/HvContactorPrecharge.tla" && { bad "identical to base: $m"; same=1; }; done
-for m in "$REPO"/physics/pitot/mutant/*/PitotPhysics.tla; do cmp -s "$m" "$REPO/physics/pitot/PitotPhysics.tla" && { bad "identical to base: $m"; same=1; }; done
-for m in "$REPO"/formal/statechart/mutant/TeslaMetagraph.tla "$REPO"/formal/statechart/mutant/*/TeslaMetagraph.tla; do cmp -s "$m" "$REPO/formal/statechart/TeslaMetagraph.tla" && { bad "identical to base: $m"; same=1; }; done
-for m in "$REPO"/formal/brake-economics/mutant/*/BrakeEconomics.tla; do cmp -s "$m" "$REPO/formal/brake-economics/BrakeEconomics.tla" && { bad "identical to base: $m"; same=1; }; done
+check_mutants() {
+  local root=$1 spec=$2 d base work
+  base="$REPO/$root/$spec"
+  for d in "$REPO/$root"/mutant/*/; do
+    [ -d "$d" ] || continue
+    [ -f "$d/EXPECT" ] && [ -f "$d/spec.patch" ] || { bad "missing EXPECT or spec.patch in $d"; same=1; continue; }
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -n "$line" ] || continue
+      case "$line" in
+        INVARIANT\ [A-Za-z]*|PROPERTY\ [A-Za-z]*) ;;
+        *) bad "bad EXPECT line in $d: $line"; same=1; continue ;;
+      esac
+      name=${line#* }
+      grep -qE "^${name}[[:space:]]+==" "$base" || { bad "EXPECT $name is not defined in $spec"; same=1; }
+    done < "$d/EXPECT"
+    work=$(mktemp -d)
+    cp "$base" "$work/$spec"
+    if ! ( cd "$work" && patch -p1 --forward --batch --silent < "$d/spec.patch" ) >/dev/null; then
+      bad "patch does not apply: $d"; same=1
+    elif cmp -s "$work/$spec" "$base"; then
+      bad "patch is a no-op: $d"; same=1
+    fi
+    rm -rf "$work"
+  done
+}
+check_mutants formal/layers/contactor-precharge HvContactorPrecharge.tla
+check_mutants physics/pitot PitotPhysics.tla
+check_mutants formal/statechart TeslaMetagraph.tla
+check_mutants formal/brake-economics BrakeEconomics.tla
+copies=$(cd "$REPO" && find formal physics -path '*/mutant/*' -name '*.tla' -print)
+[ -z "$copies" ] && good "mutants are patches, not copies" || { bad "mutant still has a full spec copy: $copies"; same=1; }
 [ $same = 0 ] && good "all mutants differ from base"
 
 echo "[5] kept grounding comment still true: grounding.json holds 60.46 V / 359.59 V"

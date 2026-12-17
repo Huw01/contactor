@@ -1,0 +1,11 @@
+--- a/BrakeEconomics.tla
++++ b/BrakeEconomics.tla
+@@ -30,7 +30,7 @@
+ Classify(o) ==
+   IF o.ke = 0 /\ o.trac = 0 THEN "Idle"
+   ELSE IF o.ke = 0 THEN "Drive"
+-  ELSE IF o.brake /\ ~o.accel /\ (Bug = "no_threshold" \/ Residual(o) >= Sigma) THEN "BlendedFrictionBrake"
++  ELSE IF o.brake /\ (Bug = "no_threshold" \/ Residual(o) >= Sigma) THEN "BlendedFrictionBrake"
+   ELSE IF ~o.brake /\ o.ap # "off" /\ Residual(o) >= 2 * Sigma THEN "FsdInterventionBrake"
+   ELSE IF o.regen > 0 THEN "PureRegen"
+   ELSE "Coast"

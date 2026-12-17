@@ -145,10 +145,10 @@ tr.cl{cursor:pointer}
 <script>
 (function () {
 'use strict';
-var VARS = ['phase', 'conn', 'contactor', 'episode', 'ctx', 'chargeCtx', 'cache', 'bindStale', 'snapVolt', 'buffered'];
+var VARS = ['phase', 'conn', 'contactor', 'episode', 'ctx', 'chargeCtx', 'cache', 'bindStale', 'snapVolt', 'buffered', 'replayed'];
 function skey(s) { return VARS.map(function (v) { return String(s[v]); }).join('|'); }
 function busVolt(c) { return c === 'Open' ? 'Low' : 'High'; }
-var INIT = { phase: 'Asleep', conn: 'Disconnected', contactor: 'Open', episode: 'None', ctx: 'None', chargeCtx: 'None', cache: 'None', bindStale: false, snapVolt: 'None', buffered: false };
+var INIT = { phase: 'Asleep', conn: 'Disconnected', contactor: 'Open', episode: 'None', ctx: 'None', chargeCtx: 'None', cache: 'None', bindStale: false, snapVolt: 'None', buffered: false, replayed: false };
 
 function G(text, fn) { return { text: text, ok: fn }; }
 var connected = G('conn = Connected', function (s) { return s.conn === 'Connected'; });
@@ -165,7 +165,7 @@ var ACTIONS = {
     effect: function () { return { conn: 'Disconnected', buffered: true }; } },
   ReplayBufferedFrames: { kind: 'internal', plain: 'buffered frames replay (IsResend: SQLite only, graph untouched)',
     guards: [connected, G('buffered = TRUE', function (s) { return s.buffered; })],
-    effect: function () { return { buffered: false }; } },
+    effect: function () { return { buffered: false, replayed: true }; } },
   TakeSnapshot: { kind: 'internal', plain: 'periodic BatterySnapshot (never the ~60 V reading)',
     guards: [G('phase in {Parked, Driving, Charging}', function (s) { return s.phase === 'Parked' || s.phase === 'Driving' || s.phase === 'Charging'; }), connected,
       G('bus reads High (the < 200 V filter)', function (s) { return busVolt(s.contactor) === 'High'; })],
@@ -183,9 +183,12 @@ var ACTIONS = {
     guards: [connected, G('cache = PlaceWx (fresh fix AND weather)', function (s) { return s.cache === 'PlaceWx'; }),
       G('some context is Pending', function (s) { return s.ctx === 'Pending' || s.chargeCtx === 'Pending'; })],
     effect: function (s) { return { ctx: s.ctx === 'Pending' ? 'Bound' : s.ctx, chargeCtx: s.chargeCtx === 'Pending' ? 'Bound' : s.chargeCtx, bindStale: s.bindStale || s.cache !== 'PlaceWx' }; } },
-  DriverStartsDriving: { kind: 'chart', plain: 'you shift into Drive [parked episode closes, trip opens]',
-    guards: [G('phase = Parked', function (s) { return s.phase === 'Parked'; }), connected],
+  DriverStartsDriving: { kind: 'chart', plain: 'you shift into Drive [trip opens; a charge, if one is open, is dropped]',
+    guards: [G('phase in {Parked, Charging}', function (s) { return s.phase === 'Parked' || s.phase === 'Charging'; }), connected],
     effect: function () { return { phase: 'Driving', episode: 'Trip', ctx: 'Pending', chargeCtx: 'None' }; } },
+  ColdStartTrip: { kind: 'chart', plain: 'you shift into Drive with no episode open yet [trip opens from a cold start]',
+    guards: [G('phase = Waking', function (s) { return s.phase === 'Waking'; }), G('episode = None', function (s) { return s.episode === 'None'; }), connected],
+    effect: function () { return { phase: 'Driving', contactor: 'Closed', episode: 'Trip', ctx: 'Pending' }; } },
   DriverParks: { kind: 'chart', plain: 'you shift into Park [trip closes, parked episode opens]',
     guards: [G('phase = Driving', function (s) { return s.phase === 'Driving'; }), connected],
     effect: function (s) { return { phase: 'Parked', episode: 'Park', ctx: 'Pending', cache: s.cache === 'None' ? 'None' : 'Stale' }; } },
@@ -195,6 +198,9 @@ var ACTIONS = {
   ChargingEnds: { kind: 'chart', plain: 'charge completes or unplugs [charge session closes, parked episode stays open]',
     guards: [G('phase = Charging', function (s) { return s.phase === 'Charging'; }), connected],
     effect: function () { return { phase: 'Parked', episode: 'Park', chargeCtx: 'None' }; } },
+  RepeatedChargeFrame: { kind: 'noop', plain: 'another charging frame while already charging changes nothing',
+    guards: [G('phase = Charging', function (s) { return s.phase === 'Charging'; })],
+    effect: function () { return {}; } },
   ChargeFrameWhileNotParked: { kind: 'noop', plain: 'a charging frame while not parked is ignored (graph untouched)',
     guards: [G('phase in {Asleep, Waking, Driving}', function (s) { return s.phase === 'Asleep' || s.phase === 'Waking' || s.phase === 'Driving'; })],
     effect: function () { return {}; } },
@@ -245,7 +251,7 @@ var INVARIANTS = [
         oneOf(s.contactor, ['Open', 'Closed']) && oneOf(s.episode, ['None', 'Park', 'ParkCharge', 'Trip']) &&
         oneOf(s.ctx, ['None', 'Pending', 'Bound']) && oneOf(s.chargeCtx, ['None', 'Pending', 'Bound']) &&
         ((s.ctx === 'None') === (s.episode === 'None')) && ((s.chargeCtx === 'None') === (s.episode !== 'ParkCharge')) &&
-        oneOf(s.cache, ['None', 'Place', 'PlaceWx', 'Stale']) && typeof s.bindStale === 'boolean' && oneOf(s.snapVolt, ['None', 'Low', 'High']) && typeof s.buffered === 'boolean';
+        oneOf(s.cache, ['None', 'Place', 'PlaceWx', 'Stale']) && typeof s.bindStale === 'boolean' && oneOf(s.snapVolt, ['None', 'Low', 'High']) && typeof s.buffered === 'boolean' && typeof s.replayed === 'boolean';
     } },
   { id: 'ValidOpenEpisodes', reads: ['phase', 'episode'],
     text: 'A Trip never coexists with a ParkSession or ChargeSession: phase = Driving iff episode = Trip.',
@@ -269,6 +275,12 @@ var INVARIANTS = [
   { id: 'ContactorMatchesPhase', reads: ['phase', 'contactor'],
     text: 'Contactors are Open iff the car is Asleep or Waking; Closed while Parked, Driving or Charging.',
     ok: function (s) { return s.contactor === ((s.phase === 'Asleep' || s.phase === 'Waking') ? 'Open' : 'Closed'); } },
+  { id: 'EpisodeCtxPairing', reads: ['episode', 'ctx', 'chargeCtx'],
+    text: 'ctx is None exactly when no episode is open, and chargeCtx is None exactly when the episode is not a charge.',
+    ok: function (s) { return ((s.ctx === 'None') === (s.episode === 'None')) && ((s.chargeCtx === 'None') === (s.episode !== 'ParkCharge')); } },
+  { id: 'NoSleepWithBuffer', reads: ['phase', 'buffered'],
+    text: 'The car never sleeps while frames are still buffered.',
+    ok: function (s) { return s.phase !== 'Asleep' || s.buffered === false; } },
   { id: 'NoDeadlock', reads: ['phase', 'conn'],
     text: 'Every reachable state has a successor (the sleep cycle Parked -> Asleep -> Waking -> Parked is included).',
     ok: function (s, mutant) { return enabledActions(s, mutant).length > 0; } }

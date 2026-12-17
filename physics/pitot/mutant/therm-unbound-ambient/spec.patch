@@ -1,0 +1,10 @@
+--- a/PitotPhysics.tla
++++ b/PitotPhysics.tla
+@@ -70,7 +70,6 @@
+ ThermGate ==
+   /\ episode # "None"
+   /\ PackHigh
+-  /\ AmbientBound
+ 
+ PwrGate ==
+   /\ episode # "None"

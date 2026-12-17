@@ -1,0 +1,22 @@
+--- a/HvContactorPrecharge.tla
++++ b/HvContactorPrecharge.tla
+@@ -173,13 +173,18 @@
+   /\ hvState' = "Opening" /\ load' = "None"
+   /\ UNCHANGED <<bus, obsVolt, obsBms, faultFlag, snapBad, openBad>> /\ Restale
+ 
++PrechargeDrawsLoad ==
++  /\ hvState = "PrechargeActive" /\ load = "None"
++  /\ load' = "DriveOrCharge"
++  /\ UNCHANGED <<vars, hvState, bus, obsVolt, obsBms, faultFlag, snapBad, openBad>> /\ Restale
++
+ HNext ==
+      \/ HCarWakes \/ HLinkComes \/ HLinkDrops \/ HReplayBufferedFrames \/ HTakeSnapshot
+      \/ HContactorsClose \/ HSeeLocation \/ HCacheWeather \/ HBindContext
+      \/ HDriverStartsDriving \/ HDriverParks \/ HChargingStarts \/ HChargingEnds
+      \/ HChargeFrameWhileNotParked \/ HCarFallsAsleep
+      \/ PrechargeStart \/ BusRamp \/ PrechargeTimesOut \/ BusBleed \/ TimeoutReset
+-     \/ AuxToggle \/ OpeningDone \/ WeldDetected \/ WeldCleared
++     \/ AuxToggle \/ PrechargeDrawsLoad \/ OpeningDone \/ WeldDetected \/ WeldCleared
+      \/ HvFrame \/ AdmitSnapshot \/ ClaimOpen \/ FlagFault \/ ClearFlag
+ 
+ HSpec == HInit /\ [][HNext]_allVars
