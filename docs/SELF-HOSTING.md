@@ -57,7 +57,7 @@ Fleet API facts change; check [developer.tesla.com](https://developer.tesla.com/
 
 1. **Domain and public key.** Pick an HTTPS domain you control (GitHub Pages or Cloudflare Pages). Generate a P-256 key pair into `$CONTACTOR_DATA_DIR/keys/`. Host **only the public key** at `https://<domain>/.well-known/appspecific/com.tesla.3p.public-key.pem`.
 2. **Register an app** at developer.tesla.com. Origin = your domain. Request the smallest scopes: `openid`, `offline_access`, `vehicle_device_data`. Add `vehicle_cmds` only if Tesla rejects your telemetry-config push without it (newer cars require a signed push through `tesla-http-proxy`, see step 5). Contactor itself never sends commands.
-3. **OAuth tokens.** Do the authorization-code flow once. Put `TESLA_CLIENT_ID` / `TESLA_CLIENT_SECRET` in `$CONTACTOR_DATA_DIR/.env` and keep refresh tokens in the same private directory (or a vault). Never paste them into chat, issues, or git.
+3. **OAuth tokens.** Do the authorization-code flow once. Put `TESLA_CLIENT_ID` / `TESLA_CLIENT_SECRET` in `$CONTACTOR_DATA_DIR/.env` and keep refresh tokens in the same private directory (or a vault). Those `TESLA_*` names are for the Fleet setup tooling you run yourself (developer.tesla.com, vehicle-command, fleet-telemetry). The `contactor` binary does not read them. Never paste them into chat, issues, or git.
 4. **Virtual key pairing.** On your phone open `https://tesla.com/_ak/<your-domain>` and approve the key in the Tesla app. Needed for signed requests on 2021+ cars.
 5. **Push the telemetry config.** Copy `config/vehicle-fields.example.json` to `$CONTACTOR_DATA_DIR/fleet-telemetry.json`, set your VIN, hostname and CA, then push it with Tesla's [vehicle-command](https://github.com/teslamotors/vehicle-command) proxy (`tesla-http-proxy` on localhost) or the documented endpoint. Run Tesla's [fleet-telemetry](https://github.com/teslamotors/fleet-telemetry) server with its JSON-lines log pointed at `$CONTACTOR_DATA_DIR/logs/server.log`.
 6. **First read-only check** before anything else: confirm lines appear in `server.log` without you ever calling a wake endpoint.
@@ -85,21 +85,44 @@ make up                                  # dashboard only, http://127.0.0.1:8767
 COMPOSE_PROFILES=live make up            # also the engine following server.log
 ```
 
-Both services use one image (`deploy/docker/Dockerfile`, the single `contactor` binary). The dashboard container runs `contactor serve`, mounts the private directory, reads SQLite only, and publishes only `127.0.0.1:8767`. The `live` profile runs `contactor --follow` against the same directory. Compose status: drafted and reviewed, **not run** in the review environment (no Docker there). Treat the first `make up` as a smoke test.
+Both services use one image (`deploy/docker/Dockerfile`, the single `contactor` binary). The build copies `dashcam/` (a path dependency of `engine`) and the dashboard tree the binary embeds, including the committed wasm packages. `physics/` is not copied. MapLibre and the other vendor files are served from `/dashboard/vendor` inside the image. The dashboard container runs `contactor serve`, mounts the private directory, reads SQLite only, and publishes only `127.0.0.1:8767`. The `live` profile runs `contactor --follow` against the same directory. Treat the first `make up` as a smoke test on your machine.
 
 ### Remote access
 
 There is none built in, on purpose. If you need your phone away from home, put an authenticated tunnel or reverse proxy (Tailscale, Cloudflare Access) in front of `127.0.0.1:8767`. Never publish the port.
 
-## 4. Share screenshots safely
+## 4. Settings the binary reads
+
+Copy [config/contactor.env.example](../config/contactor.env.example) into `$CONTACTOR_DATA_DIR/.env`. `contactor serve` uses keys prefixed `DASHBOARD_`, `SQLITE_`, `PRIVACY_`, and `CONTACTOR_`. The ingest process uses `CONTACTOR_DATA_DIR`, `CONTACTOR_DB`, `SQLITE_DB_PATH`, `CONTACTOR_LOG`, `CONTACTOR_ENV_FILE`, and `CONTACTOR_OFFLINE`.
+
+| Key or flag | Role |
+|---|---|
+| `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_MODE` | Bind, port, and `auto` / `replay` / `live`. Host must be `127.0.0.1` unless `CONTACTOR_IN_CONTAINER=1`. |
+| `SQLITE_DB_PATH`, `CONTACTOR_DB` | SQLite file. Serve prefers `SQLITE_DB_PATH`. The engine prefers `CONTACTOR_DB`. Default is `$CONTACTOR_DATA_DIR/raw_telemetry.db`. |
+| `CONTACTOR_TILES_DIR`, `--tiles-dir` | Directory of `*.pmtiles` archives. Default `~/.local/share/contactor/tiles`. |
+| `CONTACTOR_FIXTURE`, `--fixture` | Replay fixture file, in place of the embedded one. |
+| `CONTACTOR_DASHBOARD_DIR`, `--dashboard-dir` | Dashboard tree on disk, in place of the embedded pages. |
+| `CONTACTOR_VEHICLES_REGISTRY`, `--vehicles` | `registry.json` on disk, in place of the embedded registry. |
+| `CONTACTOR_TZ` | Dashboard civil time: an IANA time zone name, together with that zone's UTC offset and daylight-saving rule. |
+| `PRIVACY_MODE`, `--privacy` | Omits lab-map locations. Snapshot redaction stays on either way. |
+| `--home LAT,LON` | Home for the 500 m geofence. Default: the most visited place. |
+| `--vin VIN` | Which car to read. Default: the most recently seen. |
+
+Fetch a map extract (only the bbox you pass is sent; a car position is never read):
+
+```bash
+contactor tiles fetch --bbox W,S,E,N --maxzoom 14
+```
+
+## 5. Share screenshots safely
 
 ```bash
 ./engine/target/release/contactor serve --mode live --privacy
 ```
 
-`--privacy` fuzzes VIN, GPS and home before anything is drawn. Screenshots in `docs/assets/` come from the synthetic replay, never from live data.
+Snapshot redaction is always on: VINs are masked, coordinates on the snapshot are jittered, and points within 500 m of home are dropped. `/api/health` always reports `"privacy": true`. `--privacy` (or `PRIVACY_MODE=true`) only omits lab-map locations from `/api/car`, `/api/charges`, `/api/timeline`, and `/api/drives/{id}/track`. Without the flag, the lab map on localhost can show the newest fix. Screenshots in `docs/assets/` come from the synthetic replay, never from live data.
 
-## 5. What it costs: zero-wake math
+## 6. What it costs: zero-wake math
 
 Streaming is the cheap path. Waking is the expensive one. Rates below are the project's working numbers (data $0.002/request, command $0.001, wake $0.02, streaming about $1 per 150,000 signals, $10 monthly credit). The streaming rate is a guess: confirm the price on your developer.tesla.com billing page and set `usd_per_signal` in the ops-anomalies queries to match.
 
