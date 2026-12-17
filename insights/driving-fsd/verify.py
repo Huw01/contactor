@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import re, sqlite3, sys, tempfile, os, math, random
+import re, sqlite3, sys, tempfile, os, random
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -114,7 +114,6 @@ assert cold and mild and max(cold) < min(mild), cap
 assert any(r[0] == "FSD" for r in rows("I1c")) and any(r[0] == "Human" for r in rows("I1c")), rows("I1c")
 assert rows("I3a") and rows("I3b"), (rows("I3a"), rows("I3b"))
 assert rows("I7b") and rows("I7b")[0][1] > 0, rows("I7b")
-con2 = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
 assert rows("I6b") and not any(r[0] == "Stopped" and r[3] > 0.3 for r in rows("I6b")), "stopped band must not accrue km"
 assert rows("I3c") == [] and rows("I5b") == [], "field-addition queries must be empty until the field is streamed"
 assert {r[1] for r in rows("I6a")} >= {"Stopped", "City"} and len(rows("I7a")) >= 8

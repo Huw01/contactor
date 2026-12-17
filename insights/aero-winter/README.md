@@ -37,7 +37,7 @@ A single trip-level `avg_headwind_kmh` is never subtracted or fitted anywhere (m
 
 - **42/42 SQLite statements ran with 0 errors** on four temp DBs built from the `SCHEMA_SQL` in `store.rs`: empty, clean physics, winter+mutants, preheat. A read-only open (`mode=ro`) also ran all 42 and left the file hash unchanged.
 - Forward-simulated car (true CdA 0.58, Crr 0.0095 plus winter drift, eta 0.9, Fleet Telemetry `minimum_delta` emission rules, latched heading at trip start, hourly weather cache keys built independently in Python). PackCurrent is emitted with the engine sign (negative while discharging). All 18 checks passed: Q5b CdA recovered to 0.577 / 0.604 / 0.582 in three bands; Q5a median per-window CdA 0.580; Q6a coast CdA 0.587-0.588; Q6b pooled 0.560; Q3c Highway 0.514 (low, Crr and aux confound); Q0b ratio near -1; Q7b Crr slope -3.6e-5 per degC vs true -5e-5; moving ticks on the latched 30 degree heading, open-bus ticks, creep ticks and R/P gears never reach `gate_aero`; Q0a funnel drops the stale-weather mutant trip.
-- These numbers prove the SQL does the physics it claims. They say nothing about the real car yet: the real DB has about 131 samples and no drives (inferred from the Contactor notes).
+- These numbers prove the SQL does the physics it claims on the synthetic car in `verify.py`.
 
 ## Top hidden insights these queries reveal
 
@@ -49,13 +49,13 @@ Also: Q4b shows the preheat ROI shape as built into the simulator (plugged prehe
 
 ## Needs list (nothing is added or changed by this folder)
 
-| tag | why | rough cost (guess, Tesla pricing not re-checked) |
+| tag | why | note |
 |---|---|---|
 | HvacPower (configured, 30 s) | Q3/Q5/Q6 already exclude non-Off samples when the field is present. A missing sample is treated as off, so a winter band with no HvacPower rows stays biased | already in `config/vehicle-fields.example.json` |
 | [Needs Schema/Field Addition: PedalPosition], [Needs Schema/Field Addition: BrakePedalPos] | proves a coast has no friction brake | same |
 | [Needs Schema/Field Addition: TpmsPressureFl], [Needs Schema/Field Addition: TpmsPressureFr], [Needs Schema/Field Addition: TpmsPressureRl], [Needs Schema/Field Addition: TpmsPressureRr] | Crr depends on tyre pressure in winter | same |
 | [Needs Schema/Field Addition: BMSState] | replaces the voltage-only 330 V closed-bus rule | field 160, not in the configured set |
-| [Needs Schema/Field Addition: GpsHeading minimum_delta 0], [Needs Schema/Field Addition: PackCurrent minimum_delta 1] | heading refresh and power resolution while moving | about 16k extra signals/month each at 10 s while driving 1.5 h/day, so ~$0.1-0.3/mo total |
+| [Needs Schema/Field Addition: GpsHeading minimum_delta 0], [Needs Schema/Field Addition: PackCurrent minimum_delta 1] | heading refresh and power resolution while moving | about 16k extra signals/month each at 10 s while driving 1.5 h/day |
 | [Needs Schema/Field Addition: mid-trip hourly WeatherObservation refresh per 0.1 degree cell] | an engine change, not a Fleet field: lets AeroGate cover a whole trip | free (Open-Meteo), zero car wakes |
 
 This folder does not change `config/vehicle-fields.example.json`.

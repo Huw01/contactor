@@ -14,9 +14,9 @@ Contactor is built so that **the code you pull and the data you collect can neve
 Rules that follow from it:
 
 1. Update the framework with `git pull` in `~/src/contactor`. You never edit tracked files to configure your car.
-2. Everything private is found through one variable, `CONTACTOR_DATA_DIR` (default `~/.contactor`). The engine and `contactor serve` (the dashboard) both read it. Neither one reads a `.env` inside the checkout; `contactor serve` warns and ignores one if it finds it.
+2. The data directory is `--data-dir`, else `CONTACTOR_DATA_DIR`, else `~/.tesla/telemetry` when that directory already contains `raw_telemetry.db`, else `~/.contactor`, else `./data` when `HOME` is unset. `contactor serve` reads the `.env` in that directory, or `CONTACTOR_ENV_FILE` when that variable is set in the process environment. The ingest process does its work from the process environment and its flags. A `.env` inside the git checkout is ignored; `contactor serve` warns when it finds one.
 3. `make up` refuses to start if `CONTACTOR_DATA_DIR` resolves inside the checkout.
-4. `.gitignore` blocks `.env*`, `*.db`, `*.pem`, `*.key`, `*.log`, `data/`, `tools/`. `make privacy-check` and the pre-commit hook (`make install-hooks`) scan for VINs, GPS pairs, tokens and your personal terms (your name, home street, real VIN) from `$CONTACTOR_DATA_DIR/privacy-denylist.txt`, `./.privacy-denylist.local` (git-ignored) or the `PRIVACY_DENYLIST` CI secret. Those never enter git, so the guard knows your secrets without publishing them. With no denylist at all the guard fails closed (exit 2); `--public-only` skips personal terms, for fork PRs where the CI secret is absent.
+4. `.gitignore` blocks `.env`, `.env.*`, `*.db`, `*.db-*`, `*.pem`, `*.key`, `*.log`, `data/`, `logs/`, `tools/`, `*.glb`, `*.pmtiles`, and `*.mp4`. `make privacy-check` and the pre-commit hook (`make install-hooks`) scan for VINs, GPS pairs, tokens, and personal terms. A denylist is any one of `PRIVACY_DENYLIST`, `PRIVACY_DENYLIST_FILE` (default `./.privacy-denylist.local`, git-ignored), `${XDG_CONFIG_HOME:-~/.config}/contactor/privacy-denylist`, or `$CONTACTOR_DATA_DIR/privacy-denylist.txt`. Those never enter git. With no denylist the guard fails closed (exit 2). `--public-only` and `--no-personal` are the same switch and skip personal terms, for fork PRs where the CI secret is absent.
 
 Create the private directory once:
 
@@ -46,7 +46,7 @@ Layout of the private directory:
 ```bash
 git clone https://github.com/Huw01/contactor.git ~/src/contactor && cd ~/src/contactor
 make demo            # synthetic cold-climate winter replay on http://127.0.0.1:8767
-make test            # Rust tests + VIN decoder + API schema + query packs
+make test            # lint, Rust tests, synthetic self-test, VIN decoder, API schema, query packs
 ```
 
 Needs Rust 1.85+: the demo, the engine and the dashboard are all one binary. No Tesla account. Replay mode serves the bundled synthetic fixture. SQLite is the only database.
@@ -93,20 +93,22 @@ There is none built in, on purpose. If you need your phone away from home, put a
 
 ## 4. Settings the binary reads
 
-Copy [config/contactor.env.example](../config/contactor.env.example) into `$CONTACTOR_DATA_DIR/.env`. `contactor serve` uses keys prefixed `DASHBOARD_`, `SQLITE_`, `PRIVACY_`, and `CONTACTOR_`. The ingest process uses `CONTACTOR_DATA_DIR`, `CONTACTOR_DB`, `SQLITE_DB_PATH`, `CONTACTOR_LOG`, `CONTACTOR_ENV_FILE`, and `CONTACTOR_OFFLINE`.
+Copy [config/contactor.env.example](../config/contactor.env.example) into `$CONTACTOR_DATA_DIR/.env`. `contactor serve` parses that file. Keys prefixed `DASHBOARD_`, `SQLITE_`, `PRIVACY_`, and `CONTACTOR_` in the process environment override the file. The ingest process does not parse the file. It reads `CONTACTOR_DATA_DIR`, `CONTACTOR_DB`, `SQLITE_DB_PATH`, `CONTACTOR_LOG`, and `CONTACTOR_OFFLINE` from its own environment, and `--data-dir`, `--db`, `--log`, and `--offline` from the command line. Launchd and Compose set those. `CONTACTOR_ENV_FILE` tells serve which file to parse; it has to be in the process environment, because the path is chosen before the file is read. `TESLA_*` names in the example are for the Fleet setup tools you run yourself. The `contactor` binary does not read them.
 
 | Key or flag | Role |
 |---|---|
-| `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_MODE` | Bind, port, and `auto` / `replay` / `live`. Host must be `127.0.0.1` unless `CONTACTOR_IN_CONTAINER=1`. |
-| `SQLITE_DB_PATH`, `CONTACTOR_DB` | SQLite file. Serve prefers `SQLITE_DB_PATH`. The engine prefers `CONTACTOR_DB`. Default is `$CONTACTOR_DATA_DIR/raw_telemetry.db`. |
-| `CONTACTOR_TILES_DIR`, `--tiles-dir` | Directory of `*.pmtiles` archives. Default `~/.local/share/contactor/tiles`. |
+| `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_MODE` | Bind, port, and `auto` / `replay` / `live`. Host is `127.0.0.1` or `localhost`. `0.0.0.0` is accepted only when `CONTACTOR_IN_CONTAINER=1`. Unset mode is `replay`. `auto` serves the database once it contains a trip, and the replay demo until then. |
+| `SQLITE_DB_PATH`, `CONTACTOR_DB` | SQLite file. Serve prefers `SQLITE_DB_PATH`, then `CONTACTOR_DB`. The engine prefers `CONTACTOR_DB`, then `SQLITE_DB_PATH`. Default is `$CONTACTOR_DATA_DIR/raw_telemetry.db`. `--db` wins over both. |
+| `CONTACTOR_TILES_DIR`, `--tiles-dir` | Directory of `*.pmtiles` archives. Default `~/.local/share/contactor/tiles` (`.local/share/contactor/tiles` when `HOME` is unset). |
 | `CONTACTOR_FIXTURE`, `--fixture` | Replay fixture file, in place of the embedded one. |
 | `CONTACTOR_DASHBOARD_DIR`, `--dashboard-dir` | Dashboard tree on disk, in place of the embedded pages. |
 | `CONTACTOR_VEHICLES_REGISTRY`, `--vehicles` | `registry.json` on disk, in place of the embedded registry. |
-| `CONTACTOR_TZ` | Dashboard civil time: an IANA time zone name, together with that zone's UTC offset and daylight-saving rule. |
-| `PRIVACY_MODE`, `--privacy` | Omits lab-map locations. Snapshot redaction stays on either way. |
-| `--home LAT,LON` | Home for the 500 m geofence. Default: the most visited place. |
+| `CONTACTOR_TZ`, `--tz` | Civil time. Unset, empty, or `America/Toronto` is `America/Toronto`, standard offset -05:00, `north_america` daylight saving. Any other zone is `NAME,±HH:MM,north_america\|europe\|none`. |
+| `PRIVACY_MODE`, `--privacy` | `1`, `true`, `yes`, or `on` omits lab-map locations. Snapshot redaction stays on either way. |
+| `--home LAT,LON` | Home for the 500 m geofence. Finite lat in [-90, 90] and lon in [-180, 180]. Default: the most visited place. |
 | `--vin VIN` | Which car to read. Default: the most recently seen. |
+| `CONTACTOR_API_LOG` | When this variable is set in the process environment, serve logs each request method and path to stderr. |
+| `CONTACTOR_OFFLINE`, `--offline` | `1` or `true` in the ingest process environment skips Open-Meteo. Cached weather is still read. |
 
 Fetch a map extract (only the bbox you pass is sent; a car position is never read):
 
@@ -120,11 +122,11 @@ contactor tiles fetch --bbox W,S,E,N --maxzoom 14
 ./engine/target/release/contactor serve --mode live --privacy
 ```
 
-Snapshot redaction is always on: VINs are masked, coordinates on the snapshot are jittered, and points within 500 m of home are dropped. `/api/health` always reports `"privacy": true`. `--privacy` (or `PRIVACY_MODE=true`) only omits lab-map locations from `/api/car`, `/api/charges`, `/api/timeline`, and `/api/drives/{id}/track`. Without the flag, the lab map on localhost can show the newest fix. Screenshots in `docs/assets/` come from the synthetic replay, never from live data.
+Snapshot redaction is always on: VINs are masked, coordinates on the snapshot are jittered, and points within 500 m of home are dropped. `/api/health` always reports `"privacy": true`. `--privacy` (or `PRIVACY_MODE` set to `1`, `true`, `yes`, or `on`) omits lab-map locations on `/api/car`, `/api/charges`, and `/api/timeline`. `/api/drives/{id}/track` then returns 404 `{"error":"location_omitted","reason":"privacy"}`. With the flag off, the lab map on localhost can show the newest fix. Screenshots in `docs/assets/` come from the synthetic replay.
 
 ## 6. What it costs: zero-wake math
 
-Streaming is the cheap path. Waking is the expensive one. Rates below are the project's working numbers (data $0.002/request, command $0.001, wake $0.02, streaming about $1 per 150,000 signals, $10 monthly credit). The streaming rate is a guess: confirm the price on your developer.tesla.com billing page and set `usd_per_signal` in the ops-anomalies queries to match.
+Streaming is the cheap path. Waking is the expensive one. `insights/ops-anomalies/queries.sql` defaults `usd_per_signal` to `1.0/150000.0` and `credit_usd` to `10`. The data, command, and wake rates below ($0.002, $0.001, $0.02) are working numbers for the arithmetic in this table: confirm them on your developer.tesla.com billing page and set `usd_per_signal` in that query pack to match.
 
 | Pattern | Math | Per month |
 |---|---|---|
@@ -139,8 +141,8 @@ A wake is 10 times the price of a data request, and waking also drains the 12 V 
 
 | Symptom | Fix |
 |---|---|
-| Dashboard shows "replay" in live mode | No `raw_telemetry.db` in `$CONTACTOR_DATA_DIR` yet. Start the engine first. |
+| Dashboard shows "replay" when you expected live data | No `raw_telemetry.db` yet, or `auto` and the database has no trip. Start the engine and ingest a drive. `contactor serve --mode live` with no database file exits. `DASHBOARD_MODE=live` with no file falls back to replay and prints where it looked. |
 | `warning: ignoring …/.env` | You have a `.env` inside the checkout. Move it to `$CONTACTOR_DATA_DIR/.env` and delete the copy. |
 | `make up` refuses | `CONTACTOR_DATA_DIR` is unset or inside the repo. |
-| `make verify-tla` says tools missing | `make tools` (add `WITH_JDK=1` if you have no Java 17+). |
+| `make verify-tla` says tools missing | `make tools` (add `WITH_JDK=1` to install Temurin 21; any Java 17+ already on `PATH` is enough). |
 | Port 8767 busy | `make demo PORT=8800` |

@@ -9,12 +9,12 @@ Claim labels: **measured** (ran it or read it), **inferred** (follows from what 
 | path | what |
 |---|---|
 | PitotPhysics.tla | the layer. `EXTENDS TeslaMetagraph` (live Contactor spec, loaded via -DTLA-Library, never copied) |
-| PitotPhysics.cfg | 16 invariants: 6 Contactor invariants re-checked under the composed spec + 10 physics invariants; deadlock check ON (= NoDeadlock) |
-| regen.sh | runs TLC on clean, every mutant, every gate witness in parallel (`JOBS`, default = CPU count); summaries print in a fixed order; exits 1 if clean breaks, a mutant survives, or a gate never opens |
-| regen-selftest.sh | runs regen.sh on a temp copy: parallel output must equal `JOBS=1`, and an injected surviving mutant plus a vacuous witness must exit 1 |
+| PitotPhysics.cfg | 16 invariants: `PTypeOK` (includes Contactor `TypeOK`) and the five Contactor invariants re-checked under the composed spec, plus 10 physics invariants; deadlock check ON (= NoDeadlock) |
+| regen.sh | runs TLC on clean, every mutant, every `only-*.cfg`, and every gate witness in parallel (`JOBS`, default = CPU count); summaries print in a fixed order; exits 1 if clean breaks, a mutant or `only-*.cfg` does not violate, or a gate never opens |
+| regen-selftest.sh | runs regen.sh on a temp copy: parallel output must equal `JOBS=1`, and an injected surviving mutant, a vacuous `only-*.cfg`, and a vacuous witness must exit 1 |
 | mutant/<name>/ | one injected silent-corruption bug each, with MUTATION.md (diff + story) and tlc-*.log |
 | witness/*.cfg | "this gate never opens" claims that MUST be violated (proves the invariants are not vacuous) |
-| logs/summary.tsv, logs/tlc-clean.log | last run |
+| logs/tlc-clean.log | last clean run; the 16-row summary is stdout, not a file |
 
 Regenerate: `physics/pitot/regen.sh` (Temurin 21 + tla2tools.jar under tools/). The 16 TLC runs are tiny (at most 10k states), so wall time is JVM start-up: they run `JOBS` at a time with a fast-start JVM (`TLC_JVM_OPTS`, default `-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xshare:auto`) and `-noGenerateSpecTE`. Measured 35.1 s -> 6.0 s median (7 alternating runs, 8 cores, loaded box). Set `TLC_JVM_OPTS=-XX:+UseParallelGC` if the state space ever grows past start-up cost.
 
@@ -55,8 +55,8 @@ chgPwr goes Live when charging starts and stays latched on unplug.
 | Power | PowerNoChargeInDrive | Trip balance never carries a latched charging-power term |
 | Power | PowerRegimeTruthful | balance regime tag = physical regime |
 
-Plus Contactor's TypeOK, ValidOpenEpisodes, EpisodeMatchesPhase, NoStaleContactorVoltage, EpisodeContextValid,
-ContactorMatchesPhase re-checked under the composed spec (the pitot layer never edits Contactor state), and NoDeadlock.
+Plus `PTypeOK` (which includes Contactor's `TypeOK`), ValidOpenEpisodes, EpisodeMatchesPhase, NoStaleContactorVoltage, EpisodeContextValid,
+and ContactorMatchesPhase, re-checked under the composed spec (the pitot layer never edits Contactor state), and NoDeadlock.
 
 ## Verification (measured, TLC2 2026.12.11, Temurin 21, 1 worker, BFS so traces are shortest)
 
@@ -87,7 +87,7 @@ ContactorMatchesPhase re-checked under the composed spec (the pitot layer never 
 
 ## Not a Rust gate
 
-`scripts/verify-tla.sh` (`--only pitot` and `--full`) and `physics/pitot/regen.sh` run TLC on the clean spec, the six mutants, the two `only-*.cfg` files, and the seven witnesses. `regen-selftest.sh` checks that parallel output matches `JOBS=1`, and that a surviving mutant and a vacuous witness both fail.
+`scripts/verify-tla.sh` (`--only pitot` and `--full`) and `physics/pitot/regen.sh` run TLC on the clean spec, the six mutants, the two `only-*.cfg` files, and the seven witnesses. `regen-selftest.sh` checks that parallel output matches `JOBS=1`, and that a surviving mutant, a vacuous `only-*.cfg`, and a vacuous witness all fail.
 
 CdA, density, and the energy split live outside this spec. Nothing here admits those samples:
 

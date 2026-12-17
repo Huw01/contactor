@@ -17,8 +17,10 @@ REPO=$T JOBS=1 sh "$T/physics/pitot/regen.sh" > "$T/serial.tsv"
 cmp -s "$T/ok.tsv" "$T/serial.tsv" || { echo "selftest FAIL: parallel output differs from JOBS=1"; diff "$T/serial.tsv" "$T/ok.tsv"; exit 1; }
 cp "$T/physics/pitot/PitotPhysics.tla" "$T/physics/pitot/mutant/aero-stationary/PitotPhysics.tla"
 printf "SPECIFICATION PSpec\nINVARIANT TypeOK\n" > "$T/physics/pitot/witness/NeverSoak.cfg"
+printf "SPECIFICATION PSpec\nINVARIANT TypeOK\n" > "$T/physics/pitot/mutant/therm-charge-as-soak/only-ThermalRegimeTruthful.cfg"
 REPO=$T sh "$T/physics/pitot/regen.sh" > "$T/bad.tsv"; rc=$?
 [ $rc = 1 ] || { echo "selftest FAIL: broken tree exited $rc, want 1"; exit 1; }
 grep -qx 'FAIL: mutant aero-stationary survived' "$T/bad.tsv" || { echo "selftest FAIL: surviving mutant not reported"; exit 1; }
 grep -qx 'FAIL: gate NeverSoak never opens (invariants would be vacuous)' "$T/bad.tsv" || { echo "selftest FAIL: vacuous witness not reported"; exit 1; }
+grep -qx 'FAIL: mutant therm-charge-as-soak survives only-ThermalRegimeTruthful' "$T/bad.tsv" || { echo "selftest FAIL: vacuous only-cfg not reported"; exit 1; }
 echo "regen selftest: PASS"

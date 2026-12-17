@@ -218,17 +218,6 @@ fn count<P: Params>(c: &Connection, sql: &str, p: P) -> DR<i64> {
     Ok(c.query_row(sql, p, |r| opt_int_at(r, 0))?.unwrap_or(0))
 }
 
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(m)) => !m.is_empty(),
-    }
-}
-
 fn charging(s: &str) -> bool {
     s.ends_with("Charging") || s.ends_with("Starting")
 }
@@ -778,10 +767,10 @@ impl LiveSource {
         let ctx = match &st {
             None => "Unknown",
             Some(stv) => {
-                let open: Vec<&Value> = if truthy(Some(stv)) { ["trip", "park", "charge"].iter().filter_map(|k| stv.get(*k)).filter(|e| truthy(Some(e))).collect() } else { Vec::new() };
+                let open: Vec<&Value> = if json_truthy(Some(stv)) { ["trip", "park", "charge"].iter().filter_map(|k| stv.get(*k)).filter(|e| json_truthy(Some(e))).collect() } else { Vec::new() };
                 if open.is_empty() {
                     "None"
-                } else if open.iter().all(|e| truthy(e.get("place")) && truthy(e.get("wx"))) {
+                } else if open.iter().all(|e| json_truthy(e.get("place")) && json_truthy(e.get("wx"))) {
                     "Bound"
                 } else {
                     "Pending"
@@ -1616,7 +1605,6 @@ impl LiveSource {
             energy_source: if energy.is_some() { "energy_remaining" } else { "pack_integral" }.into(),
             avg_temp_c: mean(&outs.v),
             home: self.home,
-            sei: Vec::new(),
             soc,
             pedal,
             pack_min_c: pack_min,

@@ -3,7 +3,7 @@ import json, re, sqlite3, sys, tempfile, os, time, pathlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "engine" / "src"
-VIN = "5YJ-TEST-VIN"
+VIN = "TESTVIN0000000001"
 
 def schema():
     t = (SRC / "store.rs").read_text()
@@ -93,7 +93,7 @@ def seed(db):
     s(N - 600, "InsideTemp", 12.0); s(N - 600, "OutsideTemp", -8.0); s(N - 600, "RatedRange", 200.0); s(N - 600, "DetailedChargeState", txt="DetailedChargeStateDisconnected")
     s(t0 + 3600, "OutsideTemp", -7.0)
     db.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (VIN, json.dumps({"gear": "D", "trip": {"id": "trip-x", "start": N - 20*3600}, "park": {"id": "park-x", "start": N - 21*3600},
-        "charge": None, "prev": None, "loc": [12.345, -67.890], "charge_state": "Disconnected"})))
+        "charge": None, "loc": [12.345, -67.890], "charge_state": "Disconnected"})))
     s(N - 3600, "NominalFullPackEnergyKwh", 62.78)
     db.execute("INSERT OR REPLACE INTO meta VALUES ('follow:/var/log/server.log', '12345')")
     db.commit()

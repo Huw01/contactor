@@ -24,6 +24,7 @@ Pairwise spread on Drive 1: about 21 % (BMS vs lifetime), 36 % (BMS vs integral)
 ## Consequences
 
 - Drive 1 reports 2.12 kWh and about 241 Wh/km with `energy_counter_divergence.max_pct` near 49, instead of silently showing whichever counter a code path happened to use.
+- When the source is `EnergyRemaining`, the API field `energy_resolution_kwh` is `ER_RESOLUTION_KWH` (0.25). That is the published resolution, separate from the 0.02 kWh step size in the Drive 1 context above. Divergence still uses the 0.25 ratio and the 0.25 kWh floor. A common window shorter than 60 s drops the divergence flag. `energy_incomplete` is set when no `EnergyRemaining` sample lands within 600 s after Park. Confidence is `high`, `low`, or `none`. `low` is a value under 1.0 kWh, or any value when the window is incomplete.
 - Before this change the live physics trip reported the pack-power integral as `energy_used_kwh` and guessed the current sign from the energy drop. Both are gone.
 - The integral only pairs a current sample with a voltage sample at most 10 s older, and skips gaps longer than 30 s, so it never invents energy across a stop.
 - Adding a fourth counter means adding one `EnergySource` variant and one `EnergyReadings` field. The schema, the lint and the tests then force it to be tagged.

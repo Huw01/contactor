@@ -46,7 +46,6 @@ path GPS-LAT-BARE dashboard/consumer/index.html
 # Champion physics module for /replay. Rust 1.100.1 release wasm, wasm-bindgen 0.2.100.
 # Repo root and CARGO_HOME are remapped to stable prefixes. Strings checked: no VIN, coordinates, /home, or /usr path.
 # Hash updated when solve_counterfactual_json, solve_thermal_traction_json, and solve_uncertainty_json joined the exports. The only "vin" bytes are the concatenated refusal-key list.
-binary dashboard/replay/contactor_physics_bg.wasm ef1bdf2b058c9b5fee426ace5d2e58dc34679e3896e2ed61c6c3ccd2de016d0c   # ends_stripped keeps an already-trimmed local track; strings checked, only vin bytes are the refusal-key list
 binary dashboard/replay/contactor_physics_bg.wasm ddc6392bf1c955579a508b0515b9f839ae5fc65cdc3f703b4725406f9fe5c262   # edition 2024 rebuild; omitted thermal compound defaults to all_season; strings checked, only vin bytes are the refusal-key list
 
 # Dashcam SEI parser for /dashcam. Rust 1.100.1 release wasm, edition 2024, wasm-bindgen 0.2.100, path-remapped.
@@ -93,11 +92,8 @@ path REAL-TELEMETRY-FLOAT dashboard/vendor/maplibre/*
 path REAL-TELEMETRY-FLOAT dashboard/vendor/pmtiles/*
 path REAL-TELEMETRY-FLOAT dashboard/vendor/basemaps/*
 path REAL-TELEMETRY-FLOAT dashboard/vendor/fflate/*
-binary dashboard/vendor/assets/sprites/v4/white.png daddc5e45fbd20d63ee0491334f4842c750616c2e99e28d70102e8b47959c8d8   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/sprites/v4/light.png b6a34640917bdc57d0bd080836db33376371a3312ebe7b849045268015de3481   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/sprites/v4/dark.png 8920f68e8f9f7a4188da43e62a81bbc426532579fff7b5f27aad09e130f4246e   # vendored map asset, no telemetry
-binary dashboard/vendor/assets/sprites/v4/black.png 1d4e9829b8eb06cf146dfceb72ff2b32aa966164acdfa2df95ee7d17db372589   # vendored map asset, no telemetry
-binary dashboard/vendor/assets/sprites/v4/grayscale.png 245818d5aa6aaa8e2aa78035cb958930fd8d252324864e5dddd097f1cf81cb9c   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/sprites/v4/dark@2x.png 6e01b4e366d304f27bbd55390511a3d4e39aa1d03eb3e82f873f7ea32e74cbe4   # retina sprite, no telemetry
 binary dashboard/vendor/assets/sprites/v4/light@2x.png 23f6e9df27c2e9a14385763980a24e3608966bfc8192a106058bc2ca959ab563   # retina sprite, no telemetry
 path EMAIL dashboard/vendor/assets/sprites/v4/*@2x.json
