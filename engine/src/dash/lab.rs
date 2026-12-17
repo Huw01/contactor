@@ -179,19 +179,6 @@ pub fn place_label(name: &str) -> Option<String> {
     if t.is_empty() || t.eq_ignore_ascii_case("car location") { None } else { Some(t.to_string()) }
 }
 
-pub fn nearest_label(places: &[(f64, f64, String)], lat: f64, lon: f64, within_m: f64) -> Option<String> {
-    let mut best: Option<(f64, String)> = None;
-    for (la, lo, name) in places {
-        let d = hypot_m((*la, *lo), (lat, lon));
-        if d <= within_m && best.as_ref().is_none_or(|(b, _)| d < *b) {
-            if let Some(label) = place_label(name) {
-                best = Some((d, label));
-            }
-        }
-    }
-    best.map(|(_, n)| n)
-}
-
 pub fn location_value(omit: bool, fix: Option<(f64, f64)>, label: Option<String>) -> Value {
     if omit {
         return Value::Null;
@@ -308,13 +295,6 @@ pub fn episode(e: Episode<'_>) -> Value {
         m.insert(k, v);
     }
     Value::Object(m)
-}
-
-pub fn hypot_m(a: (f64, f64), b: (f64, f64)) -> f64 {
-    let lat0 = a.0.to_radians();
-    let east = (b.1 - a.1).to_radians() * EARTH_R_M * lat0.cos();
-    let north = (b.0 - a.0).to_radians() * EARTH_R_M;
-    east.hypot(north)
 }
 
 pub fn has_coord_key(v: &Value) -> bool {

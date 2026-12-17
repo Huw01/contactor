@@ -1,7 +1,7 @@
 use super::ingest::{self, HOME_TRIM_M};
 use super::physics::{self, Trace};
 use super::util::*;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const DASH_BIAS: f64 = 1.029;
@@ -200,41 +200,6 @@ pub fn timeline(drafts: &[Draft], charges: &[ChargeStop], id: Option<&str>, mode
             ordered.iter().copied().find(|d| d.id == want).map(|d| detail_doc(d, &ordered, mode))
         }
     }
-}
-
-pub fn sei_fix(ts: i64, body: &str) -> Option<SeiFix> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    let obj = v.as_object()?;
-    let blink_l = obj.get("blinker_on_left").and_then(as_flag);
-    let blink_r = obj.get("blinker_on_right").and_then(as_flag);
-    let v_ms = obj.get("vehicle_speed_mps").and_then(Value::as_f64).filter(|n| n.is_finite());
-    let steer = obj.get("steering_wheel_angle").and_then(Value::as_f64).filter(|n| n.is_finite());
-    let brake = obj.get("brake_applied").and_then(as_flag);
-    let lat = first_num(obj, &["latitude_deg", "latitude", "lat"]);
-    let lon = first_num(obj, &["longitude_deg", "longitude", "lon", "lng"]);
-    let east = obj.get("east_m").and_then(Value::as_f64).filter(|n| n.is_finite());
-    let north = obj.get("north_m").and_then(Value::as_f64).filter(|n| n.is_finite());
-    if blink_l.is_none() && blink_r.is_none() && v_ms.is_none() && steer.is_none() && east.is_none() && lat.is_none() {
-        return None;
-    }
-    Some(SeiFix { ts, v_ms, steer_deg: steer, brake, blink_l, blink_r, east_m: east, north_m: north, lat, lon })
-}
-
-fn as_flag(v: &Value) -> Option<bool> {
-    match v {
-        Value::Bool(b) => Some(*b),
-        Value::Number(n) => n.as_f64().map(|x| x != 0.0),
-        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "on" | "active" => Some(true),
-            "0" | "false" | "off" => Some(false),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-fn first_num(obj: &Map<String, Value>, keys: &[&str]) -> Option<f64> {
-    keys.iter().find_map(|k| obj.get(*k).and_then(Value::as_f64).filter(|n| n.is_finite()))
 }
 
 fn banned_key(v: &Value) -> bool {

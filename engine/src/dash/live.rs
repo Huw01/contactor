@@ -30,7 +30,6 @@ const BUCKETS: [(&str, &str, &str); 8] = [
     ("defrost", "Defrost on", "defrost on"),
     ("energy_rose", "Energy rose (not passive)", "EnergyRemaining rose: not a passive soak"),
 ];
-pub const DEC11_TS: i64 = 1765552020;
 
 #[derive(Clone, Debug)]
 pub struct Ep {
@@ -180,8 +179,39 @@ fn num_of(v: ValueRef) -> Option<f64> {
 
 fn rows<T, P: Params, F: FnMut(&Row) -> rusqlite::Result<T>>(c: &Connection, sql: &str, p: P, f: F) -> DR<Vec<T>> {
     let mut st = c.prepare(sql)?;
-    let out = st.query_map(p, f)?.filter_map(Result::ok).collect();
+    let mut out = Vec::new();
+    for row in st.query_map(p, f)? {
+        out.push(row?);
+    }
     Ok(out)
+}
+
+struct CarName {
+    label: String,
+    model: String,
+    factory: String,
+    hw: &'static str,
+}
+
+fn car_name(vin: &str) -> CarName {
+    let decoded = crate::vin::decode(vin);
+    let model = decoded.model.filter(|m| !m.is_empty()).unwrap_or_else(|| "Tesla".into());
+    let factory = decoded.plant.filter(|p| !p.is_empty()).unwrap_or_else(|| "unknown".into());
+    CarName { label: model.clone(), model, factory, hw: "unknown" }
+}
+
+fn spread_baseline(samples: &[Value]) -> Value {
+    let Some(s) = samples.iter().find(|s| s["gate_ok"] == true && s["load"] == "rest") else {
+        return Value::Null;
+    };
+    let ts = s["ts"].as_i64().unwrap_or(0);
+    let date = local_date(ts);
+    json!({
+        "ts": ts,
+        "date_label": format!("{:04}-{:02}-{:02}", date.year(), date.month() as u8, date.day()),
+        "spread_mv": s["spread_mv"].clone(),
+        "source": "measured",
+    })
 }
 
 fn count<P: Params>(c: &Connection, sql: &str, p: P) -> DR<i64> {
@@ -413,8 +443,8 @@ impl LiveSource {
         Ok(e)
     }
 
-    fn weather_obs(&self, c: &Connection, t0: i64, t1: i64) -> Vec<(i64, Map<String, Value>)> {
-        let all = rows(c, "SELECT obs_id, body FROM weather_cache", [], |r| r.get::<_, Option<String>>(1)).unwrap_or_default();
+    fn weather_obs(&self, c: &Connection, t0: i64, t1: i64) -> DR<Vec<(i64, Map<String, Value>)>> {
+        let all = rows(c, "SELECT obs_id, body FROM weather_cache", [], |r| r.get::<_, Option<String>>(1))?;
         let mut out: Vec<(i64, Map<String, Value>)> = all
             .into_iter()
             .flatten()
@@ -428,7 +458,7 @@ impl LiveSource {
             })
             .collect();
         out.sort_by_key(|x| x.0);
-        out
+        Ok(out)
     }
 
     fn physics_trip(&self, c: &Connection, vin: &str, tr: &Ep, now: i64) -> DR<TripOut> {
@@ -460,7 +490,7 @@ impl LiveSource {
         let life = ser_of(&life_s);
         let (_, q_soc) = self.samples(c, vin, "Soc", t0, t1, 3600)?;
         let quarantined = q_er + q_drain + q_life + q_soc;
-        let wx = self.weather_obs(c, t0, t1);
+        let wx = self.weather_obs(c, t0, t1)?;
         let mut x = Trace::default();
         let mut pts: Vec<Option<f64>> = Vec::new();
         let mut h = 0.0;
@@ -1030,12 +1060,11 @@ impl LiveSource {
             {"label": "Battery", "value": soc_v, "unit": "%"},
             {"label": "Overnight soak", "value": wph_v, "unit": format!("Wh/h ({sc_w})")},
             {"label": "Yesterday", "value": y_v, "unit": "Wh/km"},
-            {"label": "Wake cost", "value": "0.00", "unit": "USD (zero-wake)"},
         ]);
         let ymd = format!("{:04}-{:02}-{:02}", loc.year(), loc.month() as u8, loc.day());
         Ok(json!({
             "generated_ts": now, "wake_cost_usd": 0,
-            "window": {"from_ts": t_from, "to_ts": now, "label": "21:00 -> now, America/Toronto"},
+            "window": {"from_ts": t_from, "to_ts": now, "label": format!("21:00 -> now, {}", civil_zone_name())},
             "state_now": {"phase": live["phase"], "link": live["link"], "soc_pct": live["soc_pct"], "range_km": live["range_km"], "inside_temp_c": live["inside_temp_c"],
                           "outside_temp_c": live["outside_temp_c"], "band": live["voltage_band"]["band"], "age_sec": live["staleness_sec"]},
             "soak_funnel": funnel, "yesterday_trips": yt, "anomalies_24h": chips,
@@ -1086,13 +1115,13 @@ impl LiveSource {
             chip("unsupported_field_errors", "info", "Unsupported fields", unsup, "the car rejected a configured field".into(), None);
         }
         let n24 = count(c, "SELECT count(*) FROM samples WHERE vin=? AND ts>?", rusqlite::params![vin, t0])?;
-        let budget = 10.0 / 30.0 * 0.5 * 150000.0;
+        let budget = 10.0 / 30.0 * 0.5 * 150_000.0;
         chip(
             "signals_24h",
             if n24 as f64 > budget { "warn" } else { "info" },
             "Signals stored (24 h)",
             n24,
-            format!("vs daily budget {} (guess: 1 USD per 150,000 signals)", budget as i64),
+            format!("vs daily budget {}", budget as i64),
             None,
         );
         if gates.rejected > 0 {
@@ -1280,7 +1309,7 @@ impl LiveSource {
         let nom = self.num(c, vin, "NominalFullPackEnergyKwh", t0, now, 30 * DAY)?.f(now, None);
         let wins = physics::regen_windows(raws);
         Ok(json!({
-            "baseline": {"ts": DEC11_TS, "date_label": "Dec 12 2025", "spread_mv": 2.0, "source": "brief_dec11"}, "brick_spread": bs,
+            "baseline": spread_baseline(&bs), "brick_spread": bs,
             "cold_regen": {"windows": wins.iter().map(physics::RegenWindow::to_json).collect::<Vec<_>>(), "by_pack_temp_band": physics::regen_bands(&wins)},
             "nominal_full_pack_kwh": rnd_opt(nom, 3), "pack_resistance": physics::resistance_bands(&flat),
         }))
@@ -1328,7 +1357,8 @@ impl LiveSource {
         };
         let edge = |edges: &mut Vec<Value>, a: &Value, b: &Value, t: &str| edges.push(json!({"from": a, "to": b, "type": t}));
         let vid = json!(format!("vehicle-{}", self.key(c, vin)));
-        add(&mut nodes, &mut ids, vid.clone(), "Vehicle", "Model Y".into(), json!({"vin": vehicle_key::mask_vin(vin), "model": "Model Y", "factory": "unknown", "hw_version": "HW4"}), None, None);
+        let car = car_name(vin);
+        add(&mut nodes, &mut ids, vid.clone(), "Vehicle", car.label, json!({"vin": vehicle_key::mask_vin(vin), "model": car.model, "factory": car.factory, "hw_version": car.hw}), None, None);
         let fw = rows(c, "SELECT txt, min(ts) FROM samples WHERE vin=? AND name='Version' AND txt IS NOT NULL GROUP BY txt ORDER BY min(ts)", [vin], |r| {
             Ok((txt_of(r.get_ref(0)?).unwrap_or_default(), int_at(r, 1)?))
         })?;
@@ -1339,7 +1369,7 @@ impl LiveSource {
             edge(&mut edges, &vid, &json!(format!("fw-{v}")), "ON_FIRMWARE");
         }
         let loc = self.loc_ser(c, vin, now - 15 * DAY, now, 0)?;
-        let obs = self.weather_obs(c, now - 15 * DAY, now);
+        let obs = self.weather_obs(c, now - 15 * DAY, now)?;
         let skip = obs.len().saturating_sub(40);
         for (w_ts, w) in &obs[skip..] {
             let oid = w.get("obs_id").cloned().unwrap_or_else(|| json!(format!("wx-{w_ts}")));
@@ -1488,10 +1518,11 @@ impl LiveSource {
         });
         let quality = self.data_quality(&c, &vin, now, phys["trips"].as_array().map_or(&[][..], Vec::as_slice))?;
         let basename = self.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let car = car_name(&vin);
         Ok(json!({
-            "api_version": super::API_VERSION, "contract": super::CONTRACT, "generated_ts": now, "generated_at": iso_local(now), "tz": "America/Toronto",
-            "source": {"mode": "live", "engine": super::ENGINE, "privacy": false, "synthetic": false, "db_basename": basename, "replay_anchor_ts": null, "data_quality": quality,
-                       "vehicle": {"vin": vehicle_key::mask_vin(&vin), "label": "Model Y", "model": "Model Y", "firmware": fwv, "home_label": "Home",
+            "api_version": super::API_VERSION, "contract": super::CONTRACT, "generated_ts": now, "generated_at": iso_local(now), "tz": civil_zone_name(),
+            "source": {"mode": "live", "engine": super::ENGINE, "privacy": true, "synthetic": false, "db_basename": basename, "replay_anchor_ts": null, "data_quality": quality,
+                       "vehicle": {"vin": vehicle_key::mask_vin(&vin), "label": car.label, "model": car.model, "firmware": fwv, "home_label": "Home",
                                    "home": home.map(|h| json!({"lat": h.0, "lon": h.1}))},
                        "provenance": {"live": "sqlite", "statechart": "static", "morning_brief": "sqlite_derived", "timeline_24h": "sqlite_derived", "gate_samples": "sqlite",
                                       "physics_trips": "sqlite_derived", "charge_sessions": "sqlite_derived", "lfp_health": "sqlite_derived", "metagraph": "sqlite_derived"}},
@@ -1585,7 +1616,7 @@ impl LiveSource {
             energy_source: if energy.is_some() { "energy_remaining" } else { "pack_integral" }.into(),
             avg_temp_c: mean(&outs.v),
             home: self.home,
-            sei: self.sei_fixes(c, vin, t0, t1)?,
+            sei: Vec::new(),
             soc,
             pedal,
             pack_min_c: pack_min,
@@ -1628,36 +1659,6 @@ impl LiveSource {
         Ok(out)
     }
 
-    fn sei_fixes(&self, c: &Connection, vin: &str, t0: i64, t1: i64) -> DR<Vec<super::drives::SeiFix>> {
-        let mut out = Vec::new();
-        let ev = rows(
-            c,
-            "SELECT ts, body FROM events WHERE vin=? AND kind IN ('dashcam_sei','sei','dashcam') AND ts BETWEEN ? AND ? ORDER BY ts",
-            rusqlite::params![vin, t0, t1],
-            |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
-        )?;
-        for (ts, body) in ev {
-            if let Some(fix) = super::drives::sei_fix(ts, &body) {
-                out.push(fix);
-            }
-        }
-        for name in ["SeiMetadata", "DashcamSei", "DashcamFrame"] {
-            let rs = rows(
-                c,
-                "SELECT ts, txt FROM samples WHERE vin=? AND name=? AND ts BETWEEN ? AND ? AND txt IS NOT NULL ORDER BY ts",
-                rusqlite::params![vin, name, t0, t1],
-                |r| Ok((int_at(r, 0)?, txt_of(r.get_ref(1)?).unwrap_or_default())),
-            )?;
-            for (ts, body) in rs {
-                if let Some(fix) = super::drives::sei_fix(ts, &body) {
-                    out.push(fix);
-                }
-            }
-        }
-        out.sort_by_key(|s| s.ts);
-        Ok(out)
-    }
-
     pub fn consumer_car(&self, omit: bool) -> DR<Value> {
         self.check_db()?;
         let now = self.clock.now() as i64;
@@ -1667,10 +1668,6 @@ impl LiveSource {
         let (_, trans, d) = self.timeline(&c, &vin, now, &eps)?;
         let live = self.live_section(&c, &vin, now, &eps, &d, &trans)?;
         let fix = self.latest_fix(&c, &vin, now)?;
-        let label = match fix {
-            Some((_, la, lo)) if !omit => self.place_name(&c, &vin, now, la, lo)?,
-            _ => None,
-        };
         let charging = self.charging_now(&c, &vin, now, &eps, &live)?;
         Ok(super::lab::car_doc(&super::lab::CarIn {
             mode: "live",
@@ -1685,7 +1682,7 @@ impl LiveSource {
             inside_temp_c: live["inside_temp_c"].as_f64(),
             outside_temp_c: live["outside_temp_c"].as_f64(),
             charging,
-            fix: fix.map(|(ts, lat, lon)| super::lab::Fix { ts, lat, lon, label: label.clone() }),
+            fix: fix.map(|(ts, lat, lon)| super::lab::Fix { ts, lat, lon, label: None }),
             demo_label: None,
         }))
     }
@@ -1720,11 +1717,7 @@ impl LiveSource {
             let fix = nearest_fix(&loc.t, &loc.v, mid, started, ended)
                 .or_else(|| nearest_fix(&loc.t, &loc.v, mid, w0, w1))
                 .or_else(|| slack_fix(&loc.t, &loc.v, started, ended, CHARGE_LOC_SLACK_S));
-            let label = match fix {
-                Some((la, lo)) if !omit => self.place_name(&c, &vin, now, la, lo)?,
-                _ => None,
-            };
-            let location = super::lab::location_value(omit, fix, label);
+            let location = super::lab::location_value(omit, fix, None);
             rows.push(super::lab::charge_view(session, &alias, location, false));
         }
         if id.is_some() {
@@ -1833,10 +1826,6 @@ impl LiveSource {
             )
             .optional()?;
         Ok(row.and_then(|(ts, la, lo)| Some((ts, la?, lo?))))
-    }
-
-    fn place_name(&self, _c: &Connection, _vin: &str, _now: i64, _lat: f64, _lon: f64) -> DR<Option<String>> {
-        Ok(None)
     }
 
     fn charging_now(&self, c: &Connection, vin: &str, now: i64, eps: &Eps, live: &Value) -> DR<Option<super::lab::ChargingIn>> {
@@ -2011,5 +2000,26 @@ mod tests {
         drop(live);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir_all(&salt);
+    }
+
+    #[test]
+    fn vehicle_label_comes_from_the_vin_decoder() {
+        let vin = crate::vin::synthetic("7SAYGDET", 'V', 'A');
+        let named = car_name(&vin);
+        assert_eq!(named.model, "Model Y");
+        assert_eq!(named.label, "Model Y");
+        assert!(named.factory.contains("Austin"));
+        assert_eq!(named.hw, "unknown");
+        let blank = car_name("not-a-vin");
+        assert_eq!(blank.model, "Tesla");
+        assert_eq!(blank.label, "Tesla");
+        assert_eq!(blank.factory, "unknown");
+        assert_eq!(blank.hw, "unknown");
+        assert!(spread_baseline(&[]).is_null());
+        let measured = spread_baseline(&[json!({"ts": 1_765_552_020_i64, "gate_ok": true, "load": "rest", "spread_mv": 2.0})]);
+        assert_eq!(measured["source"], "measured");
+        assert_eq!(measured["spread_mv"], json!(2.0));
+        assert_eq!(measured["date_label"], "2025-12-12");
+        assert_ne!(measured["source"], "brief_dec11");
     }
 }

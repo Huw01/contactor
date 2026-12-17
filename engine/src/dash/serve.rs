@@ -1,7 +1,7 @@
 use super::assets::{self, Site};
 use super::live::{Clock, LiveSource};
 use super::replay::ReplaySource;
-use super::util::{DashError, DR};
+use super::util::{self, CivilZone, DashError, DR};
 use super::{API_VERSION, App, ENGINE, SECTIONS, Source};
 use crate::critical_events::{self, SegmentQuery};
 use crate::paths::{self, Overrides};
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN]";
+pub const USAGE: &str = "usage: contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN] [--tz NAME|NAME,±HH:MM,north_america|europe|none]";
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 pub const SECURITY_HEADERS: [(&str, &str); 6] = [
     ("Content-Security-Policy", CSP),
@@ -65,6 +65,7 @@ pub struct Config {
     pub fake_now: Option<i64>,
     pub data_dir: PathBuf,
     pub tiles_dir: PathBuf,
+    pub zone: CivilZone,
 }
 
 #[derive(Default)]
@@ -73,7 +74,7 @@ struct Flags {
     privacy: bool,
 }
 
-const VALUE_FLAGS: [&str; 12] = ["--port", "--host", "--mode", "--db", "--data-dir", "--dashboard-dir", "--tiles-dir", "--vehicles", "--fixture", "--home", "--vin", "--fake-now"];
+const VALUE_FLAGS: [&str; 13] = ["--port", "--host", "--mode", "--db", "--data-dir", "--dashboard-dir", "--tiles-dir", "--vehicles", "--fixture", "--home", "--vin", "--fake-now", "--tz"];
 
 fn parse_flags(args: &[String]) -> Result<Flags, String> {
     let mut f = Flags::default();
@@ -204,6 +205,10 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
     let opt_path = |flag: &str, var: &str| flag_path(flag).or_else(|| get(var).map(|v| expand(&v, home_dir.as_ref())));
     let home_path = home_dir.as_ref().map(PathBuf::from);
     let tiles_dir = flag_path("--tiles-dir").or_else(|| get("CONTACTOR_TILES_DIR").map(|v| expand(&v, home_dir.as_ref()))).unwrap_or_else(|| crate::tiles::default_tiles_dir(home_path.as_deref()));
+    let zone = match f.values.get("--tz").cloned().or_else(|| get("CONTACTOR_TZ")) {
+        None => CivilZone::toronto(),
+        Some(spec) => CivilZone::parse(&spec)?,
+    };
     Ok(Config {
         bind,
         port,
@@ -218,6 +223,7 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
         fake_now,
         data_dir: p.data_dir.clone(),
         tiles_dir,
+        zone,
     })
 }
 
@@ -230,6 +236,7 @@ pub struct Server {
 }
 
 pub fn build(cfg: &Config) -> Result<Server, String> {
+    util::install_zone(cfg.zone.clone());
     let site = Site::new(cfg.dashboard_dir.as_deref(), cfg.vehicles.as_deref())?;
     let replay = || -> Result<Source, String> {
         let bytes = match &cfg.fixture {
@@ -472,7 +479,7 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16, tiles: &Path) -> 
         },
         other => {
             if let Some(raw) = other.strip_prefix("/api/charges/") {
-                let id = percent_decode(raw.trim_end_matches('/'));
+                let id = util::percent_decode(raw.trim_end_matches('/'));
                 if id.is_empty() || id.contains('/') {
                     return error_resp(404, "not found");
                 }
@@ -480,7 +487,7 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16, tiles: &Path) -> 
             }
             if let Some(raw) = other.strip_prefix("/api/drives/") {
                 if let Some(id_raw) = raw.strip_suffix("/track") {
-                    let id = percent_decode(id_raw.trim_end_matches('/'));
+                    let id = util::percent_decode(id_raw.trim_end_matches('/'));
                     if id.is_empty() || id.contains('/') {
                         return error_resp(404, "not found");
                     }
@@ -489,7 +496,7 @@ pub fn route(req: &Request, app: &App, site: &Site, port: u16, tiles: &Path) -> 
                 if raw.is_empty() || raw.contains('/') {
                     return error_resp(404, "not found");
                 }
-                let id = percent_decode(raw);
+                let id = util::percent_decode(raw);
                 if id.is_empty() || id.contains('/') {
                     return error_resp(404, "not found");
                 }
@@ -649,24 +656,6 @@ fn serve_pmtiles(stream: &mut TcpStream, req: &Request, dir: &Path, head_only: b
     }
 }
 
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn read_head(stream: &mut TcpStream) -> Option<String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -758,7 +747,7 @@ fn stream_events(stream: &mut TcpStream, req: &Request, app: &App, head_only: bo
     let p = match stream_params(req, app.mode()) {
         Ok(p) => p,
         Err(e) => {
-            let r = internal_error(&DashError::new("ValueError", e));
+            let r = error_resp(400, &e);
             let mut out = head_bytes(r.code, r.ctype, Some(r.body.len()), false, &[]);
             out.extend_from_slice(&r.body);
             let _ = stream.write_all(&out);
@@ -843,6 +832,7 @@ fn pump(em: &mut Emitter, app: &App, p: &StreamParams) -> Result<&'static str, S
 
 #[cfg(test)]
 mod tests {
+    use super::util::{CivilZone, DstRule};
     use super::*;
 
     fn req(raw: &str) -> Request {
@@ -897,5 +887,22 @@ mod tests {
         assert_eq!(req("GET http://127.0.0.1:8767/wiki?x HTTP/1.1").path(), "/wiki");
         let p = stream_params(&r, "replay");
         assert!(p.is_ok_and(|p| p.interval == 0.5 && p.max_events == 3 && p.snapshot_every == 60.0));
+        assert!(stream_params(&req("GET /api/stream?interval=nope HTTP/1.1\r\nHost: x"), "live").is_err());
+        assert!(stream_params(&req("GET /api/stream?max=nope HTTP/1.1\r\nHost: x"), "live").is_err());
+    }
+
+    #[test]
+    fn time_zone_flag_overrides_env_and_defaults_to_toronto() {
+        let dir = std::env::temp_dir().join(format!("contactor-tz-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let def = resolve_config(&[], &[], &dir).unwrap();
+        assert_eq!(def.zone, CivilZone::toronto());
+        let flagged = resolve_config(&["--tz".into(), "Europe/Berlin,+01:00,europe".into()], &[("CONTACTOR_TZ".into(), "Asia/Shanghai,+08:00,none".into())], &dir).unwrap();
+        assert_eq!(flagged.zone, CivilZone::parse("Europe/Berlin,+01:00,europe").unwrap());
+        let from_env = resolve_config(&[], &[("CONTACTOR_TZ".into(), "Asia/Shanghai,+08:00,none".into())], &dir).unwrap();
+        assert_eq!(from_env.zone.std_offset_secs, 8 * 3600);
+        assert_eq!(from_env.zone.dst, DstRule::None);
+        assert!(resolve_config(&["--tz".into(), "Europe/Berlin".into()], &[], &dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

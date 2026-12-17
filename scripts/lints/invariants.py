@@ -235,6 +235,7 @@ def privacy_is_the_only_path():
             rows.append((t, "EnergyRemaining", 56.0 - k * 0.012, None, None, None))
     t1 = t0 + 605
     rows += [(t1, "Gear", None, "ShiftStateP", None, None), (t1 + 60, "EnergyRemaining", 55.2, None, None, None), (t1 + 61, "Location", None, None, home[0] + 0.0002, home[1] - 0.0002)]
+    rows += [(t0 + 660, "BrickVoltageMax", 3.7, None, None, None), (t0 + 660, "BrickVoltageMin", 3.698, None, None, None)]
     for t, n, num, txt, lat, lon in rows:
         rec = {"vin": vin, "ts": t, "name": n, "num": num, "txt": txt, "lat": lat, "lon": lon}
         if "recv_ts" in cols:

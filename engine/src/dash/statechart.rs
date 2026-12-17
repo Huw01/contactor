@@ -96,7 +96,7 @@ pub const INVARIANTS: [(&str, &str); 7] = [
 pub fn statechart() -> Value {
     json!({
         "model": "TeslaMetagraph.tla",
-        "source": "formal/statechart/TeslaMetagraph.tla (TLC out/tlc.out, grounding.json)",
+        "source": "formal/statechart/TeslaMetagraph.tla (grounding.json)",
         "states": STATES.iter().map(|s| json!({"id": s.id, "phase": s.phase, "link": s.link, "label": s.label, "episode_hint": s.episode_hint, "contactor": s.contactor})).collect::<Vec<_>>(),
         "transitions": EDGES.iter().map(|e| json!({"from": e.from, "to": e.to, "action": e.action, "label": e.label})).collect::<Vec<_>>(),
         "invariants_catalog": INVARIANTS.iter().map(|(id, d)| json!({"id": id, "description": d})).collect::<Vec<_>>(),

@@ -223,7 +223,7 @@ impl Site {
 
     pub fn vendor_file(&self, url: &str) -> Option<(PathBuf, &'static str)> {
         let rel = url.strip_prefix("/vendor/")?;
-        let rel = decode_pct(rel).replace("Noto Sans Regular", "NotoSansRegular").replace("Noto Sans Medium", "NotoSansMedium");
+        let rel = super::util::percent_decode(rel).replace("Noto Sans Regular", "NotoSansRegular").replace("Noto Sans Medium", "NotoSansMedium");
         if rel.is_empty() || rel.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
             return None;
         }
@@ -254,24 +254,6 @@ fn find_vendor(dashboard_dir: Option<&Path>) -> Option<PathBuf> {
         }
     }
     cands.into_iter().find(|p| p.join("maplibre/maplibre-gl.mjs").is_file())
-}
-
-fn decode_pct(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn vendor_type(path: &str) -> &'static str {

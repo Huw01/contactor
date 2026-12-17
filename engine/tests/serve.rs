@@ -191,6 +191,10 @@ fn stream_emits_hello_snapshot_and_bye() {
     assert!(events.iter().any(|e| e == "snapshot"));
     assert!(events.iter().any(|e| e == "car"));
     assert_eq!(events.last().map(String::as_str), Some("bye"));
+    let bad = get(s.port, "/api/stream?interval=nope");
+    assert_eq!(bad.status, 400);
+    assert!(String::from_utf8_lossy(&bad.body).contains("bad interval"));
+    assert_eq!(get(s.port, "/api/stream?max=nope").status, 400);
 }
 
 #[test]

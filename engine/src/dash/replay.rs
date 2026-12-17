@@ -42,7 +42,7 @@ impl ReplaySource {
         s["source"]["mode"] = json!("replay");
         s["source"]["synthetic"] = json!(true);
         s["source"]["replay_anchor_ts"] = self.fx["generated_ts"].clone();
-        s["source"]["privacy"] = json!(false);
+        s["source"]["privacy"] = json!(true);
         s
     }
 
