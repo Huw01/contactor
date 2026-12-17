@@ -12,7 +12,8 @@ Contactor is a **read-only** telemetry tool for your own car. A leaked Tesla key
 | **No auth, so no exposure** | The dashboard has no login. Never expose it. For remote use, put an authenticated tunnel or proxy in front. |
 | **Minimal-scope Fleet API keys** | Request `openid`, `offline_access`, `vehicle_device_data`. Add `vehicle_cmds` only if Tesla requires it for your telemetry-config push, and only for that step. |
 | **Secrets live outside git** | The Two-Directory Rule: `$CONTACTOR_DATA_DIR` (default `~/.contactor`) holds `.env`, tokens, keys, certs, DB. `.gitignore` blocks them; `scripts/privacy-guard.sh` scans staged and tracked files; the pre-commit hook runs it. |
-| **Privacy mode** | `--privacy` / `PRIVACY_MODE=true` fuzzes VIN, GPS and home server-side before any view renders. |
+| **Snapshot redaction always on** | VIN masking, GPS jitter, and the 500 m home geofence run on every snapshot. `/api/health` always reports `"privacy": true`. |
+| **Lab-map locations** | `--privacy` / `PRIVACY_MODE=true` omits coordinates from `/api/car`, `/api/charges`, `/api/timeline`, and `/api/drives/{id}/track`. Without the flag, localhost can show the newest fix. Snapshot redaction stays on either way. |
 | **Synthetic bundled data** | The repo ships fake VINs and a synthetic replay. Real VINs and coordinates must never appear in code, tests, fixtures or screenshots. |
 
 ## Never do this
