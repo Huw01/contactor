@@ -40,7 +40,7 @@ html.light #shade{background:linear-gradient(90deg,rgba(231,237,243,.82),transpa
 .logo svg{width:16px;height:16px}
 .menu{display:flex;gap:4px;flex-wrap:wrap}
 .menu a{color:var(--mut);text-decoration:none;font:400 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:7px 8px;border-radius:999px}
-.menu a:hover{color:var(--ink);background:var(--glass)}
+.menu a.on,.menu a:hover{color:var(--ink);background:var(--glass)}
 .spacer{flex:1}
 .pill{border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(12px);border-radius:999px;padding:8px 12px;font:400 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase}
 .pill .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mint);margin-right:6px;box-shadow:0 0 8px var(--mint)}
@@ -118,7 +118,7 @@ html.light .ring circle{stroke:rgba(16,24,32,.12)}
 .mapnote{position:absolute;left:8px;bottom:8px;z-index:2;max-width:80%;font:400 10px/1.35 var(--mono);color:#d5dee8;background:rgba(7,9,13,.72);padding:6px 8px;border-radius:8px}
 @media (max-width:760px){
   #top{padding:10px 12px;flex-wrap:wrap}
-  .menu{display:none}
+  .menu{flex:1 1 100%}
   #hero{left:14px;right:14px;top:auto;bottom:248px;transform:none;max-width:none}
   h1{font-size:64px}
   .sub{font-size:14px}
@@ -137,11 +137,13 @@ html.light .ring circle{stroke:rgba(16,24,32,.12)}
 <header id="top">
   <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#04110f" stroke-width="2.4"><path d="M4 15l3-7h10l3 7"/><rect x="3" y="14" width="18" height="5" rx="2"/></svg></span>Tesla Lab</div>
   <nav class="menu" aria-label="Views">
+    <a href="/" class="on" aria-current="page">Lab</a>
     <a href="/drives">Drives</a>
     <a href="/cockpit">Cockpit</a>
     <a href="/consumer">Consumer</a>
     <a href="/wiki">Wiki</a>
     <a href="/replay">Replay</a>
+    <a href="/dashcam">Dashcam</a>
   </nav>
   <div class="spacer"></div>
   <button class="pill" id="themeBtn" type="button">Light</button>

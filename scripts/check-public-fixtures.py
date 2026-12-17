@@ -120,6 +120,52 @@ def label_gaps(doc):
     return gaps
 
 
+VIN_OK = re.compile(r"^\*{13}[A-Za-z0-9]{0,4}$")
+VENUE = "Central Market"
+
+
+def dec_places(n):
+    s = json.dumps(n)
+    if "." not in s:
+        return 0
+    if "e" in s.lower():
+        return 99
+    return len(s.split(".", 1)[1])
+
+
+def geo_problems(doc):
+    problems = []
+
+    def walk(o, path):
+        if isinstance(o, dict):
+            home = o.get("home")
+            if isinstance(home, dict) and "lat" in home and "lon" in home:
+                la, lo = home.get("lat"), home.get("lon")
+                if not (isinstance(la, (int, float)) and isinstance(lo, (int, float)) and not isinstance(la, bool) and abs(la) <= 1 and abs(lo) <= 1):
+                    problems.append(path + ".home raw coordinates")
+            for key, val in o.items():
+                if key == "venue":
+                    problems.append(path + ".venue")
+                if key in ("vin", "vin_display") and isinstance(val, str) and not VIN_OK.fullmatch(val):
+                    problems.append(path + "." + key + " is not a masked VIN")
+                if isinstance(val, str) and VENUE in val:
+                    problems.append(path + "." + key + " names a venue")
+                if key in ("lat", "lon", "latitude", "longitude") and isinstance(val, (int, float)) and not isinstance(val, bool) and dec_places(val) > 5:
+                    problems.append("%s.%s has more than 5 decimals" % (path, key))
+                if key in ("lat", "lon") and isinstance(val, list):
+                    for i, n in enumerate(val):
+                        if isinstance(n, (int, float)) and not isinstance(n, bool) and dec_places(n) > 5:
+                            problems.append("%s.%s[%d] has more than 5 decimals" % (path, key, i))
+                            break
+                walk(val, path + "." + str(key))
+        elif isinstance(o, list):
+            for i, val in enumerate(o):
+                walk(val, "%s[%d]" % (path, i))
+
+    walk(doc, "$")
+    return problems
+
+
 def self_check():
     over = speeds({"speed_kmh": [50, 107.4], "wind_speed_kmh": 140, "v_dash_ms": 10})
     peaks = [n for _, n in over]
@@ -134,6 +180,14 @@ def self_check():
     assert "source.demo_label" in label_gaps(bare)
     labeled = {"source": {"demo_label": PHRASE}, "physics_trips": {"demo_label": PHRASE, "trips": [{"demo_label": PHRASE, "series": {"speed_kmh": [40]}, "fit": {"demo_label": PHRASE}, "pv_points": [{"demo_label": PHRASE}]}]}}
     assert label_gaps(labeled) == []
+    assert geo_problems({"vehicle": {"home": {"lat": 49.5, "lon": -84.5}}})
+    assert geo_problems({"vehicle": {"home": {"lat": 0.0, "lon": 0.0}}, "vin": "*" * 13 + "0001"}) == []
+    assert geo_problems({"stop": "Central Market"})
+    assert geo_problems({"lat": 1.123456})
+    assert geo_problems({"series": {"lat": [0.1, 1.123456], "lon": [0.1, 0.2]}})
+    assert geo_problems({"lat": 1.12345, "lon": -0.2}) == []
+    assert geo_problems({"vin": "XP7**********0001"})
+    assert geo_problems({"vin_display": "*" * 13 + "0001"}) == []
 
 
 def load_json(path):
@@ -188,6 +242,10 @@ def main():
             if not (isinstance(doc, dict) and doc.get("synthetic") is True):
                 failures.append("%s is not marked synthetic" % os.path.relpath(label, ROOT))
         gaps = label_gaps(doc) if not strict else []
+        if not strict:
+            for item in geo_problems(doc):
+                shown = os.path.relpath(label, ROOT) if str(label).startswith(ROOT) else label
+                failures.append("%s %s" % (shown, item))
         if gaps:
             shown = os.path.relpath(label, ROOT) if str(label).startswith(ROOT) else label
             failures.append("%s missing %s" % (shown, ", ".join(gaps[:6])))
