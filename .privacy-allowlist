@@ -614,3 +614,13 @@ binary dashboard/vendor/assets/fonts/NotoSansRegular/41984-42239.pbf 1ac4c99b1b7
 binary dashboard/vendor/assets/fonts/NotoSansRegular/25856-26111.pbf 8d1fbbebd72ff27dc38632d8272bba7a4fafa64a431273649cb59ef9a0f1c51f   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/2816-3071.pbf 5c4b252599d37abc6a96e4bec97492857aadb0371397a8d2ed58e920fedb719a   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/29952-30207.pbf 2ee4f9f63c899c8b1b5ac696d1b559923883c1cab54a1ce51a2157a7c25b64e3   # vendored map asset, no telemetry
+
+# Canvas shell screenshots of the synthetic replay. Reviewed: daylight UI, no VIN, no coordinates, no place names, no EXIF/text chunks.
+binary arena-shots/canvas-overview-1440.png 5a4a7e4130d45342c7ae23cc004605f66813fa212e9279c079fa9e7575ebd422   # 1440x900 overview cards
+binary arena-shots/canvas-overview-412.png d1fdadbbe3c953554be09648f34fe7a3b28c4c21a16ed0de4c0145a5846a1227   # 412 css px, deviceScaleFactor 2
+binary arena-shots/canvas-drive-1440.png e18e89a8466ca853707de27739c6cc168ad58474ff7bdb42eb0e9d25216473d2   # drive trace in relative metres
+binary arena-shots/canvas-drive-412.png a1bb131776c7d9af7a7fe62cf8ad3c777c21b27390e805b0c348ead72db2f06e   # same drive, stacked phone
+binary arena-shots/canvas-moment-1440.png 1243cc2f64eb5b6ac48bde7808d5d37ec79290c4eb2599ebd596b0ab1d55cf3a   # strongest slowing, calculated
+binary arena-shots/canvas-moment-412.png 228bf168a389a95aedd3ea442c17c0f73ce793a92c1c125d31369268590842e9   # same moment, stacked phone
+binary arena-shots/canvas-charges-1440.png e01bbe349dc67883cbc8ee1c41d9f8a4db10d2691f310f62cc731dd6d70bfd17   # charge session with rejected samples
+binary arena-shots/canvas-charges-412.png a231b0959663c66336b6d05118170b1b51439cea8dc610093c496051d3c0990d   # same charge, stacked phone
