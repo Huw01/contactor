@@ -17,6 +17,9 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 ureq = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "local-offset"] }
 
+[dev-dependencies]
+contactor-physics = { path = "../physics/kernel" }
+
 [lints.rust]
 unsafe_code = "forbid"
 unused = { level = "deny", priority = -1 }

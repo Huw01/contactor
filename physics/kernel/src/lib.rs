@@ -38,6 +38,9 @@ pub use uncertainty::{
     Interval, MaternConfig, MaternMeasure, MaternSmooth, QmcReport, QmcSpec, NIS_CHI2_1_P99, QMC_DIMENSIONS, QMC_MAX_N,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use replay::end_strip_indices;
+
 #[cfg(test)]
 mod champion {
     use super::*;

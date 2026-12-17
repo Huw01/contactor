@@ -166,6 +166,35 @@ def geo_problems(doc):
     return problems
 
 
+def inspect(label, raw, strict):
+    failures = []
+    if strict:
+        banned = trace_text(raw)
+        if banned:
+            failures.append("%s contains %s" % (label, ",".join(banned)))
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        failures.append("%s is not json (%s)" % (label, exc))
+        return failures
+    hot = [(path, n) for path, n in speeds(doc) if n > LIMIT_KMH]
+    if hot:
+        peak = max(n for _, n in hot)
+        failures.append("%s peaks at %.1f km/h" % (label, peak))
+    if strict and coord_keys(doc):
+        failures.append("%s has lat/lon fields" % label)
+    if strict and str(label).endswith("legal-speed.json"):
+        if not (isinstance(doc, dict) and doc.get("synthetic") is True):
+            failures.append("%s is not marked synthetic" % label)
+    gaps = label_gaps(doc) if not strict else []
+    if not strict:
+        for item in geo_problems(doc):
+            failures.append("%s %s" % (label, item))
+    if gaps:
+        failures.append("%s missing %s" % (label, ", ".join(gaps[:6])))
+    return failures
+
+
 def self_check():
     over = speeds({"speed_kmh": [50, 107.4], "wind_speed_kmh": 140, "v_dash_ms": 10})
     peaks = [n for _, n in over]
@@ -188,6 +217,11 @@ def self_check():
     assert geo_problems({"lat": 1.12345, "lon": -0.2}) == []
     assert geo_problems({"vin": "XP7**********0001"})
     assert geo_problems({"vin_display": "*" * 13 + "0001"}) == []
+    poison_geo = inspect("poison-geo", '{"track":[{"lat": 1.0, "lon": 2.0}]}', True)
+    assert any("lat/lon" in item for item in poison_geo), poison_geo
+    poison_speed = inspect("poison-speed", '{"speed_kmh": 140}', True)
+    assert any("km/h" in item for item in poison_speed), poison_speed
+    assert inspect("ok-speed", '{"v_kmh": 40, "synthetic": true}', True) == []
 
 
 def load_json(path):
@@ -223,32 +257,8 @@ def main():
         if label in seen:
             continue
         seen.add(label)
-        if strict:
-            banned = trace_text(raw)
-            if banned:
-                failures.append("%s contains %s" % (os.path.relpath(label, ROOT), ",".join(banned)))
-        try:
-            doc = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            failures.append("%s is not json (%s)" % (label, exc))
-            continue
-        hot = [(path, n) for path, n in speeds(doc) if n > LIMIT_KMH]
-        if hot:
-            peak = max(n for _, n in hot)
-            failures.append("%s peaks at %.1f km/h" % (os.path.relpath(label, ROOT) if label.startswith(ROOT) else label, peak))
-        if strict and coord_keys(doc):
-            failures.append("%s has lat/lon fields" % os.path.relpath(label, ROOT))
-        if strict and str(label).endswith("legal-speed.json"):
-            if not (isinstance(doc, dict) and doc.get("synthetic") is True):
-                failures.append("%s is not marked synthetic" % os.path.relpath(label, ROOT))
-        gaps = label_gaps(doc) if not strict else []
-        if not strict:
-            for item in geo_problems(doc):
-                shown = os.path.relpath(label, ROOT) if str(label).startswith(ROOT) else label
-                failures.append("%s %s" % (shown, item))
-        if gaps:
-            shown = os.path.relpath(label, ROOT) if str(label).startswith(ROOT) else label
-            failures.append("%s missing %s" % (shown, ", ".join(gaps[:6])))
+        shown = os.path.relpath(label, ROOT) if str(label).startswith(ROOT) else label
+        failures.extend(inspect(shown, raw, strict))
     if failures:
         print("FAIL  public fixtures stay at or under 100 km/h and replay traces carry no coordinates")
         for line in failures:
