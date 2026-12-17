@@ -11,7 +11,7 @@ Four specialist query packs built against the live Contactor SQLite schema (`eng
 | 4. Ops & Anomalies | `ops-anomalies/` | 21 | PASS (59/59 seeded checks incl. day-one 60.46→359.59 V ramp + morning brief) |
 | **Total** | | **58 query sets** | **All SQLite verified against live `SCHEMA_SQL`** |
 
-## Cross-Team Audit Notes (R1)
+## Shared rules
 - All 4 packs use the exact live `SCHEMA_SQL` tables and columns, tagging every missing signal explicitly as `[Needs Field Addition]`.
 - All 4 packs distinguish the live engine's `PackVoltage >= 200 V` closed-bus rule from the stricter TLC HV-layer `>= 330 V` floor. `Gear::parse` accepts `"N"`; Neutral is not an episode edge, so driving windows still use only D/R/P.
 - Physics and behaviour checks run on synthetic seeded data.

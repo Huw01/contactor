@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import re, sqlite3, sys, os, tempfile
+import re, sqlite3, sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 STORE = os.path.join(REPO, "engine", "src", "store.rs")

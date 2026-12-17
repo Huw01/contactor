@@ -33,7 +33,7 @@ def cache_wx(ts, lat, lon, w):
     key = cellkey(lat, lon, ts)
     if db.execute("SELECT 1 FROM weather_cache WHERE obs_id=?", (key,)).fetchone(): return
     la = round(lat*10)/10.0; lo = round(lon*10)/10.0
-    body = {"obs_id": key[4:] if False else "wx-%.2f_%.2f-%s" % (la, lo, iso_hour(ts)), "ts": iso_hour(ts), "lat": la, "lon": lo,
+    body = {"obs_id": "wx-%.2f_%.2f-%s" % (la, lo, iso_hour(ts)), "ts": iso_hour(ts), "lat": la, "lon": lo,
             "temp_c": w["T"], "relative_humidity_pct": w["rh"], "wind_speed_kmh": w["wind"], "wind_direction_deg": w["dir"], "wind_gusts_kmh": w["wind"]*1.3,
             "precipitation_mm": w.get("precip", 0.0), "rain_mm": 0.0, "snowfall_cm": w.get("snow", 0.0), "surface_pressure_hpa": w["p"],
             "air_density_kg_m3": round(rho_air(w["T"], w["rh"], w["p"]), 4), "weather_code": 3}

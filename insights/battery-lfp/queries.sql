@@ -64,7 +64,7 @@ ORDER BY d;
 -- @query S2
 -- 2. Brick voltage imbalance (BrickVoltageMax - BrickVoltageMin) by SoC band x outside temp x rest/load.
 -- Hidden insight: where in the SoC window and at what cold temperature the pack spreads out (LFP is flat mid-SoC, so spread
--- balloons at the knees), and how that compares to the day-one 2 mV baseline (baseline taken from the task brief, not re-measured here).
+-- balloons at the knees), and how that compares to a 2 mV reference spread.
 -- Gate: G-BUS. regime: rest |I| < 2 A, light < 20 A, load >= 20 A (thresholds are guesses). Min data: ~30 brick pairs for a stable band.
 WITH b AS (
   SELECT mx.ts, mx.num AS vmax,
@@ -88,7 +88,7 @@ SELECT CASE WHEN soc IS NULL THEN NULL ELSE CAST(soc/10.0 AS INTEGER)*10 END AS 
        ROUND(AVG(spread_mv), 2) AS avg_spread_mv,
        ROUND(MIN(spread_mv), 2) AS min_spread_mv,
        ROUND(MAX(spread_mv), 2) AS max_spread_mv,
-       ROUND(AVG(spread_mv) - 2.0, 2) AS avg_delta_vs_dec11_2mv
+       ROUND(AVG(spread_mv) - 2.0, 2) AS avg_delta_vs_2mv
 FROM g
 GROUP BY soc_band_floor, outside_temp_band, regime
 ORDER BY soc_band_floor, outside_temp_band, regime;

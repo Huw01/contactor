@@ -5,7 +5,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 JAVA ?= $(if $(wildcard tools/jdk/bin/java),$(CURDIR)/tools/jdk/bin/java,$(shell command -v java 2>/dev/null))
 export JAVA
 
-.PHONY: help build demo gates test lint test-rust test-vin test-schema test-insights privacy-check install-hooks tools verify-tla check-data-dir up down kernel kernel-wasm dashcam-wasm
+.PHONY: help build demo gates test lint test-rust test-vin test-schema test-fixtures test-insights privacy-check install-hooks tools verify-tla check-data-dir up down kernel kernel-wasm dashcam-wasm
 
 help: ## list targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -34,14 +34,14 @@ demo: build ## replay dashboard on http://127.0.0.1:$(PORT) (synthetic data, no 
 	@echo "Contactor demo -> http://127.0.0.1:$(PORT)   (/  /drives  /cockpit  /consumer  /wiki  /replay  /dashcam; Ctrl-C to stop)"
 	@CONTACTOR_DATA_DIR="$(mktemp -d)" $(BIN) serve --mode replay --port $(PORT)
 
-test: lint test-rust test-vin test-schema test-insights ## everything that needs no hardware
+test: lint test-rust test-vin test-schema test-fixtures test-insights ## checks that need no Java, wasm toolchain, or hardware
 
 	@echo "ALL TESTS PASSED"
 
 lint: ## no-comments ratchet + executable invariants (rust, python/shell, formal/JS)
 	scripts/lint-invariants.sh
 
-test-rust: ## engine, dashboard server and VIN decoder tests, then the 22-check synthetic self-test
+test-rust: ## engine, dashboard server and VIN decoder tests, then the synthetic self-test
 	cd engine && cargo test --locked && cargo run --locked --quiet -- --self-test
 
 test-vin: ## VIN decoder unit tests (synthetic VINs only)
@@ -50,6 +50,9 @@ test-vin: ## VIN decoder unit tests (synthetic VINs only)
 test-schema: ## replay fixture matches dashboard/api/schema.json
 	python3 scripts/check-api-schema.py
 
+test-fixtures: ## public fixtures stay at or under 100 km/h and carry no coordinates
+	python3 scripts/check-public-fixtures.py
+
 test-insights: ## VIN self-test and every insights pack against a temp DB built from engine/src/store.rs
 	scripts/verify-insights.sh
 
@@ -57,7 +60,7 @@ privacy-check: ## scan the whole tracked tree for VINs, GPS, secrets, personal s
 	@test -x scripts/privacy-guard.sh || { echo "scripts/privacy-guard.sh is missing or not executable"; exit 1; }
 	scripts/privacy-guard.sh --all
 
-gates: ## every mandatory gate (clippy, tests, lints, schema, insights, TLC --full, privacy --history); the pre-commit hook runs this
+gates: ## clippy, tests, kernel, lints, schema, fixtures, insights, TLC --full, pitot regen, privacy; pre-commit runs this
 	scripts/gates.sh
 
 install-hooks: ## privacy guard and every gate before each commit; set the Huw01 noreply identity
