@@ -1,7 +1,7 @@
 import * as THREE from "/replay/three.module.js";
 import init, { replay, solve_counterfactual_json } from "/replay/contactor_physics.js";
 import { attachCounterfactuals, loadLegalPreset } from "/replay/counterfactual.js";
-import { paintFor, resolveBody, roadRibbon, studioTexture } from "/replay/spec.js";
+import { DRIVE_ROAD_HALF_M, LANE_INSET_M, paintFor, resolveBody, roadRibbon, studioTexture } from "/replay/spec.js";
 import { hasGlbWheels, parseGlb, placeContract, spinGlbWheels, tireRadiusM, wheelAngleRad } from "/replay/glb.js";
 
 const G_MPS2 = 9.80665;
@@ -300,7 +300,6 @@ function rotorMat() {
 
 function addRotors(group) {
   const mats = { front: rotorMat(), rear: rotorMat() };
-  const rims = { front: rotorMat(), rear: rotorMat() };
   group.userData.wheels.forEach((w) => {
     const front = !!w.userData.front;
     const od = mm(front ? spec.rotor_front_od_mm : spec.rotor_rear_od_mm);
@@ -312,8 +311,6 @@ function addRotors(group) {
   });
   group.userData.rotorFront = mats.front;
   group.userData.rotorRear = mats.rear;
-  group.userData.rimFront = rims.front;
-  group.userData.rimRear = rims.rear;
 }
 
 function signalMat() {
@@ -374,7 +371,7 @@ function makeArrow() {
   return g;
 }
 
-function makeCar(ghost, wireColor) {
+function makeCar(wireColor) {
   const wire = Number.isFinite(wireColor);
   const H = mm(spec.height_mm);
   const W = mm(spec.width_excl_mirrors_mm);
@@ -394,16 +391,16 @@ function makeCar(ghost, wireColor) {
   group.userData.shell = [];
   const chosen = paintFor(location.search);
   const paint = new THREE.MeshPhysicalMaterial({
-    color: wire ? wireColor : ghost ? 0x9ec4de : chosen.color,
+    color: wire ? wireColor : chosen.color,
     emissive: wire ? wireColor : 0x000000,
     emissiveIntensity: wire ? 0.8 : 0,
-    metalness: wire ? 0.08 : ghost ? 0.2 : chosen.metalness,
-    roughness: wire ? 0.42 : ghost ? 0.55 : chosen.roughness,
-    clearcoat: ghost || wire ? 0 : chosen.clearcoat,
+    metalness: wire ? 0.08 : chosen.metalness,
+    roughness: wire ? 0.42 : chosen.roughness,
+    clearcoat: wire ? 0 : chosen.clearcoat,
     clearcoatRoughness: chosen.clearcoatRoughness,
-    transparent: ghost || wire,
-    opacity: wire ? 0.72 : ghost ? 0.28 : 1,
-    depthWrite: !ghost && !wire,
+    transparent: wire,
+    opacity: wire ? 0.72 : 1,
+    depthWrite: !wire,
     wireframe: wire,
   });
   const glassMat = new THREE.MeshStandardMaterial({
@@ -413,7 +410,7 @@ function makeCar(ghost, wireColor) {
     metalness: 0.08,
     roughness: 0.06,
     transparent: true,
-    opacity: wire ? 0.22 : ghost ? 0.18 : 0.45,
+    opacity: wire ? 0.22 : 0.45,
     depthWrite: false,
     wireframe: wire,
   });
@@ -430,18 +427,18 @@ function makeCar(ghost, wireColor) {
   const lampMat = new THREE.MeshStandardMaterial({
     color: wire ? wireColor : 0xeaf4ff,
     emissive: wire ? wireColor : 0xeaf4ff,
-    emissiveIntensity: wire ? 0.9 : ghost ? 0.35 : 1.6,
-    transparent: ghost || wire,
-    opacity: wire ? 0.55 : ghost ? 0.4 : 1,
+    emissiveIntensity: wire ? 0.9 : 1.6,
+    transparent: wire,
+    opacity: wire ? 0.55 : 1,
     wireframe: wire,
     depthWrite: !wire,
   });
   const tailMat = new THREE.MeshStandardMaterial({
     color: wire ? wireColor : 0xff2c2c,
     emissive: wire ? wireColor : 0xff1c1c,
-    emissiveIntensity: wire ? 0.7 : ghost ? 0.35 : 0.45,
-    transparent: ghost || wire,
-    opacity: wire ? 0.55 : ghost ? 0.4 : 1,
+    emissiveIntensity: wire ? 0.7 : 0.45,
+    transparent: wire,
+    opacity: wire ? 0.55 : 1,
     wireframe: wire,
     depthWrite: !wire,
   });
@@ -481,8 +478,8 @@ function makeCar(ghost, wireColor) {
     color: wire ? wireColor : 0x2a3036,
     roughness: 0.4,
     metalness: 0.4,
-    transparent: ghost || wire,
-    opacity: wire ? 0.45 : ghost ? 0.34 : 1,
+    transparent: wire,
+    opacity: wire ? 0.45 : 1,
     wireframe: wire,
     depthWrite: !wire,
   });
@@ -495,8 +492,8 @@ function makeCar(ghost, wireColor) {
   const rubber = new THREE.MeshStandardMaterial({
     color: wire ? wireColor : 0x141414,
     roughness: 0.92,
-    transparent: ghost || wire,
-    opacity: wire ? 0.4 : ghost ? 0.34 : 1,
+    transparent: wire,
+    opacity: wire ? 0.4 : 1,
     wireframe: wire,
     depthWrite: !wire,
   });
@@ -504,8 +501,8 @@ function makeCar(ghost, wireColor) {
     color: wire ? wireColor : 0xc5ccd2,
     metalness: 0.86,
     roughness: 0.28,
-    transparent: ghost || wire,
-    opacity: wire ? 0.45 : ghost ? 0.34 : 1,
+    transparent: wire,
+    opacity: wire ? 0.45 : 1,
     wireframe: wire,
     depthWrite: !wire,
   });
@@ -563,7 +560,7 @@ function makeCar(ghost, wireColor) {
   group.userData.blurMat = blurMat;
   group.userData.tireR = spinR;
   group.userData.contacts = wheels.map((w) => mounts[wheels.indexOf(w)].position.clone().setY(0.05));
-  if (!ghost && !wire) {
+  if (!wire) {
     addRotors(group);
     addSignals(group, x0, x1, W);
     const arrows = { wheels: [], aero: makeArrow(), roll: makeArrow() };
@@ -620,7 +617,7 @@ function buildPath() {
     east,
     north,
     up,
-    half: 3.6,
+    half: DRIVE_ROAD_HALF_M,
     lift: 0.02,
     minSegment: 0.2,
     material: new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.94, metalness: 0, side: THREE.DoubleSide }),
@@ -635,7 +632,7 @@ function buildPath() {
   const center = [];
   const left = [];
   const rightEdge = [];
-  const edge = half - 0.18;
+  const edge_m = DRIVE_ROAD_HALF_M - LANE_INSET_M;
   let ex = 0;
   let ez = 1;
   for (let i = 0; i < count; i += 1) {
@@ -651,8 +648,8 @@ function buildPath() {
     const rz = ex;
     const y = at(i, "up_m") + 0.04;
     center.push(e0, y, -n0);
-    left.push(e0 + rx * edge, y, -n0 + rz * edge);
-    rightEdge.push(e0 - rx * edge, y, -n0 - rz * edge);
+    left.push(e0 + rx * edge_m, y, -n0 + rz * edge_m);
+    rightEdge.push(e0 - rx * edge_m, y, -n0 - rz * edge_m);
   }
   trail = new THREE.Group();
   trail.add(line(center, 0xf2c14e), line(left, 0xe8eef5), line(rightEdge, 0xe8eef5));
@@ -1550,7 +1547,6 @@ function tick(now) {
     ground.position.set(realCar.position.x, realCar.position.y - 0.05, realCar.position.z);
   }
   if (realCar) aimKey(realCar.position);
-  if (cf) cf.hud({ paused: !playing, bench: false });
   renderer.render(scene, camera);
 }
 
@@ -1638,7 +1634,11 @@ async function loadLatest() {
   const id = row && (row.alias || row.id);
   if (!id) return false;
   const opened = await loadTrip(id);
-  if (opened) history.replaceState(null, "", `/replay?trip=${encodeURIComponent(row.alias || id)}`);
+  if (opened) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("trip", row.alias || id);
+    history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
   return opened;
 }
 
@@ -1655,7 +1655,7 @@ const boot = async () => {
     showCard("spec");
     return;
   }
-  realCar = makeCar(false);
+  realCar = makeCar();
   realCar.add(contactShadow());
   shadowCasters(realCar);
   scene.add(realCar);
@@ -1664,7 +1664,7 @@ const boot = async () => {
     THREE,
     scene,
     realCar,
-    makeWire: (color) => makeCar(true, color),
+    makeWire: (color) => makeCar(color),
     place,
     button: document.getElementById("cf"),
   });
