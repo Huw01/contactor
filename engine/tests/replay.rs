@@ -15,7 +15,7 @@ fn fixture() -> Vec<&'static str> {
 }
 
 #[test]
-fn real_server_log_lines_ingest_cleanly() {
+fn server_log_sample_ingests_cleanly() {
     let mut e = engine();
     for l in fixture() {
         e.feed(l).expect("no record error");
@@ -36,7 +36,7 @@ fn real_server_log_lines_ingest_cleanly() {
 }
 
 #[test]
-fn real_wake_frame_opens_park_and_never_snapshots_bleed_voltage() {
+fn wake_frame_opens_park_and_keeps_open_contactor_voltage() {
     let mut e = engine();
     for l in fixture() {
         e.feed(l).unwrap();

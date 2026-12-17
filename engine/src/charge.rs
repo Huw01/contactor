@@ -1,14 +1,12 @@
+use crate::domain::ChargeEvent;
 use serde_json::Value;
 
 pub fn detailed_charge_open(raw: &str) -> bool {
-    matches!(detailed_name(raw), "Starting" | "Charging")
+    matches!(ChargeEvent::parse(raw), ChargeEvent::Charging)
 }
 
 pub fn detailed_charge_close(raw: &str) -> bool {
-    matches!(
-        detailed_name(raw),
-        "Stopped" | "Complete" | "Disconnected" | "NoPower"
-    )
+    matches!(ChargeEvent::parse(raw), ChargeEvent::End(_))
 }
 
 pub fn frame_power_open(sigs: &serde_json::Map<String, Value>) -> bool {
@@ -98,10 +96,6 @@ pub fn integrate_kwh(samples: &[(i64, f64)], t_from: i64, t_to: i64) -> f64 {
         acc += 0.5 * (p0 + p1) * ((b - a) as f64) / 3600.0;
     }
     acc.max(0.0)
-}
-
-fn detailed_name(raw: &str) -> &str {
-    raw.strip_prefix("DetailedChargeState").unwrap_or(raw)
 }
 
 fn positive_kw(v: Option<&Value>) -> bool {

@@ -8,13 +8,13 @@ fleet-telemetry `logs/server.log` -> **contactor** -> `raw_telemetry.db` (SQLite
 
 | Table | Rows |
 |---|---|
-| `samples` | One per vehicle, timestamp, and signal name: `num`, `txt`, or `lat`/`lon`, plus `resend` and `recv_ts`. |
-| `events` | Records whose kind is not `V` (not a vehicle sample). |
-| `state` | JSON for the open episode machine, one row per vehicle. |
+| `samples` | One per vehicle, timestamp, and signal name: `num`, `txt`, or `lat`/`lon`, plus `resend` and `recv_ts`. `VehicleSpeed` and `Odometer` are stored as delivered, in miles. |
+| `events` | Records whose kind is not `V` (not a vehicle sample). Indexed on `(vin, kind, ts)`. |
+| `state` | JSON for the open episode machine, one row per vehicle. Unknown keys in an older row are ignored on load. |
 | `meta` | Log follow offset and the vehicle-key salt. |
-| `weather_cache` | Open-Meteo observations, keyed by `obs_id`. |
+| `weather_cache` | Open-Meteo observations. The primary key is `OBS-<lat>_<lon>-<hour>` (`synthetic-` prefixed in synthetic mode), with latitude and longitude rounded to 0.1° and the hour in UTC. The JSON body's `obs_id` is `wx-<lat>_<lon>-<hour>` with the same prefix and rounding. The two spellings stay distinct. |
 
-`migrate` adds `samples.recv_ts` when an older file lacks it, and drops a legacy `outbox` table if one is still there. Both steps are safe to run again.
+`migrate` adds `samples.recv_ts` when an older file lacks it, and drops a legacy `outbox` table if one is still there. Both steps are safe to run again. `SCHEMA_SQL` creates `events_vin_kind_ts` on every open.
 
 - `src/domain.rs`: the pure state machine. `ActiveEpisode::{None, Parked{park, charge}, Driving{trip}}` rules out a Trip overlapping a park or charge session, and rules out an orphan ChargeSession. `PackVoltageReading` keeps readings under 200 V out of a closed-bus voltage. `ContextBinding` defers place and weather binding until it can be done, and retries the weather lookup every 300 s.
 - `src/engine.rs`: runs those effects. Samples, events, state, and weather land in SQLite. Place and weather ids are stored on the open episode in `state`. `contactor serve` rebuilds parked, charging, and driving episodes from `samples`, `weather_cache`, and `Version`.
@@ -22,17 +22,14 @@ fleet-telemetry `logs/server.log` -> **contactor** -> `raw_telemetry.db` (SQLite
 - `src/vin.rs`: `contactor decode-vin`, driven by `../vehicles/vin-decoder.json` (16 synthetic test cases).
 
 ```
-contactor --follow [FILE]        # tail server.log (offset kept in the meta table)
-contactor --replay-db            # rebuild episode state from SQLite
-contactor --stdin                # fleet-telemetry ... | contactor --stdin
-contactor --self-test            # synthetic day, temp SQLite
-contactor --init                 # create SCHEMA_SQL
-  [--db PATH] [--log PATH] [--env PATH] [--offline]
-contactor serve [--port N] [--host H] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--vehicles PATH] [--privacy]
-contactor decode-vin <VIN> [--json] | --self-test
-contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--decel MPS2] | --self-test
+usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline]
+       contactor serve [--port N] [--host 127.0.0.1|localhost] [--mode auto|replay|live] [--db PATH] [--data-dir DIR] [--dashboard-dir DIR] [--tiles-dir DIR] [--vehicles PATH] [--fixture PATH] [--privacy] [--home LAT,LON] [--vin VIN] [--fake-now SEC]
+       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR] [--name FILE]
+       contactor decode-vin <VIN> [<VIN> ...] [--json] | --self-test
+       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] [--mass KG] [--regen-cap MPS2] | --self-test
+       contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]
 ```
 
-`--offline` skips Open-Meteo. Weather that was already cached is still read.
+`--follow` keeps its byte offset in the `meta` table. `--offline` skips Open-Meteo. Weather that was already cached is still read.
 
 Contactor never sends a command to the car and never prints credentials.
