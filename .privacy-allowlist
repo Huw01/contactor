@@ -619,3 +619,13 @@ binary dashboard/vendor/assets/fonts/NotoSansRegular/41984-42239.pbf 1ac4c99b1b7
 binary dashboard/vendor/assets/fonts/NotoSansRegular/25856-26111.pbf 8d1fbbebd72ff27dc38632d8272bba7a4fafa64a431273649cb59ef9a0f1c51f   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/2816-3071.pbf 5c4b252599d37abc6a96e4bec97492857aadb0371397a8d2ed58e920fedb719a   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/29952-30207.pbf 2ee4f9f63c899c8b1b5ac696d1b559923883c1cab54a1ce51a2157a7c25b64e3   # vendored map asset, no telemetry
+
+# Stage shell shots, 2026-12-17, headless Chrome against synthetic replay. Eyeballed: box-car stage, relative-metre trace, gate-sample voltage, charge curve. No VIN, no coordinate readout, no EXIF or text chunks. Hash changes => re-review.
+binary arena-shots/stage-overview-1440.png 44b805f8f45439a662954a4479e7759123a1d92a832134349e61d88453c5066f
+binary arena-shots/stage-overview-412.png 35d72fa3b98a0ae8e03f39f68bf7299028d5137a809fd26ae8ce078c07d5716e
+binary arena-shots/stage-drive-1440.png 18bbb522b9ca5b80fe63b334bc45f7fda0768e08b1e8c55cd996070c6385c959
+binary arena-shots/stage-drive-412.png 3ab387172dd374b97245df9d6c6fe6d91e90607d8fa2fc79a0ba3c01c8e52729
+binary arena-shots/stage-moment-1440.png 66803913cb992c6f3fd8d446f4ae3067e83625a7e8aedeac2ef683173d993078
+binary arena-shots/stage-moment-412.png 70e47f1d4ddae8b7e8097db5eabccd0ef0d4323d95a51c7b89b6d75ff72f16c4
+binary arena-shots/stage-charges-1440.png d85baf5b1bb23fc09988a7c611e952b4b313f289fe98f9c561a5aa16f4f6310a
+binary arena-shots/stage-charges-412.png 8dd4038f9e757f345d8bd911758960189cf0b48a0b95278ce41db25416b9e4be
