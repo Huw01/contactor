@@ -1,35 +1,32 @@
-# Dashcam SEI and critical segments
+# Dashcam JSONL frames and critical segments
 
-`engine/src/dashcam_sei.rs` decodes Tesla `SeiMetadata` frames (the protobuf carried in dashcam H.264 SEI, about 30-36 Hz). `engine/src/critical_events.rs` flags short windows in that stream or in SQLite `samples`. Both are pure filters over a sample sequence: unit tests cover them. They are not a concurrency protocol, so they do not add a TLA+ model.
+`engine/src/dashcam_sei.rs` is the JSONL frame model that `critical-segments` reads. The MP4 parser is the `dashcam` crate, documented in [dashcam.md](dashcam.md). `engine/src/critical_events.rs` flags short windows in that JSONL stream or in SQLite `samples`. Both are pure filters over a sample sequence: unit tests cover them. They are not a concurrency protocol, so they do not add a TLA+ model.
 
-## Wire format
+## JSONL frame
 
-Protobuf wire types, field numbers 1 through 16. Unknown fields are skipped. Absolute coordinates are read only long enough to turn the batch into a local displacement, then dropped. `encode` never writes fields 11 or 12. JSONL never contains `lat`, `lon`, `latitude`, `longitude`, `gps`, or `vin`.
+`import_jsonl` / `export_jsonl` are one JSON object per line. Absolute coordinates are read only long enough to turn the batch into a local displacement, then dropped. After export, JSONL never contains `lat`, `lon`, `latitude`, `longitude`, `gps`, or `vin`.
 
-| # | Field | Wire | JSON |
-|---|---|---|---|
-| 1 | `version` | uint32 | `version` |
-| 2 | `gear_state` | enum | `park` `drive` `reverse` `neutral` |
-| 3 | `frame_seq_no` | uint64 | `frame_seq_no` |
-| 4 | `vehicle_speed_mps` | float | m/s |
-| 5 | `accelerator_pedal_position` | float | fraction or percent, as on the wire |
-| 6 | `steering_wheel_angle` | float | as on the wire |
-| 7 | `blinker_on_left` | bool | |
-| 8 | `blinker_on_right` | bool | |
-| 9 | `brake_applied` | bool | |
-| 10 | `autopilot_state` | enum | `none` `self_driving` `autosteer` `tacc` |
-| 11 | `latitude_deg` | double | discarded |
-| 12 | `longitude_deg` | double | discarded |
-| 13 | `heading_deg` | double | degrees, 0.1 |
-| 14 | `linear_acceleration_mps2_x` | double | longitudinal, negative is braking |
-| 15 | `linear_acceleration_mps2_y` | double | |
-| 16 | `linear_acceleration_mps2_z` | double | |
+| JSON key | Meaning |
+|---|---|
+| `version` | as reported |
+| `gear_state` | `park` `drive` `reverse` `neutral`, or an integer |
+| `frame_seq_no` | as reported |
+| `vehicle_speed_mps` | m/s |
+| `accelerator_pedal_position` | fraction or percent, as reported |
+| `steering_wheel_angle` | as reported |
+| `blinker_on_left`, `blinker_on_right` | bool |
+| `brake_applied` | bool |
+| `autopilot_state` | `none` `self_driving` `autosteer` `tacc`, or an integer. `fsd` parses as self-driving |
+| `linear_acceleration_mps2_x` | longitudinal, negative is braking. Known only when this key, or nested `linear_acceleration_mps2.x`, is present |
+| `linear_acceleration_mps2_y`, `linear_acceleration_mps2_z` | kept on the frame. Written back out with x when x is known |
+| `heading_deg` | degrees, 0.1 |
+| `t_s` | seconds. On input, `t_us` is microseconds |
+| `east_m`, `north_m` | metres from the first plausible fix |
+| `step_east_m`, `step_north_m` | delta from the previous kept fix |
+
+Import also accepts `latitude_deg` / `latitude` / `lat` and `longitude_deg` / `longitude` / `lon` / `lng`, including under `gps`, `location`, or `position`. `apply_relative_displacement` sets `east_m` and `north_m` from the first plausible fix in the batch (Earth radius 6,371,000 m, local tangent plane, rounded to 0.01 m) and then clears the fix. The origin itself is not kept. y or z alone does not mark longitudinal acceleration as known, so a missing x does not become `0` and block speed-based inference.
 
 Gear values: 0 park, 1 drive, 2 reverse, 3 neutral. Autopilot values: 0 none, 1 self-driving, 2 autosteer, 3 TACC. Any other positive autopilot code counts as engaged so a newer assist state is not treated as already off.
-
-An Annex-B or length-prefixed NAL whose type is 6 is unwrapped as SEI. Payload type 5 (`user_data_unregistered`) drops the 16-byte UUID and decodes the rest. Emulation-prevention bytes (`00 00 03`) are removed first.
-
-`import_jsonl` / `export_jsonl` are one JSON object per line. `apply_relative_displacement` sets `east_m` and `north_m` from the first plausible fix in the batch (Earth radius 6,371,000 m, local tangent plane, rounded to 0.01 m) and then clears the fix. `step_east_m` / `step_north_m` are the delta from the previous fix. The origin itself is not kept.
 
 Missing timestamps are filled with `stamp_missing` only when the caller passes a rate inside 30 to 36 Hz (nominal 36). A measured rate is in band from 29.5 to 36.5 Hz.
 

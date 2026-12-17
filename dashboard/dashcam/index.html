@@ -37,7 +37,7 @@ th{color:var(--mu);font-weight:600}
 <main>
   <h1>Dashcam clip</h1>
   <p class="lead">Reads the SEI telemetry in a Tesla MP4 on this machine. Nothing is uploaded.</p>
-  <p class="note">Firmware 2025.44.25 or later, HW3 or newer. A parked clip may have no SEI. This preview is the first rows only.</p>
+  <p class="note" id="req">This preview is the first rows only.</p>
   <div class="drop" id="drop">
     <div>Drop an MP4 here</div>
     <input id="file" type="file" accept="video/mp4,.mp4">
@@ -45,8 +45,10 @@ th{color:var(--mu);font-weight:600}
   <div id="out"></div>
 </main>
 <script type="module">
-import init, { parse_mp4 } from "/dashcam/contactor_dashcam.js";
-const ready = init();
+import init, { parse_mp4, no_sei_explanation } from "/dashcam/contactor_dashcam.js";
+const ready = init().then(function () {
+  document.getElementById("req").textContent = no_sei_explanation() + " This preview is the first rows only.";
+});
 const drop = document.getElementById("drop");
 const file = document.getElementById("file");
 const out = document.getElementById("out");
