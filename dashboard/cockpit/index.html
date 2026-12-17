@@ -994,11 +994,11 @@ function brickSvg() {
     }
   }
   for (var c2 = 0; c2 < nc; c2++) s += T(x0 + c2 * cw + cw / 2, top + nr * ch + 12, (sMin + c2 * 10) + '%', 'ax', ' text-anchor="middle"');
-  s += T(x0, top - 6, 'SoC × pack temp · mean spread mV (gated, ≥330 V)' + (baseObj ? ' vs ' + E(baseObj.date_label) + ' baseline ' + f(base, 1) + ' mV' : ''), 'sm');
+  s += T(x0, top - 6, 'SoC × pack temp · mean spread mV (gated, ≥330 V)' + (baseObj ? ' vs ' + escRaw(baseObj.date_label || '') + ' baseline ' + f(base, 1) + ' mV' : ''), 'sm');
   var lx = W - 150; [['≤ baseline', '#0f766e'], ['≤ 1.5×', '#10b981'], ['≤ 2.5×', '#f59e0b'], ['> 2.5×', '#ef4444']].forEach(function (q, i) { s += R(lx, top + i * 16, 10, 10, q[1]) + T(lx + 15, top + 9 + i * 16, q[0], 'lb'); });
   if (S.lens) s += '<rect x="' + lx + '" y="' + (top + 66) + '" width="10" height="10" fill="none" stroke="#ef4444" stroke-dasharray="2 2"/>' + T(lx + 15, top + 75, 'gate-rejected', 'lb');
   var ty0 = top + nr * ch + 26, ty1 = H - 14, te = ext(bs.map(function (b) { return b.ts; })), me = ext(bs.map(function (b) { return b.spread_mv; }).concat(isNum(base) ? [base, 0] : [0])), tx = sc(te[0], te[1], x0, W - 10), my = sc(0, me[1] * 1.15, ty1, ty0);
-  s += R(x0, ty0, W - 10 - x0, ty1 - ty0, '#0a1018', ' stroke="#162030"') + (isNum(base) ? L(x0, my(base), W - 10, my(base), '#eef4fb', ' stroke-dasharray="4 3"') + T(W - 12, my(base) - 3, 'Dec 12 baseline ' + f(base, 1) + ' mV', 'sm', ' text-anchor="end" fill="#eef4fb"') : '') + T(x0 - 4, ty0 + 8, f(me[1] * 1.15, 1), 'ax', ' text-anchor="end"') + T(x0 - 4, ty1, '0', 'ax', ' text-anchor="end"');
+  s += R(x0, ty0, W - 10 - x0, ty1 - ty0, '#0a1018', ' stroke="#162030"') + (isNum(base) ? L(x0, my(base), W - 10, my(base), '#eef4fb', ' stroke-dasharray="4 3"') + T(W - 12, my(base) - 3, escRaw(baseObj.date_label || '') + ' baseline ' + f(base, 1) + ' mV', 'sm', ' text-anchor="end" fill="#eef4fb"') : '') + T(x0 - 4, ty0 + 8, f(me[1] * 1.15, 1), 'ax', ' text-anchor="end"') + T(x0 - 4, ty1, '0', 'ax', ' text-anchor="end"');
   bs.forEach(function (b) { if (b.gate_ok) s += C(tx(b.ts), my(b.spread_mv), 2.3, b.load === 'load' ? '#22d3ee' : '#10b981'); else if (S.lens) s += C(tx(b.ts), my(b.spread_mv), 3, 'none', ' class="ghost brickghost" stroke="#ef4444"'); });
   return s + '</svg>';
 }

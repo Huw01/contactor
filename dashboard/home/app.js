@@ -1,6 +1,6 @@
 import { startStage } from "./scene.js";
 import { mountMap } from "./map.js";
-import { kwh1, kw1, placeLine } from "./copy.js";
+import { kwh1, kw1, placeLine, socArrow, socBarStyle, socLabeled } from "./copy.js";
 
 const $ = (s) => document.querySelector(s);
 const state = {
@@ -66,8 +66,7 @@ async function load() {
   state.timeline = timeline.episodes || [];
   state.drives = (drives.drives || []).filter((d) => d.kind === "drive");
   state.tiles = tiles.files || [];
-  if (car.synthetic && state.driving) state.driving = true;
-  else if (!car.synthetic) state.driving = false;
+  if (!car.synthetic) state.driving = false;
 }
 
 function ring(pct) {
@@ -118,7 +117,7 @@ function renderRail() {
       return `<button class="chap" type="button" data-kind="drive" data-alias="${it.alias}"><div class="no"><span>Drive</span><b>${dayPart(it.started_ts, off)}</b></div><h3>${dayPart(it.started_ts, off)} drive</h3><div class="when">${dayLabel(it.started_ts, off)} · ${hhmm(it.started_ts, off)}</div><div class="row"><div><i>Distance</i><b>${it.distance_km == null ? "—" : fmt.dist(it.distance_km)}</b></div><div><i>Duration</i><b>${it.duration_min == null ? "—" : Math.round(it.duration_min) + " min"}</b></div><div><i>Energy</i><b>${fmt.wh(it.wh_per_km)}</b></div></div><div class="go">Watch replay</div></button>`;
     }
     const end = it.ended_ts ? ` – ${hhmm(it.ended_ts, off)}` : "";
-    return `<button class="chap charge" type="button" data-kind="charge" data-alias="${it.alias}"><div class="no"><span>Charge</span><b>${it.charger_kind || ""}</b></div><h3>Charged</h3><div class="when">${dayLabel(it.started_ts, off)} · ${hhmm(it.started_ts, off)}${end}</div><div class="row"><div><i>Added</i><b>${kwh1(it.energy_added_kwh)}</b></div><div><i>SoC</i><b>${it.start_soc == null ? "—" : Math.round(it.start_soc) + "→" + Math.round(it.end_soc || 0)}</b></div><div><i>Peak</i><b>${kw1(it.peak_kw)}</b></div></div><div class="go">Charge details</div></button>`;
+    return `<button class="chap charge" type="button" data-kind="charge" data-alias="${it.alias}"><div class="no"><span>Charge</span><b>${it.charger_kind || ""}</b></div><h3>Charged</h3><div class="when">${dayLabel(it.started_ts, off)} · ${hhmm(it.started_ts, off)}${end}</div><div class="row"><div><i>Added</i><b>${kwh1(it.energy_added_kwh)}</b></div><div><i>SoC</i><b>${socArrow(it.start_soc, it.end_soc) || "—"}</b></div><div><i>Peak</i><b>${kw1(it.peak_kw)}</b></div></div><div class="go">Charge details</div></button>`;
   }).join("");
   $("#rail").querySelectorAll(".chap").forEach((el) => {
     el.addEventListener("click", () => {
@@ -129,25 +128,24 @@ function renderRail() {
 }
 
 function sourceTag(src) {
-  if (src === "reported") return "reported";
-  if (src === "calculated") return "derived";
-  return "derived";
+  return src === "reported" ? "reported" : "derived";
 }
 
 function openCharge(alias) {
   const c = state.charges.find((x) => x.alias === alias) || state.charges[0];
   if (!c) return;
   const off = offOf(c.started_at);
-  const dur = (c.ended_ts || c.started_ts) - c.started_ts;
+  const dur = c.ended_ts == null ? null : Math.max(0, c.ended_ts - c.started_ts);
   const where = c.location && c.location.label ? c.location.label : (c.location ? "Recorded place" : "Location hidden");
+  const bar = socBarStyle(c.start_soc, c.end_soc);
   $("#sheetBody").innerHTML =
     `<div class="tag">Charge · ${c.charger_kind || ""}</div><h2>${where}</h2>` +
     `<div class="when">${dayLabel(c.started_ts, off)} · ${hhmm(c.started_ts, off)} → ${c.ended_ts ? hhmm(c.ended_ts, off) : "open"}</div>` +
     `<div class="row"><div><i>Added <span class="tag">${sourceTag(c.energy_source)}</span></i><b>${c.energy_added_kwh == null ? "—" : "+" + kwh1(c.energy_added_kwh)}</b></div></div>` +
-    `<div class="socbar"><span style="left:${c.start_soc || 0}%;width:${Math.max(0, (c.end_soc || 0) - (c.start_soc || 0))}%"></span></div>` +
+    `<div class="socbar">${bar ? `<span style="${bar}"></span>` : ""}</div>` +
     `<div class="when">Battery ${c.start_soc == null ? "—" : c.start_soc + "%"} → ${c.end_soc == null ? "—" : c.end_soc + "%"}</div>` +
     `<canvas id="chgCurve"></canvas><div class="when">Charging power over the session${c.preconditioned ? " · shaded while the pack was heating" : ""}</div>` +
-    `<div class="grid2"><div><i>Peak</i><b>${kw1(c.peak_kw)}</b></div><div><i>Average</i><b>${c.avg_kw_clean == null ? kw1(c.avg_kw_raw) : kw1(c.avg_kw_clean)}</b></div><div><i>Duration <span class="tag">derived</span></i><b>${durText(dur)}</b></div><div><i>Preheat</i><b>${c.preconditioned ? Math.round(c.preheat_minutes || 0) + " min" : "none"}</b></div></div>`;
+    `<div class="grid2"><div><i>Peak</i><b>${kw1(c.peak_kw)}</b></div><div><i>Average</i><b>${c.avg_kw_clean == null ? kw1(c.avg_kw_raw) : kw1(c.avg_kw_clean)}</b></div><div><i>Duration <span class="tag">derived</span></i><b>${dur == null ? "—" : durText(dur)}</b></div><div><i>Preheat</i><b>${c.preconditioned ? (c.preheat_minutes == null ? "—" : Math.round(c.preheat_minutes) + " min") : "none"}</b></div></div>`;
   $("#sheet").classList.add("open");
   requestAnimationFrame(() => drawCharge(c));
 }
@@ -259,11 +257,12 @@ function renderPanel() {
   const charge = state.charges[0];
   const drives = state.drives.slice(0, 6).map((d) => {
     const o = offOf(d.started_at);
-    return `<button class="item" type="button" data-alias="${d.alias}"><b>${dayPart(d.started_ts, o)} drive</b><div class="when">${dayLabel(d.started_ts, o)} · ${fmt.dist(d.distance_km || 0)} · ${Math.round(d.duration_min || 0)} min</div></button>`;
+    return `<button class="item" type="button" data-alias="${d.alias}"><b>${dayPart(d.started_ts, o)} drive</b><div class="when">${dayLabel(d.started_ts, o)} · ${d.distance_km == null ? "—" : fmt.dist(d.distance_km)} · ${d.duration_min == null ? "—" : Math.round(d.duration_min) + " min"}</div></button>`;
   }).join("");
-  const last = charge ? `<button class="item" type="button" id="lastCharge"><b>${charge.location && charge.location.label ? charge.location.label : "Last charge"}</b><div class="when">${kwh1(charge.energy_added_kwh)} · ${charge.start_soc == null ? "" : Math.round(charge.start_soc) + "→" + Math.round(charge.end_soc || 0) + "%"} · peak ${kw1(charge.peak_kw)}</div></button>` : "<p class=\"when\">No charge sessions.</p>";
+  const lastBits = charge ? [kwh1(charge.energy_added_kwh), socLabeled(charge.start_soc, charge.end_soc), `peak ${kw1(charge.peak_kw)}`].filter((s) => s).join(" · ") : "";
+  const last = charge ? `<button class="item" type="button" id="lastCharge"><b>${charge.location && charge.location.label ? charge.location.label : "Last charge"}</b><div class="when">${lastBits}</div></button>` : "<p class=\"when\">No charge sessions.</p>";
   $("#panel").innerHTML =
-    `<h3>Car now</h3><p class="when">${state.driving ? "Driving · demo" : (car.headline || "")} · battery ${car.soc_pct == null ? "—" : car.soc_pct + "%"} · ${fmt.dist(car.range_km || 0, 0)} · inside ${fmt.temp(car.inside_temp_c)} · outside ${fmt.temp(car.outside_temp_c)}</p>` +
+    `<h3>Car now</h3><p class="when">${state.driving ? "Driving · demo" : (car.headline || "")} · battery ${car.soc_pct == null ? "—" : car.soc_pct + "%"} · ${car.range_km == null ? "—" : fmt.dist(car.range_km, 0)} · inside ${fmt.temp(car.inside_temp_c)} · outside ${fmt.temp(car.outside_temp_c)}</p>` +
     `<p class="when">${car.location && car.location.label ? car.location.label : (car.coordinates === "omitted" ? "Location hidden" : "No place name")} · as of ${hhmm(car.as_of_ts, off)}</p>` +
     `<h3>Last charge</h3>${last}<h3>Recent drives</h3>${drives}`;
   const lastEl = $("#lastCharge");

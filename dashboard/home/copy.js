@@ -24,3 +24,24 @@ export function kw1(v) {
 export function kwh1(v) {
   return oneDecimal(v, "kWh");
 }
+
+export function socArrow(start, end) {
+  if (start == null || !Number.isFinite(Number(start))) return null;
+  const a = Math.round(Number(start));
+  if (end == null || !Number.isFinite(Number(end))) return `${a}→—`;
+  return `${a}→${Math.round(Number(end))}`;
+}
+
+export function socLabeled(start, end) {
+  const arrow = socArrow(start, end);
+  if (arrow == null) return "";
+  if (end == null || !Number.isFinite(Number(end))) return `${Math.round(Number(start))}%→—`;
+  return `${arrow}%`;
+}
+
+export function socBarStyle(start, end) {
+  if (start == null || end == null || !Number.isFinite(Number(start)) || !Number.isFinite(Number(end))) return "";
+  const left = Math.max(0, Math.min(100, Number(start)));
+  const width = Math.max(0, Math.min(100, Number(end)) - left);
+  return `left:${left}%;width:${width}%`;
+}
