@@ -145,12 +145,6 @@ pub enum ContextBinding {
     Bound { place_id: String, weather_id: String },
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ContextStep {
-    BindPlace { place_id: String },
-    FetchWeather,
-}
-
 impl Default for ContextBinding {
     fn default() -> Self {
         Self::Pending { place: None, wx_retry_at: 0 }
@@ -169,26 +163,15 @@ impl ContextBinding {
         }
     }
 
-    pub fn advance(self, loc: Option<(f64, f64)>, now: i64, pfx: &str) -> (Self, Vec<ContextStep>) {
+    pub fn advance(self, loc: Option<(f64, f64)>, now: i64, pfx: &str) -> (Self, bool) {
         match (self, loc) {
             (Self::Pending { place, wx_retry_at }, Some((lat, lon))) => {
-                let mut steps = Vec::new();
-                let place = match place {
-                    Some(p) => p,
-                    None => {
-                        let p = place_id(pfx, lat, lon);
-                        steps.push(ContextStep::BindPlace { place_id: p.clone() });
-                        p
-                    }
-                };
-                let mut retry = wx_retry_at;
-                if now >= wx_retry_at {
-                    retry = now + WX_RETRY_S;
-                    steps.push(ContextStep::FetchWeather);
-                }
-                (Self::Pending { place: Some(place), wx_retry_at: retry }, steps)
+                let place = place.unwrap_or_else(|| place_id(pfx, lat, lon));
+                let fetch = now >= wx_retry_at;
+                let retry = if fetch { now + WX_RETRY_S } else { wx_retry_at };
+                (Self::Pending { place: Some(place), wx_retry_at: retry }, fetch)
             }
-            (other, _) => (other, Vec::new()),
+            (other, _) => (other, false),
         }
     }
 
@@ -575,19 +558,20 @@ mod tests {
     #[test]
     fn context_defers_until_gps_then_binds_once() {
         let c = ContextBinding::default();
-        let (c, steps) = c.advance(None, 1000, "");
-        assert!(steps.is_empty());
-        let (c, steps) = c.advance(Some((12.5, 34.6)), 1010, "");
-        assert_eq!(steps, vec![ContextStep::BindPlace { place_id: "loc-12.500_34.600".into() }, ContextStep::FetchWeather]);
-        let (c, steps) = c.advance(Some((12.5, 34.6)), 1200, "");
-        assert!(steps.is_empty());
-        let (c, steps) = c.advance(Some((13.0, 35.0)), 1310, "");
-        assert_eq!(steps, vec![ContextStep::FetchWeather]);
+        let (c, fetch) = c.advance(None, 1000, "");
+        assert!(!fetch);
+        let (c, fetch) = c.advance(Some((12.5, 34.6)), 1010, "");
+        assert!(fetch);
+        assert_eq!(c.place(), Some("loc-12.500_34.600"));
+        let (c, fetch) = c.advance(Some((12.5, 34.6)), 1200, "");
+        assert!(!fetch);
+        let (c, fetch) = c.advance(Some((13.0, 35.0)), 1310, "");
+        assert!(fetch);
         assert_eq!(c.place(), Some("loc-12.500_34.600"));
         let c = c.weather_bound("wx-1");
         assert_eq!(c, ContextBinding::Bound { place_id: "loc-12.500_34.600".into(), weather_id: "wx-1".into() });
-        let (c2, steps) = c.clone().advance(Some((1.0, 1.0)), 9999, "");
-        assert!(steps.is_empty());
+        let (c2, fetch) = c.clone().advance(Some((1.0, 1.0)), 9999, "");
+        assert!(!fetch);
         assert_eq!(c2, c);
     }
 }

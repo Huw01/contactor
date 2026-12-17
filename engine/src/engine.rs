@@ -269,7 +269,7 @@ impl Engine {
             Some(body) => obj(serde_json::from_str(&body).s()?),
             None => {
                 if self.offline {
-                    return Err("RuntimeError('offline mode')".into());
+                    return Err("offline mode".into());
                 }
                 let mut w = (self.fetch)(loc.0, loc.1, ts)?;
                 let oid = format!("{}{}", self.pfx(), w.get("obs_id").and_then(Value::as_str).unwrap_or(""));
@@ -285,17 +285,16 @@ impl Engine {
         let Some(loc) = st.loc else { return Ok(()) };
         let pfx = self.pfx();
         let Some(ep) = st.active.episode_mut(kind) else { return Ok(()) };
-        let (next, steps) = ep.ctx.clone().advance(Some(loc), ts, pfx);
+        let (next, fetch) = ep.ctx.clone().advance(Some(loc), ts, pfx);
         ep.ctx = next;
+        if !fetch {
+            return Ok(());
+        }
         let start = ep.start;
-        for s in steps {
-            if let ContextStep::FetchWeather = s {
-                if let Some(w) = self.weather(loc, start) {
-                    let oid = w.get("obs_id").and_then(Value::as_str).unwrap_or("").to_string();
-                    if let Some(ep) = st.active.episode_mut(kind) {
-                        ep.ctx = std::mem::take(&mut ep.ctx).weather_bound(&oid);
-                    }
-                }
+        if let Some(w) = self.weather(loc, start) {
+            let oid = w.get("obs_id").and_then(Value::as_str).unwrap_or("").to_string();
+            if let Some(ep) = st.active.episode_mut(kind) {
+                ep.ctx = std::mem::take(&mut ep.ctx).weather_bound(&oid);
             }
         }
         Ok(())

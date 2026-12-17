@@ -307,7 +307,7 @@ fn live_drive_replay_is_full_rate_and_strips_both_ends() {
         put(t0 - 60, "Gear", None, Some("ShiftStateP"));
         put(t0, "Gear", None, Some("ShiftStateD"));
         put(t0 + 130, "Gear", None, Some("ShiftStateP"));
-        let v_ms = 67.0 * 1.609344 / 3.6;
+        let v_ms = 67.0 * contactor::engine::MI / 3.6;
         for i in 0..=130 {
             let ts = t0 + i;
             let mph = if i == 81 { 30.0 } else if i == 82 { 10.0 } else { 67.0 };

@@ -135,32 +135,9 @@ fn default_source() -> String {
 }
 
 fn civil_utc(secs: u64) -> String {
-    let z = secs / 86_400;
-    let mut y = 1970i64;
-    let mut days = z as i64;
-    loop {
-        let diy = if is_leap(y) { 366 } else { 365 };
-        if days < diy {
-            break;
-        }
-        days -= diy;
-        y += 1;
-    }
-    let leap = is_leap(y);
-    let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let mut m = 1;
-    for d in mdays {
-        if days < d {
-            break;
-        }
-        days -= d;
-        m += 1;
-    }
-    format!("{y:04}{m:02}{:02}", days + 1)
-}
-
-fn is_leap(y: i64) -> bool {
-    (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+    let ts = i64::try_from(secs).unwrap_or(i64::MAX);
+    let d = time::OffsetDateTime::from_unix_timestamp(ts).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    format!("{:04}{:02}{:02}", d.year(), u8::from(d.month()), d.day())
 }
 
 fn bbox_ok(s: &str) -> bool {
@@ -186,9 +163,9 @@ mod tests {
     }
 
     #[test]
-    fn yesterday_utc_is_eight_digits() {
-        let s = civil_utc(1_766_000_000);
-        assert_eq!(s.len(), 8);
-        assert!(s.chars().all(|c| c.is_ascii_digit()));
+    fn utc_date_matches_the_unix_day() {
+        assert_eq!(civil_utc(1_766_000_000), "20251217");
+        assert_eq!(civil_utc(1_582_934_400), "20200229");
+        assert_eq!(civil_utc(1_583_020_800), "20200301");
     }
 }
