@@ -619,3 +619,13 @@ binary dashboard/vendor/assets/fonts/NotoSansRegular/41984-42239.pbf 1ac4c99b1b7
 binary dashboard/vendor/assets/fonts/NotoSansRegular/25856-26111.pbf 8d1fbbebd72ff27dc38632d8272bba7a4fafa64a431273649cb59ef9a0f1c51f   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/2816-3071.pbf 5c4b252599d37abc6a96e4bec97492857aadb0371397a8d2ed58e920fedb719a   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/29952-30207.pbf 2ee4f9f63c899c8b1b5ac696d1b559923883c1cab54a1ce51a2157a7c25b64e3   # vendored map asset, no telemetry
+
+# Rail shell screenshots, 2026-12-17, headless Chrome against `contactor serve --mode replay`. Eyeballed: synthetic Model Y, no VIN, no coordinates, no home.
+binary arena-shots/rail-overview-1440.png eab6c57f1d28f21e9f13f7cf3d48bfa3b8596993f2230b4163c507fc81fe052f
+binary arena-shots/rail-overview-412.png 126f06fa4e1ed9561477d19f4e278a4eb70033ecd46312edfe67a3d6a3a6cf9c
+binary arena-shots/rail-drive-1440.png 3667bf02cdca5f0347082f2ec40c5a439538327059f6fd723de7d173919ef6c3
+binary arena-shots/rail-drive-412.png 3d2a2b64fe1515240bd7e556b8be63af91b402b6fcf24a31e85039ece20bb439
+binary arena-shots/rail-moment-1440.png e902b7f8230edb4964af4fc5a0e5985652547abeb434531744dc123f5010fae6
+binary arena-shots/rail-moment-412.png 2fd781b49aa425295034dcf42bb4bc83a62d1a91521da58011d573280ca7ab19
+binary arena-shots/rail-charges-1440.png 37baa737efd5dd6684277b608c61588a634f93b7ea94f381a911fd8c57cca1f2
+binary arena-shots/rail-charges-412.png b56f2e20ed7096bd826fc7f82e21aed1bd2c50f140c2c48e8a99e11f84f21771

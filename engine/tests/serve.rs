@@ -98,7 +98,7 @@ fn get(port: u16, path: &str) -> Reply {
 fn replay_serves_every_route_with_security_headers_and_no_cors() {
     let dir = scratch("replay");
     let s = boot(&dir, &["--mode", "replay"]);
-    for path in ["/", "/drives", "/cockpit", "/consumer", "/wiki", "/replay", "/dashcam", "/dashcam/contactor_dashcam.js", "/dashcam/contactor_dashcam_bg.wasm", "/replay/fixture.json", "/replay/legal-speed.json", "/replay/counterfactual.js", "/replay/contactor_physics_bg.wasm", "/lab/app.js", "/lab/copy.js", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot", "/api/critical-segments", "/api/car", "/api/charges", "/api/timeline", "/api/tiles"] {
+    for path in ["/", "/drives", "/cockpit", "/consumer", "/wiki", "/replay", "/dashcam", "/dashcam/contactor_dashcam.js", "/dashcam/contactor_dashcam_bg.wasm", "/shell", "/shell/", "/shell/app.js", "/shell/charts.js", "/shell/views.js", "/shell/shell.css", "/replay/fixture.json", "/replay/legal-speed.json", "/replay/counterfactual.js", "/replay/contactor_physics_bg.wasm", "/lab/app.js", "/lab/copy.js", "/api/health", "/api/schema", "/api/vehicles", "/api/snapshot", "/api/critical-segments", "/api/car", "/api/charges", "/api/timeline", "/api/tiles"] {
         let r = get(s.port, path);
         assert_eq!(r.status, 200, "{path}");
         for h in ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"] {
@@ -125,6 +125,7 @@ fn replay_serves_every_route_with_security_headers_and_no_cors() {
     assert!(String::from_utf8_lossy(&home.body).contains("Tesla Lab"));
     assert!(String::from_utf8_lossy(&get(s.port, "/drives").body).contains("Drive Reviewer"));
     assert!(String::from_utf8_lossy(&get(s.port, "/cockpit").body).contains("Cockpit"));
+    assert!(String::from_utf8_lossy(&get(s.port, "/shell").body).contains("data-app=\"rail\""));
     let drives = get(s.port, "/api/drives");
     assert_eq!(drives.status, 200);
     let listed = drives.json();
