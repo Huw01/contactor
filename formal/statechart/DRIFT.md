@@ -34,8 +34,8 @@ The charge episode is gone. No effect records that the charge closed. `Effect` h
 | spec | distinct | generated | depth |
 | --- | --- | --- | --- |
 | statechart | 312 | 1227 | 16 |
-| precharge | 26429 | 131904 | (clean run, 0 violations) |
-| pitot | 3204 | 20515 | (clean run, 0 violations) |
-| brake | 1153 | 2305 | (unchanged spec) |
+| precharge | 26429 | 131904 | 31 |
+| pitot | 3204 | 20515 | 21 |
+| brake | 1153 | 2305 | 2 |
 
 `replayed` records that `ReplayBufferedFrames` has happened, so the statechart, precharge, and pitot counts are about double the previous run. Brake was not given that variable.
