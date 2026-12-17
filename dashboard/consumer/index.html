@@ -304,7 +304,7 @@ function cityOf(name){return coarse(String(name||'').split(/\s[\u2013-]\s|,/)[0]
 function segSummary(s,g){
   var extra='',when=hm(g.start)+'\u2013'+hm(g.end)+' \u00b7 '+dur(g.end-g.start);
   if(g.cat==='driving'){var t=tripsOf(s).filter(function(x){return x.started_ts<g.end&&(x.ended_ts||x.started_ts)>g.start;})[0];extra=t?'Drove '+n(t.distance_km,0)+' km'+(t.destination_name?' to '+cityOf(t.destination_name):'')+' \u00b7 '+n(t.wh_per_km,0)+' Wh/km':'On the road.';}
-  else if(g.cat==='charging'){var c=((s.charge_sessions&&s.charge_sessions.sessions)||[]).filter(function(x){return x.started_ts<g.end&&x.ended_ts>g.start;})[0];extra=c?'Charging '+n(c.start_soc,0)+'% \u2192 '+n(c.end_soc,0)+'% \u00b7 +'+n(c.energy_added_kwh,1)+' kWh':'Plugged in and charging.';}
+  else if(g.cat==='charging'){var c=((s.charge_sessions&&s.charge_sessions.sessions)||[]).filter(function(x){return x.started_ts<g.end&&(x.ended_ts==null||x.ended_ts>g.start);})[0];extra=c?'Charging '+n(c.start_soc,0)+'% \u2192 '+n(c.end_soc,0)+'% \u00b7 +'+n(c.energy_added_kwh,1)+' kWh':'Plugged in and charging.';}
   else if(g.cat==='asleep'){var sf=s.morning_brief&&s.morning_brief.soak_funnel;var ov=sf&&fin(sf.from_ts)&&sf.from_ts<g.end&&sf.to_ts>g.start&&fin(sf.drain_wh_per_h);extra=ov?'Resting quietly, using about '+n(sf.drain_wh_per_h,0)+' Wh per hour.':'Resting. The car is asleep and barely uses power.';}
   else if(g.cat==='parked')extra='Parked and awake: short check-ins, no driving.';
   else extra='The car sent nothing in this stretch.';
