@@ -907,10 +907,6 @@
       "generated_ts": {
        "type": "integer"
       },
-      "wake_cost_usd": {
-       "type": "number",
-       "const": 0
-      },
       "window": {
        "type": "object",
        "properties": {
