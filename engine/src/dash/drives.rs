@@ -1,6 +1,7 @@
 use super::ingest::{self, HOME_TRIM_M};
 use super::physics::{self, Trace};
 use super::util::*;
+use crate::domain::round_ties_even;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -257,7 +258,7 @@ fn signal_doc(d: &Draft, samples: &[Value]) -> Vec<Value> {
             "unit": "km/h",
             "source": "weather",
             "held": true,
-            "samples": [{"t_s": rnd(lo, 3), "v": rnd(w, 2)}, {"t_s": rnd(hi, 3), "v": rnd(w, 2)}],
+            "samples": [{"t_s": round_ties_even(lo, 3), "v": round_ties_even(w, 2)}, {"t_s": round_ties_even(hi, 3), "v": round_ties_even(w, 2)}],
         }));
     }
     out
@@ -268,7 +269,7 @@ fn one_signal(s: &Signal, lo: f64, hi: f64) -> Option<Value> {
         .points
         .iter()
         .filter(|(t, v)| v.is_finite() && *t + 1e-6 >= lo && *t <= hi + 1e-6)
-        .map(|(t, v)| json!({"t_s": rnd(*t, 3), "v": rnd(*v, 3)}))
+        .map(|(t, v)| json!({"t_s": round_ties_even(*t, 3), "v": round_ties_even(*v, 3)}))
         .collect();
     if samples.len() < 2 {
         return None;
@@ -328,9 +329,9 @@ fn drive_body(d: &Draft, peers: &[&Draft]) -> Value {
             let published = lo.zip(hi).is_some_and(|(a, b)| a - 1e-6 <= e.t_s && e.t_s <= b + 1e-6);
             json!({
                 "kind": "hard_brake",
-                "t_s": rnd(e.t_s, 2),
-                "decel_mps2": rnd(e.decel, 2),
-                "speed_kmh": rnd(e.v_ms * 3.6, 1),
+                "t_s": round_ties_even(e.t_s, 2),
+                "decel_mps2": round_ties_even(e.decel, 2),
+                "speed_kmh": round_ties_even(e.v_ms * 3.6, 1),
                 "published": published,
             })
         })
@@ -346,16 +347,16 @@ fn drive_body(d: &Draft, peers: &[&Draft]) -> Value {
         "started_ts": d.started_ts,
         "ended_ts": d.ended_ts,
         "started_at": iso_local(d.started_ts),
-        "distance_km": rnd(dist_km, 2),
-        "duration_min": rnd(dur_min, 1),
+        "distance_km": round_ties_even(dist_km, 2),
+        "duration_min": round_ties_even(dur_min, 1),
         "energy_used_kwh": num_opt(d.energy_kwh, 3),
         "energy_source": d.energy_source,
         "wh_per_km": num_opt(wh, 1),
         "avg_temp_c": num_opt(d.avg_temp_c, 1),
-        "top_speed_kmh": rnd(d.top_mps * 3.6, 1),
+        "top_speed_kmh": round_ties_even(d.top_mps * 3.6, 1),
         "avg_speed_kmh": num_opt(avg, 1),
-        "regen_kwh": rnd(regen_j / 3.6e6, 3),
-        "friction_kwh": rnd(friction_j / 3.6e6, 3),
+        "regen_kwh": round_ties_even(regen_j / 3.6e6, 3),
+        "friction_kwh": round_ties_even(friction_j / 3.6e6, 3),
         "losses": loss,
         "baseline": base,
         "events": events,
@@ -411,14 +412,14 @@ fn sample_json(ticks: &[Tick]) -> Vec<Value> {
             prev = (t.east_m, t.north_m);
             let v = t.v_ms.clamp(0.0, SPEED_CAP_MS);
             json!({
-                "t_s": rnd(t.t_s, 3),
-                "v_dash_ms": rnd(v * DASH_BIAS, 4),
-                "p_wheel_w": rnd(t.p_w, 2),
-                "x_m": rnd(t.east_m, 2),
-                "y_m": rnd(t.north_m, 2),
-                "z_m": rnd(t.z_m, 2),
-                "grade_pct": rnd(t.grade_pct, 3),
-                "heading_rad": rnd(heading, 4),
+                "t_s": round_ties_even(t.t_s, 3),
+                "v_dash_ms": round_ties_even(v * DASH_BIAS, 4),
+                "p_wheel_w": round_ties_even(t.p_w, 2),
+                "x_m": round_ties_even(t.east_m, 2),
+                "y_m": round_ties_even(t.north_m, 2),
+                "z_m": round_ties_even(t.z_m, 2),
+                "grade_pct": round_ties_even(t.grade_pct, 3),
+                "heading_rad": round_ties_even(heading, 4),
                 "steering_deg": num_opt(t.steer, 2),
                 "brake": t.brake,
                 "regen": t.p_w < -50.0,
@@ -541,7 +542,7 @@ fn loss_view(ticks: &[Tick]) -> Value {
     };
     let aero = dec["aero_still_air_ref"].as_f64().unwrap_or(0.0) + dec["aero_air_density_delta"].as_f64().unwrap_or(0.0) + dec["aero_headwind_delta"].as_f64().unwrap_or(0.0);
     json!({
-        "aero_wh_km": rnd(aero, 2),
+        "aero_wh_km": round_ties_even(aero, 2),
         "grade_wh_km": dec["grade_kinetic_net"].clone(),
         "hvac_wh_km": dec["hvac_pack_heat"].clone(),
         "rolling_wh_km": dec["rolling"].clone(),
@@ -1053,7 +1054,7 @@ fn charge_body(c: &ChargeStop) -> Value {
         "started_ts": c.started_ts,
         "ended_ts": c.ended_ts,
         "started_at": iso_local(c.started_ts),
-        "duration_min": rnd(dur, 1),
+        "duration_min": round_ties_even(dur, 1),
         "charger_kind": c.charger_kind,
         "fast_charger_type": c.fast_charger_type,
         "peak_kw": num_opt(c.peak_kw, 2),
@@ -1215,12 +1216,12 @@ fn at(series: &Value, key: &str, i: usize) -> Option<f64> {
 }
 
 fn num(x: f64, n: usize) -> Value {
-    if x.is_finite() { json!(rnd(x, n)) } else { Value::Null }
+    if x.is_finite() { json!(round_ties_even(x, n)) } else { Value::Null }
 }
 
 fn num_opt(x: Option<f64>, n: usize) -> Value {
     match x.filter(|v| v.is_finite()) {
-        Some(v) => json!(rnd(v, n)),
+        Some(v) => json!(round_ties_even(v, n)),
         None => Value::Null,
     }
 }

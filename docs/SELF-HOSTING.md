@@ -103,7 +103,7 @@ Copy [config/contactor.env.example](../config/contactor.env.example) into `$CONT
 | `CONTACTOR_FIXTURE`, `--fixture` | Replay fixture file, in place of the embedded one. |
 | `CONTACTOR_DASHBOARD_DIR`, `--dashboard-dir` | Dashboard tree on disk, in place of the embedded pages. |
 | `CONTACTOR_VEHICLES_REGISTRY`, `--vehicles` | `registry.json` on disk, in place of the embedded registry. |
-| `CONTACTOR_TZ`, `--tz` | Civil time. Unset, empty, or `America/Toronto` is `America/Toronto`, standard offset -05:00, `north_america` daylight saving. Any other zone is `NAME,±HH:MM,north_america\|europe\|none`. |
+| `CONTACTOR_TZ`, `--tz` | Civil time. Unset uses the host zone: the `TZ` environment variable, otherwise the `/etc/localtime` symlink target, otherwise `UTC`. An explicit zone is `America/Toronto` (standard offset -05:00, `north_america` daylight saving) or `NAME,±HH:MM,north_america\|europe\|none`. |
 | `PRIVACY_MODE`, `--privacy` | `1`, `true`, `yes`, or `on` omits lab-map locations. Snapshot redaction stays on either way. |
 | `--home LAT,LON` | Home for the 500 m geofence. Finite lat in [-90, 90] and lon in [-180, 180]. Default: the most visited place. |
 | `--vin VIN` | Which car to read. Default: the most recently seen. |

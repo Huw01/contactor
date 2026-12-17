@@ -76,28 +76,28 @@ impl Gear {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutopilotState {
-    Inactive,
+    None,
     SelfDriving,
     Autosteer,
     Tacc,
-    Other(i32),
+    Unknown(i32),
 }
 
 impl AutopilotState {
     pub fn from_i32(v: i32) -> Self {
         match v {
-            0 => AutopilotState::Inactive,
+            0 => AutopilotState::None,
             1 => AutopilotState::SelfDriving,
             2 => AutopilotState::Autosteer,
             3 => AutopilotState::Tacc,
-            n => AutopilotState::Other(n),
+            n => AutopilotState::Unknown(n),
         }
     }
 
     pub fn engaged(self) -> bool {
         match self {
-            AutopilotState::Inactive => false,
-            AutopilotState::Other(n) => n > 0,
+            AutopilotState::None => false,
+            AutopilotState::Unknown(n) => n > 0,
             AutopilotState::SelfDriving | AutopilotState::Autosteer | AutopilotState::Tacc => true,
         }
     }
@@ -107,7 +107,7 @@ impl AutopilotState {
             return AutopilotState::from_i32(i32::try_from(n).unwrap_or(i32::MIN));
         }
         let Some(s) = v.as_str() else {
-            return AutopilotState::Inactive;
+            return AutopilotState::None;
         };
         if let Ok(n) = s.trim().parse::<i32>() {
             return AutopilotState::from_i32(n);
@@ -118,21 +118,21 @@ impl AutopilotState {
             .replace(['-', ' '], "_")
             .as_str()
         {
-            "none" | "off" | "inactive" | "manual" => AutopilotState::Inactive,
+            "none" | "off" | "inactive" | "manual" => AutopilotState::None,
             "self_driving" | "selfdriving" | "fsd" => AutopilotState::SelfDriving,
             "autosteer" | "auto_steer" => AutopilotState::Autosteer,
             "tacc" => AutopilotState::Tacc,
-            _ => AutopilotState::Other(-1),
+            _ => AutopilotState::Unknown(-1),
         }
     }
 
     pub fn to_json(self) -> Value {
         match self {
-            AutopilotState::Inactive => json!("none"),
+            AutopilotState::None => json!("none"),
             AutopilotState::SelfDriving => json!("self_driving"),
             AutopilotState::Autosteer => json!("autosteer"),
             AutopilotState::Tacc => json!("tacc"),
-            AutopilotState::Other(n) => json!(n),
+            AutopilotState::Unknown(n) => json!(n),
         }
     }
 }
@@ -212,7 +212,7 @@ impl Default for SeiMetadata {
             accelerator_pedal_position: 0.0,
             steering_wheel_angle: 0.0,
             brake_applied: false,
-            autopilot_state: AutopilotState::Inactive,
+            autopilot_state: AutopilotState::None,
             linear_acceleration_mps2_x: 0.0,
             linear_acceleration_mps2_y: 0.0,
             linear_acceleration_mps2_z: 0.0,
