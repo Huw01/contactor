@@ -208,14 +208,6 @@ fn flag(v: &Value, key: &str) -> bool {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub fn end_strip_indices(local: &[LocalMeters]) -> Vec<usize> {
-    if local.len() < 2 {
-        return Vec::new();
-    }
-    keep_index(local)
-}
-
 fn keep_index(local: &[LocalMeters]) -> Vec<usize> {
     let mut s = vec![0.0];
     for i in 1..local.len() {
@@ -680,4 +672,12 @@ mod tests {
         );
         assert!(peak_f > 20.0 && peak_f < 900.0, "{peak_f}");
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn end_strip_indices(local: &[LocalMeters]) -> Vec<usize> {
+    if local.len() < 2 {
+        return Vec::new();
+    }
+    keep_index(local)
 }
