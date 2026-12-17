@@ -12,7 +12,7 @@ Labels: **measured** = read from code or run on the temp DB, **inferred** = foll
 
 - SQLite holds CreatedAt (`samples.ts` / `events.ts`), IsResend (`samples.resend`), connectivity events (`events.kind='connectivity'`), raw PackVoltage, and the open episode in `state`.
 - `contactor serve` rebuilds Trip, ParkSession, ChargeSession, Place, and weather nodes from `samples` and `weather_cache`.
-- `samples.recv_ts` is the time a row was stored. These queries group by CreatedAt (`samples.ts`). BMSState and a REST-call ledger are still absent and tagged `[Needs Schema/Field Addition: ...]`.
+- `samples.recv_ts` is the time a row was stored. These queries group by CreatedAt (`samples.ts`). The example config requests `BMSState`. A REST-call ledger is still absent and tagged `[Needs Schema/Field Addition: events kind='api_call' ledger]`.
 - An overnight park stays open until the next drive. The morning soak query reads SQLite (B2).
 
 ## TLC predicates every query enforces
@@ -28,7 +28,7 @@ Labels: **measured** = read from code or run on the temp DB, **inferred** = foll
 
 ## Catalog
 
-Status: **Ready Today** = runs on data the consumer already writes. **Needs Field Addition** = returns nothing until the named field exists.
+Status: **Ready Today** = every signal the query reads is in `config/vehicle-fields.example.json`, or the query reads only columns the store always has. **Needs Field Addition** = a signal the query reads is absent from that file. A Ready Today query still returns 0 rows when the car has not sent that signal.
 
 | id | insight (what it reveals) | min data | status |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Status: **Ready Today** = runs on data the consumer already writes. **Needs Fiel
 | S2b | Precharge ramp events with duration and SLOW / UNOBSERVED / OK verdict | 1 wake | Ready Today |
 | S2c | Aborted or stalled precharge | 1 event | Ready Today |
 | S2d | Impossible frames: open bus while moving or charging | 1 event | Ready Today |
-| S2e | BMSState Fault / Weld flags | field 160 streaming | Needs Field Addition: BMSState |
+| S2e | BMSState Fault / Weld flags | a Fault or Weld `BMSState` sample. The example config requests field 160 | Ready Today. The seeded check sees 0 rows before one is inserted |
 | S3b | Disconnect hotspots on the place grid (`loc-%.3f_%.3f`) | 3 drops per cell | Ready Today |
 | S3c | CreatedAt gap detector: sleep vs recovered_by_resend vs partial_overflow_suspect vs silent_hole | 1 gap | Ready Today |
 | S3d | IsResend bursts per hour of CreatedAt. `recv_ts` is stored; this query does not report latency | resend rows | Ready Today |

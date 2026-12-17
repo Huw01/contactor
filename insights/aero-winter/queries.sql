@@ -25,9 +25,9 @@
 -- ===== 0. PARAMETERS ========================================================
 CREATE TEMP TABLE IF NOT EXISTS qp(k TEXT PRIMARY KEY, v REAL NOT NULL, note TEXT);
 INSERT OR IGNORE INTO qp(k,v,note) VALUES
-  ('tick_s',10,'time-grid step. Matches the 10 s interval_seconds of VehicleSpeed/PackVoltage/PackCurrent (measured, config/vehicle-fields.example.json)'),
+  ('tick_s',10,'time-grid step. VehicleSpeed and PackVoltage interval_seconds are 10; PackCurrent is 5 (measured, config/vehicle-fields.example.json)'),
   ('hold_s',600,'max age of an as-of speed/voltage/current. minimum_delta suppresses unchanged frames, so a steady cruise is SPARSE and a held value stays valid until the next change (guess, risk = link drop inside a trip)'),
-  ('closed_min_v',330,'closed-bus floor for these fits. Live ingest treats >= 200 V as closed; 200-330 V is the TLC ramping band until BMSState (field 160) is streamed'),
+  ('closed_min_v',330,'closed-bus floor for these fits. Live ingest treats >= 200 V as closed; 200-330 V is the TLC ramping band. The example config requests BMSState (field 160); this fit still uses 330 V'),
   ('slow_kmh',15,'city floor for this pack. Creep is below it'),
   ('cda_floor_kmh',30,'CdA/Crr fit speed floor (guess, pitot README)'),
   ('hdg_max_age_s',900,'max age of a GpsHeading frame (guess). Heading must ALSO be newer than the last Creep/Stopped sample'),
@@ -48,9 +48,9 @@ INSERT OR IGNORE INTO qp(k,v,note) VALUES
   ('cda_prior',0.6,'CdA prior in m2, ONLY for normalization, never fitted from a prior (guess, pitot README)'),
   ('rho_ref',1.2,'reference air density kg/m3 (about 20 C, 1013 hPa)'),
   ('coast_min_kmh',30,'coast-down: lowest speed used'),
-  ('coast_p_max_w',3000,'coast-down: max |V*I| (aux load only). Needs HvacPower to be tight (guess)'),
+  ('coast_p_max_w',3000,'coast-down: max |V*I| (aux load only). The example config requests HvacPower; this gate still uses |V*I| (guess)'),
   ('coast_min_ticks',4,'coast-down: min ticks per run (40 s at 10 s)'),
-  ('coast_max_decel',0.8,'coast-down: max natural decel in m/s2. Harder means friction brakes (guess). PedalPosition/BrakePedalPos would replace this'),
+  ('coast_max_decel',0.8,'coast-down: max natural decel in m/s2. Harder means friction brakes (guess). PedalPosition is in the example config; BrakePedalPos is not. This gate still uses decel'),
   ('pre_win_s',2700,'preheat: look back this far from departure for PreconditioningEnabled=1 (guess)'),
   ('short_km',8,'short trip class upper bound (guess)'),
   ('long_km',25,'long trip class lower bound (guess)'),
@@ -294,7 +294,7 @@ FROM s;
 
 -- ===== Q5. STEADY-SPEED WINDOW FINDER + GRADE-ADJUSTED CdA / Crr FIT ======================
 -- Insight: clean 60 s cruise windows, each with its own CdA, plus a joint (CdA, Crr) least-squares per temperature band. Heater-on rows (HvacPower not Off-equivalent, or BatteryHeaterOn num<>0) are excluded. HVAC watts are estimates. A band with too few clean windows is 'insufficient clean data' and is not fit on the excluded rows.
--- accuracy still needs PackCurrent minimum_delta lowered (see README, 5 A quantum is about 1.7 kW). p_aux_w is the clean-row base aux (BASE_AUX_W), not an HVAC guess.
+-- The example config sets PackCurrent minimum_delta to 1 A (about 0.37 kW at 370 V). verify.py still emits 5 A. p_aux_w is the clean-row base aux (BASE_AUX_W), not an HVAC guess.
 -- TLC: AeroGate AND gear=D AND KinImuReady AND v >= cda_floor AND quasi-steady AND |grade|<=grade_max AND dry AND gust<=gust_max. >=80 percent of ticks in the window must pass.
 -- Force balance: eta*(P-Paux)/v - m g sin(phi) = 0.5*rho*v_air^2*CdA + Crr*m*g*cos(phi).
 DROP TABLE IF EXISTS temp.steady_win;
@@ -353,7 +353,7 @@ ORDER BY c.t_band;
 
 -- ===== Q6. NEUTRAL COAST-DOWN WINDOW FINDER + CdA/Crr FIT ============
 -- Insight: the cleanest aero test the car allows: Gear=N, no drive power, decel only from drag. Status Ready Today for windows IF samples contain Gear=N.
--- Gear::parse keeps Neutral; the episode machine does not open or close on it. This query reads N from samples. Tight accuracy needs PedalPosition/BrakePedalPos to rule out friction brakes.
+-- Gear::parse keeps Neutral; the episode machine does not open or close on it. This query reads N from samples. PedalPosition is in the example config; BrakePedalPos is not. This query still uses |V*I| and decel.
 -- TLC: AeroGate AND gear=N on this tick and both neighbours AND KinImuReady AND |V*I| <= coast_p_max AND decel in (0, coast_max_decel] AND dry.
 -- Balance along the road: m_eff*a = -(0.5*rho*v_air^2*CdA + Crr*m*g*cos(phi)) - m*g*sin(phi).
 DROP TABLE IF EXISTS temp.coast_xy;
@@ -458,7 +458,7 @@ FROM g GROUP BY t_band, dist_class ORDER BY t_band, dist_class;
 
 -- ===== Q7. WINTER ROLLING RESISTANCE: does the car's own Crr move with temperature and wet roads? ============
 -- Insight: either the car adapts Crr (see n_distinct > 1 and a slope) or it is a constant you must fit yourself with Q5b/Q6b. Status Ready Today
--- (RollingResistanceCoefficient is a configured field, interval 300 s). Tyre pressure is a hidden driver: [Needs Schema/Field Addition: TpmsPressureFl/Fr/Rl/Rr].
+-- (RollingResistanceCoefficient is a configured field, interval 300 s). TpmsPressureFl/Fr/Rl/Rr are in the example config; this query does not read them.
 -- TLC: weather uses the same fresh-binding key as the aero gate (hour + 0.1 degree cell of the latest Location). No bus/moving gate: it is the car's own value, not a power sample.
 DROP TABLE IF EXISTS temp.crr_obs;
 CREATE TEMP TABLE crr_obs AS
