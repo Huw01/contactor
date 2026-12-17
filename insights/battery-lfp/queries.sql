@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Contactor / Tesla Lab -- Battery, LFP pack health and charging forensics (SQLite)
 -- Source of truth for the schema: engine/src/store.rs (SCHEMA_SQL).
--- Table used: samples(vin, ts, name, num, txt, lat, lon, resend). ts = unix seconds UTC. Booleans are 1/0 in num.
+-- Table used: samples(vin, ts, name, num, txt, lat, lon, resend, recv_ts). ts = unix seconds UTC. Booleans are 1/0 in num.
 -- Enum signals are raw txt, e.g. Gear='ShiftStateP', DetailedChargeState='DetailedChargeStateStarting'.
 -- Units as streamed: RatedRange in miles, Soc in percent, EnergyRemaining and NominalFullPackEnergyKwh in kWh,
 -- PackVoltage V, PackCurrent A, Brick* V, OutsideTemp C, *ChargingPower kW.
@@ -10,11 +10,12 @@
 --
 -- TLC validity gates enforced (physics/pitot/README.md):
 --   G-BUS   closed bus: latest PackVoltage within 300 s of the sample is >= 200 V (an open contactor reads ~60 V).
---           Stricter rule once streamed: >= 330 V AND BMSState in (Support, Active)
---           [Needs Schema/Field Addition: BMSState]  (Fleet Telemetry field 160, not in the 47 configured fields).
+--           The example config requests BMSState (field 160). This pack's gate is still voltage only (>= 200 V).
+--           A stricter reading is >= 330 V AND BMSState in (Support, Active).
 --   G-SOAK  passive soak: Gear = ShiftStateP and no other gear in window; no Charging/Starting state; no BatteryHeaterOn,
 --           PreconditioningEnabled or DefrostMode != Off in window or latched at its start.
---           [Needs Schema/Field Addition: HvacPower, SentryMode, ClimateKeeperMode] (HVAC proxy only today).
+--           The example config requests HvacPower and SentryMode; this gate does not read them.
+--           [Needs Schema/Field Addition: ClimateKeeperMode]
 --   G-CURVE charge curve / avg_kw / peak_kw: drop BatteryHeaterOn = 1 samples and DetailedChargeState = '...Starting' samples.
 -- =============================================================================
 
@@ -127,8 +128,8 @@ ORDER BY soc_band_floor, outside_temp_band;
 -- Hidden insight: what the pack really loses parked, with HVAC preheat / battery heater / charging / driving removed,
 -- in Wh/h and %/day, stratified by outside temp (cold-soak LFP pack warming itself vs summer baseline).
 -- Gates: G-BUS (both endpoints) + G-SOAK (parked, no charge, no heater/preconditioning/defrost). ok_energy_not_rising drops
--- windows where energy rose (an unseen charge), counted in S4c. Sentry Mode is NOT observable today:
--- [Needs Schema/Field Addition: SentryMode] so a Sentry night will look like fat vampire drain (inferred). Outside temp = latest OutsideTemp at window end (inferred; the car samples it only awake).
+-- windows where energy rose (an unseen charge), counted in S4c. The example config requests SentryMode; this query does not read it,
+-- so an armed Sentry night still counts as vampire drain (inferred). Outside temp = latest OutsideTemp at window end (inferred; the car samples it only awake).
 WITH er AS (
   SELECT ts, num FROM samples
   WHERE vin=:vin AND name='EnergyRemaining' AND num IS NOT NULL AND ts BETWEEN :t_from AND :t_to
@@ -371,8 +372,8 @@ ORDER BY t_a;
 -- Per session: t_start = first charger-power sample; t_clear = first sample with the heater off, non-Starting and closed bus (G-CURVE + G-BUS).
 -- preheat_minutes = t_clear - t_start. tax_kwh = counter energy in over [t_start, t_clear] minus the energy that actually reached the pack
 -- (delta EnergyRemaining) = heater + cabin + losses while still charging (inferred). heater_lead_min = how long the heater/preconditioning ran
--- before the charger started (nav preconditioning on the way; its battery energy is NOT separable today:
--- [Needs Schema/Field Addition: HvacPower]). Sessions that never clear have t_clear NULL and show their whole length as preheat.
+-- before the charger started (nav preconditioning on the way). The example config requests HvacPower; this query does not
+-- separate that energy. Sessions that never clear have t_clear NULL and show their whole length as preheat.
 -- Min data: 1 cold-start session; bands need 5+.
 WITH pw AS (
   SELECT p.ts, p.name AS series, p.num AS kw,

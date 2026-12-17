@@ -13,7 +13,7 @@
 --   forward motion   = held Gear = 'D' (Reverse and Neutral never counted) and held VehicleSpeed known
 -- FRESHNESS GATE: PackVoltage / PackCurrent / VehicleSpeed are looked up only inside the trip window [t0, tick], so a value
 -- latched from a previous trip or from the parked 60 V bus can never leak into a step (pitot A4: latched input = explicit freshness).
--- NOTE (inferred): VehicleSpeed has minimum_delta 2 / PackCurrent 5 A in vehicle-fields.json, so a quiet
+-- NOTE (inferred): VehicleSpeed minimum_delta is 2 mph and PackCurrent minimum_delta is 1 A in config/vehicle-fields.example.json, so a quiet
 -- signal means "unchanged", not "missing". Integration therefore holds the last value (zero-order hold)
 -- up to max_step_s, instead of dropping long steps.
 -- =============================================================================
@@ -227,9 +227,9 @@ FROM s WHERE prev_state = 'FSD' AND seg_state <> 'FSD'
 GROUP BY band;
 
 -- =================================================================================
--- [I3c] Brake-pedal takeover inside FSD segments.   Needs Field Addition
--- [Needs Schema/Field Addition: BrakePedal]  (Fleet Telemetry field 13, in vehicle_data.proto, not in the 47 configured fields)
--- Runs today but returns 0 rows until BrakePedal is streamed. Brake = 1 inside an FSD segment is a firm takeover.
+-- [I3c] Brake-pedal takeover inside FSD segments.   Ready Today (0 rows until BrakePedal samples exist)
+-- The example config requests BrakePedal (Fleet Telemetry field 13). This returns 0 rows until those samples exist.
+-- Brake = 1 inside an FSD segment is a firm takeover.
 -- =================================================================================
 SELECT g.band, COUNT(*) AS brake_events_in_fsd_segments
 FROM v_fsd_seg g
@@ -241,7 +241,7 @@ GROUP BY g.band;
 -- [I4a] Regen capture ratio per trip.   Ready Today
 -- Hidden insight: how much of the energy you spend is handed back, trip by trip (driving style + temperature).
 -- regen_wh = integral of the negative part of (sign x PackVoltage x PackCurrent). drive_wh = positive part
--- (includes HVAC and aux: inferred overstatement; [Needs Schema/Field Addition: HvacPower] to subtract it).
+-- (includes HVAC and aux: inferred overstatement). The example config requests HvacPower; this integral does not subtract it.
 -- Gate: v_step (Trip + closed bus >= 200 V + gear D).
 -- =================================================================================
 SELECT datetime(t0 + (SELECT tz_offset_s FROM qp), 'unixepoch') AS local_start,
@@ -261,7 +261,7 @@ ORDER BY t0;
 -- the friction brakes. capture = regen_wh / kinetic energy released while slowing (only decelerating steps, flat road).
 -- unrecovered_wh is an UPPER bound: it also contains drag and rolling losses. deficit_vs_best_wh compares each
 -- bucket with the best-capturing bucket in your own data (so it works before any summer data exists).
--- [Needs Schema/Field Addition: ModuleTempMin]  (field 31; replaces the OutsideTemp proxy with real pack temp)
+-- The example config requests ModuleTempMin (field 31). This query still bins on OutsideTemp.
 -- Gate: v_step (Trip + closed bus + D) + decelerating (ke_wh < 0) + speed >= creep + |grade| <= 3 %.
 -- =================================================================================
 WITH base AS (

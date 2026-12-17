@@ -1,14 +1,14 @@
 -- queries.sql — Ops / Cost / Anomaly insights for Contactor's SQLite raw store (READ-ONLY, zero-wake).
 -- Schema: engine/src/store.rs SCHEMA_SQL
 --   samples(vin, ts, name, num, txt, lat, lon, resend, recv_ts)  PK(vin,ts,name); ts = Fleet Telemetry CreatedAt (unix s); resend = IsResend; recv_ts = when the row was stored
---   events(id, vin, ts, kind, body)   kind = metadata.txtype: 'connectivity' | 'errors' | 'alerts'; body = JSON (Python json.dumps layout)
+--   events(id, vin, ts, kind, body)   kind = metadata.txtype: 'connectivity' | 'errors' | 'alerts'; body = JSON from canonical_json::dumps (Python json.dumps bytes)
 --   state(vin, body)   per-VIN JSON: gear, trip/park/charge {id,start,...}, charge_state
 --   meta(k, v)         'follow:<path>' = log byte offset
 -- ts is CreatedAt. These queries group by ts. migrate drops a legacy outbox table; there is no live outbox.
 -- Civil time uses tz_offset_s (seconds east of UTC, DST included) in each query that prints a local clock. 0 keeps UTC.
 -- Claim labels: measured = read from code / run on the temp DB; inferred = follows from it; guess = tunable prior.
 -- TLC voltage bands used everywhere (HvContactorPrecharge.tla, BusBand): num < 200 Collapsed/open bus | 200 <= num < 330 Ramping | num >= 330 Nominal.
---   Live code only knows < 200 (domain.rs MIN_PACK_VOLTAGE_V). The 330 line is the TLC ramping ceiling until BMSState (field 160) is streamed.
+--   Live code only knows < 200 (domain.rs MIN_PACK_VOLTAGE_V). The 330 line is the TLC ramping ceiling. The example config requests BMSState (field 160).
 -- Each query starts at a "-- ==== ID | title | status" marker so verify.py can split and run them one by one.
 -- Tunable priors are the numbers in the first CTE of each query (all guess).
 
@@ -35,7 +35,7 @@ SELECT month, signals, resend_signals, frames,
 FROM x ORDER BY month DESC;
 
 -- ==== S1b | Which fields cost the most (last 14 days) and what to throttle | Ready Today
--- Gate: none (volume only). Fields above 15% of volume are the first candidates for minimum_delta / longer interval_seconds in vehicle-fields.json.
+-- Gate: none (volume only). Fields above 15% of volume are the first candidates for minimum_delta / longer interval_seconds in config/vehicle-fields.example.json.
 WITH p AS (SELECT 1.0/150000.0 AS usd_per_signal, 14 AS days, CAST(strftime('%s','now') AS INTEGER) AS now_ts),
 t AS (SELECT COUNT(*) AS total FROM samples, p WHERE ts > p.now_ts - p.days*86400)
 SELECT s.name, COUNT(*) AS signals, COALESCE(SUM(s.resend),0) AS resend_signals,
@@ -193,9 +193,9 @@ WHERE v.name = 'PackVoltage' AND v.num < 200
       OR COALESCE((SELECT MAX(s.num) FROM samples s WHERE s.vin = v.vin AND s.name IN ('DCChargingPower','ACChargingPower') AND s.ts BETWEEN v.ts - p.chg_s AND v.ts), 0) > 0)
 ORDER BY v.ts DESC LIMIT 100;
 
--- ==== S2e | BMSState fault / weld flags | Needs Field Addition
--- [Needs Schema/Field Addition: BMSState] (Fleet Telemetry field 160, not in the 47 configured fields).
--- Returns 0 rows today (measured: the name does not exist). Value strings are inferred from the proto enum; LIKE keeps it tolerant of the prefix.
+-- ==== S2e | BMSState fault / weld flags | Ready Today
+-- The example config requests BMSState (Fleet Telemetry field 160). This returns 0 rows until a Fault or Weld sample is stored.
+-- Value strings are inferred from the proto enum; LIKE keeps it tolerant of the prefix.
 -- Gate: a Fault/Weld BMSState overrides any voltage reading (HvVerdict: (Weld|Fault, _) -> Fault).
 WITH p AS (SELECT 0 AS tz_offset_s)
 SELECT datetime(ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS at_local, txt AS bms_state,

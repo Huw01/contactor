@@ -6,7 +6,7 @@ Self-hosted, read-only, MIT. This repo is **framework code only**: your VIN, loc
 
 | | |
 |---|---|
-| **Zero-wake** | Streams from the car. No polling, no `wake_up` calls ($0.02 each). |
+| **Zero-wake** | Streams from the car. No polling, no `wake_up` calls. The cost table uses $0.02 per wake as a working number to confirm on the billing page. |
 | **Verified** | 157-state TLA+/TLC model, 0 violations, 3/3 mutants caught. |
 | **Winter-aware** | Battery-heater watts are gated out of the rolling-resistance fit. The fit reports the `Crr` bias those watts would have added. |
 | **Every Tesla** | 5 model families, 27 trims, plus a VIN decoder. |
