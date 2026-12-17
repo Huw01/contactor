@@ -297,6 +297,7 @@ pub struct At<'a> {
 pub enum Effect {
     OpenTrip,
     CloseTrip,
+    CloseCharge { charge_id: String, start_ts: i64, end_ts: i64 },
     BindContext(EpisodeKind),
     Ignored { reason: &'static str },
 }
@@ -325,7 +326,12 @@ impl ActiveEpisode {
         let open = |k| Episode::open(k, at.vehicle_key, at.ts);
         match (self, ev) {
             (s @ Self::Driving { .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => (s, vec![]),
-            (Self::Parked { .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => {
+            (Self::Parked { charge: Some(charge), .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => {
+                let close = Effect::CloseCharge { charge_id: charge.id.clone(), start_ts: charge.start, end_ts: at.ts };
+                let trip = open(Trip);
+                (Self::Driving { trip }, vec![close, Effect::OpenTrip, Effect::BindContext(Trip)])
+            }
+            (Self::Parked { charge: None, .. }, Event::Gear(Gear::Drive | Gear::Reverse)) => {
                 let trip = open(Trip);
                 (Self::Driving { trip }, vec![Effect::OpenTrip, Effect::BindContext(Trip)])
             }
@@ -459,11 +465,20 @@ mod tests {
     fn drive_while_parked_and_charging_opens_a_trip() {
         let before = parked_charging();
         assert!(matches!(before, ActiveEpisode::Parked { charge: Some(_), .. }));
+        let ActiveEpisode::Parked { charge: Some(charge), .. } = &before else { panic!("{before:?}") };
+        let charge_id = charge.id.clone();
         let (s, fx) = before.step(Event::Gear(Gear::Drive), &at(900));
         let ActiveEpisode::Driving { trip } = &s else { panic!("{s:?}") };
         assert_eq!(trip.start, 900);
         assert!(trip.ctx.place().is_none());
-        assert_eq!(fx, vec![Effect::OpenTrip, Effect::BindContext(EpisodeKind::Trip)]);
+        assert_eq!(
+            fx,
+            vec![
+                Effect::CloseCharge { charge_id, start_ts: 200, end_ts: 900 },
+                Effect::OpenTrip,
+                Effect::BindContext(EpisodeKind::Trip),
+            ]
+        );
     }
 
     #[test]

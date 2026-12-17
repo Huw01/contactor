@@ -121,6 +121,24 @@ fn prop_charge_while_driving(old: &ActiveEpisode, new: &ActiveEpisode, fx: &[Eff
     }
 }
 
+fn prop_close_charge(old: &ActiveEpisode, new: &ActiveEpisode, fx: &[Effect], ts: i64) -> bool {
+    let leaving = matches!(old, ActiveEpisode::Parked { charge: Some(_), .. }) && matches!(new, ActiveEpisode::Driving { .. });
+    let closes: Vec<usize> = fx.iter().enumerate().filter(|(_, e)| matches!(e, Effect::CloseCharge { .. })).map(|(i, _)| i).collect();
+    if !leaving {
+        return closes.is_empty();
+    }
+    if closes.len() != 1 {
+        return false;
+    }
+    let Some(open_at) = fx.iter().position(|e| matches!(e, Effect::OpenTrip)) else { return false };
+    if closes[0] >= open_at {
+        return false;
+    }
+    let Effect::CloseCharge { charge_id, start_ts, end_ts } = &fx[closes[0]] else { return false };
+    let Some(charge) = old.episode(EpisodeKind::Charge) else { return false };
+    charge_id == &charge.id && *start_ts == charge.start && *end_ts == ts
+}
+
 fn prop_end_keeps_park(old: &ActiveEpisode, new: &ActiveEpisode, fx: &[Effect], ev: Event) -> bool {
     if !matches!(ev, Event::Charge(ChargeEvent::End(_))) {
         return true;
@@ -174,6 +192,9 @@ fn audit(step: StepFn, stop: Option<PropFn>) -> Result<Cover, String> {
                         return Err(fail("property"));
                     }
                 } else {
+                    if !prop_close_charge(&state, &next, &fx, ts) {
+                        return Err(fail("CloseCharge"));
+                    }
                     if !prop_overlap(&state, &next, &fx, ev) {
                         return Err(fail("no trip overlaps a charge"));
                     }
@@ -244,6 +265,12 @@ fn drop_close(s: ActiveEpisode, ev: Event, at: &At) -> (ActiveEpisode, Vec<Effec
     (n, fx)
 }
 
+fn drop_close_charge(s: ActiveEpisode, ev: Event, at: &At) -> (ActiveEpisode, Vec<Effect>) {
+    let (n, mut fx) = real(s, ev, at);
+    fx.retain(|e| !matches!(e, Effect::CloseCharge { .. }));
+    (n, fx)
+}
+
 fn bind_again(s: ActiveEpisode, ev: Event, at: &At) -> (ActiveEpisode, Vec<Effect>) {
     let charged = s.episode(EpisodeKind::Charge).is_some();
     let (n, mut fx) = real(s, ev, at);
@@ -300,6 +327,12 @@ fn open_trip_fails_when_the_effect_is_dropped() {
 fn overlap_fails_when_a_charge_bind_rides_along_with_open_trip() {
     let err = audit(overlap_effects, Some(prop_overlap)).expect_err("mutant");
     assert!(err.contains("property"), "{err}");
+}
+
+#[test]
+fn close_charge_fails_when_the_effect_is_dropped() {
+    let err = audit(drop_close_charge, None).expect_err("mutant");
+    assert!(err.contains("CloseCharge"), "{err}");
 }
 
 #[test]

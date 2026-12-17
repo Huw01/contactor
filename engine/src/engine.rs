@@ -233,6 +233,32 @@ impl Engine {
         Ok(())
     }
 
+    fn series_nums(&self, vin: &str, name: &str, t0: i64, t1: i64) -> R<Vec<(i64, f64)>> {
+        let rows = store::series(&self.db, vin, name, t0, t1).s()?;
+        Ok(rows.into_iter().filter_map(|r| r.num.map(|n| (r.ts, n))).collect())
+    }
+
+    fn record_charge_close(&self, vin: &str, charge_id: &str, start_ts: i64, end_ts: i64) -> R<()> {
+        let dc = self.series_nums(vin, "DCChargingPower", start_ts, end_ts)?;
+        let ac = self.series_nums(vin, "ACChargingPower", start_ts, end_ts)?;
+        let (power, counter_name) = if dc.iter().any(|(_, kw)| *kw > 0.0) {
+            (dc, "DCChargingEnergyIn")
+        } else {
+            (ac, "ACChargingEnergyIn")
+        };
+        let counter = self.series_nums(vin, counter_name, start_ts, end_ts)?;
+        let energy = crate::charge::session_energy(&counter, &power, end_ts);
+        let body = json!({
+            "charge_id": charge_id,
+            "start_ts": start_ts,
+            "end_ts": end_ts,
+            "energy_added_kwh": energy.kwh,
+            "energy_source": energy.source,
+        });
+        self.db.execute("INSERT INTO events(vin,ts,kind,body) VALUES (?,?,?,?)", params![vin, end_ts, "charge_close", dumps(&body)]).s()?;
+        Ok(())
+    }
+
     fn apply(&mut self, vin: &str, ts: i64, st: &mut VehicleState, fx: Effect) -> R<()> {
         match fx {
             Effect::OpenTrip => {
@@ -243,6 +269,7 @@ impl Engine {
                 st.trip_wx = None;
                 Ok(())
             }
+            Effect::CloseCharge { charge_id, start_ts, end_ts } => self.record_charge_close(vin, &charge_id, start_ts, end_ts),
             Effect::BindContext(kind) => self.bind_context(kind, ts, st),
             Effect::Ignored { reason } => {
                 log(&format!("ignored at {}: {reason}", iso(ts)));
@@ -839,6 +866,49 @@ mod tests {
         assert_eq!(frame(&mut e, "V7", 1000, json!({"Gear": "ShiftStateP"})), 0);
         let n2: i64 = e.db.query_row("SELECT count(*) FROM samples", [], |r| r.get(0)).unwrap();
         assert_eq!(n, n2);
+    }
+
+    #[test]
+    fn breakaway_records_a_charge_close_event() {
+        let path = std::env::temp_dir().join(format!("contactor-breakaway-{}-{}.db", std::process::id(), now_unix()));
+        let vin = "SYNTHBREAK";
+        let t0 = 1_700_100_000i64;
+        let drive = t0 + 180;
+        {
+            let mut e = Engine::new(store::open_db(&path).unwrap(), true, true);
+            e.fetch = Box::new(|_, _, _| Err("offline".into()));
+            frame(&mut e, vin, t0, json!({"Gear": "ShiftStateP", "Soc": 40.0, "PackVoltage": 390.0}));
+            frame(&mut e, vin, t0 + 60, json!({"DetailedChargeState": "DetailedChargeStateCharging", "DCChargingPower": 10.0, "DCChargingEnergyIn": 1.0, "Soc": 42.0}));
+            frame(&mut e, vin, t0 + 120, json!({"DCChargingPower": 20.0, "DCChargingEnergyIn": 2.0, "Soc": 48.0}));
+            frame(&mut e, vin, drive, json!({"Gear": "ShiftStateD", "Soc": 50.0}));
+            let (kind, body): (String, String) = e.db.query_row("SELECT kind, body FROM events WHERE vin=? AND kind='charge_close'", [vin], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            assert_eq!(kind, "charge_close");
+            let doc: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(doc["end_ts"], drive);
+            assert_eq!(doc["start_ts"], t0 + 60);
+            let power = [(t0 + 60, 10.0), (t0 + 120, 20.0)];
+            let counter = [(t0 + 60, 1.0), (t0 + 120, 2.0)];
+            let expect = crate::charge::session_energy(&counter, &power, drive);
+            assert_eq!(doc["energy_source"], expect.source.unwrap());
+            assert!((doc["energy_added_kwh"].as_f64().unwrap() - expect.kwh.unwrap()).abs() < 1e-9);
+            let n: i64 = e.db.query_row("SELECT count(*) FROM events WHERE vin=? AND kind='charge_close'", [vin], |r| r.get(0)).unwrap();
+            assert_eq!(n, 1);
+        }
+        let salt = std::env::temp_dir().join(format!("contactor-breakaway-salt-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&salt);
+        let live = crate::dash::live::LiveSource::new(&path, Some(vin.into()), None, crate::dash::live::Clock::new(Some(drive + 60)), &salt);
+        let snap = live.snapshot().unwrap();
+        let sessions = snap["charge_sessions"]["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0]["ended_ts"], drive);
+        assert_eq!(sessions[0]["started_ts"], t0 + 60);
+        assert_eq!(sessions[0]["energy_source"], "reported");
+        assert!((sessions[0]["energy_added_kwh"].as_f64().unwrap() - 2.0).abs() < 1e-9);
+        drop(live);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        let _ = std::fs::remove_dir_all(&salt);
     }
 
     #[test]
