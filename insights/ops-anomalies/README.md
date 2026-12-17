@@ -11,7 +11,7 @@ Labels: **measured** = read from code or run on the temp DB, **inferred** = foll
 ## What the schema can and cannot see (measured, store.rs + engine.rs)
 
 - SQLite holds CreatedAt (`samples.ts` / `events.ts`), IsResend (`samples.resend`), connectivity events (`events.kind='connectivity'`), raw PackVoltage, and the open episode in `state`.
-- `contactor serve` rebuilds Trip, ParkSession, ChargeSession, Place, and weather nodes from `samples` and `weather_cache`.
+- `contactor serve` rebuilds Trip, ParkSession, ChargeSession, Location, and WeatherObs nodes from `samples` and `weather_cache`.
 - `samples.recv_ts` is the time a row was stored. These queries group by CreatedAt (`samples.ts`). The example config requests `BMSState`. A REST-call ledger is still absent and tagged `[Needs Schema/Field Addition: events kind='api_call' ledger]`.
 - An overnight park stays open until the next drive. The morning soak query reads SQLite (B2).
 
