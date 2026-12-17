@@ -108,7 +108,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `physics/kernel/` | Champion ODE, RTS grade, thermal, brake economics, and privacy kernel. Native and `wasm32-unknown-unknown`. |
 | `physics/pitot/` | Pitot aerodynamics physics layer (TLA+ and scripts). |
 | `insights/` | 4 query packs (aero-winter, battery-lfp, driving-fsd, ops-anomalies). SQL runs against `SCHEMA_SQL`. |
-| `vehicles/` | `registry.json` (5 families, 27 trims, wheel modifiers, VIN tables) and `vin-decoder.json`, the tables `contactor decode-vin` embeds. |
+| `vehicles/` | `registry.json` (5 families, 27 trims, wheel modifiers) and `vin-decoder.json`, the tables `contactor decode-vin` embeds. |
 | `config/` | Templates only: `vehicle-fields.example.json` (58 Fleet Telemetry fields), `contactor.env.example`. |
 | `deploy/` | Docker Compose and macOS launchd files. |
 | `scripts/` | Gates, privacy guard, lints, schema and fixture checks, insight verifiers, TLA tooling. |

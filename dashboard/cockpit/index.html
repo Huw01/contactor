@@ -384,6 +384,17 @@ var fHM = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minu
 var fHMS = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 var fMD = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, month: 'short', day: 'numeric' });
 var fH = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' });
+function adoptZone(name) {
+  if (!name || typeof name !== 'string' || name === TZ) return;
+  try {
+    var hm = new Intl.DateTimeFormat('en-GB', { timeZone: name, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    var hms = new Intl.DateTimeFormat('en-GB', { timeZone: name, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    var md = new Intl.DateTimeFormat('en-GB', { timeZone: name, month: 'short', day: 'numeric' });
+    var h = new Intl.DateTimeFormat('en-GB', { timeZone: name, hour: 'numeric', hourCycle: 'h23' });
+    hm.format(0); hms.format(0); md.format(0); h.format(0);
+    fHM = hm; fHMS = hms; fMD = md; fH = h; TZ = name;
+  } catch (e) { }
+}
 
 function $(id) { return document.getElementById(id); }
 function isNum(x) { return typeof x === 'number' && isFinite(x); }
@@ -1189,7 +1200,7 @@ function renderTab() {
   var h = S.tab === 'physics' ? physicsHtml() : (S.tab === 'battery' ? batteryHtml() : (S.tab === 'graph' ? graphHtml() : overviewHtml()));
   $('work').innerHTML = h; if (S.tab === 'overview') S.lastOverview = Date.now();
 }
-function renderAll() { document.body.classList.toggle('lens-on', S.lens); renderBar(); renderRibbon(); renderTabs(); renderTab(); if (S.modal) renderModal(); }
+function renderAll() { adoptZone(S.D && S.D.tz); document.body.classList.toggle('lens-on', S.lens); renderBar(); renderRibbon(); renderTabs(); renderTab(); if (S.modal) renderModal(); }
 document.addEventListener('click', function (e) {
   var t = e.target.closest ? e.target.closest('[data-act]') : null; if (!t) { if (e.target.id === 'modal') closeModal(); return; }
   var a = t.getAttribute('data-act'), id = t.getAttribute('data-id');

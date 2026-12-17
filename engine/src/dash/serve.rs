@@ -160,6 +160,13 @@ pub fn choose_bind(host: &str, in_container: bool) -> Result<IpAddr, String> {
     }
 }
 
+fn zone_from_flag(spec: Option<&str>, host: CivilZone) -> Result<CivilZone, String> {
+    match spec.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(host),
+        Some(spec) => CivilZone::parse(spec),
+    }
+}
+
 pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path) -> Result<Config, String> {
     let f = parse_flags(args)?;
     let getenv = |k: &str| process.iter().find(|(n, _)| n == k).map(|(_, v)| OsString::from(v));
@@ -205,10 +212,8 @@ pub fn resolve_config(args: &[String], process: &[(String, String)], cwd: &Path)
     let opt_path = |flag: &str, var: &str| flag_path(flag).or_else(|| get(var).map(|v| expand(&v, home_dir.as_ref())));
     let home_path = home_dir.as_ref().map(PathBuf::from);
     let tiles_dir = flag_path("--tiles-dir").or_else(|| get("CONTACTOR_TILES_DIR").map(|v| expand(&v, home_dir.as_ref()))).unwrap_or_else(|| crate::tiles::default_tiles_dir(home_path.as_deref()));
-    let zone = match f.values.get("--tz").cloned().or_else(|| get("CONTACTOR_TZ")) {
-        None => CivilZone::toronto(),
-        Some(spec) => CivilZone::parse(&spec)?,
-    };
+    let spec = f.values.get("--tz").cloned().or_else(|| get("CONTACTOR_TZ"));
+    let zone = zone_from_flag(spec.as_deref(), CivilZone::host())?;
     Ok(Config {
         bind,
         port,
@@ -892,11 +897,15 @@ mod tests {
     }
 
     #[test]
-    fn time_zone_flag_overrides_env_and_defaults_to_toronto() {
+    fn time_zone_flag_overrides_env_and_unset_uses_the_host_zone() {
         let dir = std::env::temp_dir().join(format!("contactor-tz-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
+        let host = CivilZone::parse("Asia/Tokyo,+09:00,none").unwrap();
+        assert_eq!(zone_from_flag(None, host.clone()).unwrap(), host);
+        assert_eq!(zone_from_flag(Some("  "), host.clone()).unwrap(), host);
+        assert_eq!(zone_from_flag(Some("America/Toronto"), host).unwrap(), CivilZone::toronto());
         let def = resolve_config(&[], &[], &dir).unwrap();
-        assert_eq!(def.zone, CivilZone::toronto());
+        assert_eq!(def.zone, CivilZone::host());
         let flagged = resolve_config(&["--tz".into(), "Europe/Berlin,+01:00,europe".into()], &[("CONTACTOR_TZ".into(), "Asia/Shanghai,+08:00,none".into())], &dir).unwrap();
         assert_eq!(flagged.zone, CivilZone::parse("Europe/Berlin,+01:00,europe").unwrap());
         let from_env = resolve_config(&[], &[("CONTACTOR_TZ".into(), "Asia/Shanghai,+08:00,none".into())], &dir).unwrap();

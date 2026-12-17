@@ -1,5 +1,6 @@
 use super::ingest::HOME_TRIM_M;
-use super::util::{DR, DashError, rnd, sha1_hex, within_m};
+use super::util::{DR, DashError, sha1_hex, within_m};
+use crate::domain::round_ties_even;
 use crate::vehicle_key::mask_vin;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -103,7 +104,7 @@ impl Privacy {
         let dlat = d * th.cos() / 111.32;
         let dlon = d * th.sin() / (111.32 * lat0.to_radians().cos().max(0.2));
         let route_salt = format!("{:016x}", rng.0);
-        Privacy { vin: vin.to_string(), home, dlat, dlon, fuzz_km: rnd(d, 2), route_salt, vin_masked: mask_vin(vin) }
+        Privacy { vin: vin.to_string(), home, dlat, dlon, fuzz_km: round_ties_even(d, 2), route_salt, vin_masked: mask_vin(vin) }
     }
 
     fn near_home(&self, lat: f64, lon: f64) -> bool {
@@ -117,7 +118,7 @@ impl Privacy {
     }
 
     pub fn coord(&self, lat: f64, lon: f64, nd: usize) -> Option<(f64, f64)> {
-        (!self.near_home(lat, lon)).then(|| (rnd(lat + self.dlat, nd), rnd(lon + self.dlon, nd)))
+        (!self.near_home(lat, lon)).then(|| (round_ties_even(lat + self.dlat, nd), round_ties_even(lon + self.dlon, nd)))
     }
 
     fn sub_coords(&self, s: &str) -> String {

@@ -179,6 +179,18 @@ var fH=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,hour:'2-digit',hourCycle:'h2
 var fD=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,month:'short',day:'numeric'});
 var fK=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'});
 var fL=new Intl.DateTimeFormat('en-US',{timeZone:TZ,weekday:'long',month:'long',day:'numeric'});
+function adoptZone(name){
+  if(!name||typeof name!=='string'||name===TZ)return;
+  try{
+    var hm=new Intl.DateTimeFormat('en-CA',{timeZone:name,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    var h=new Intl.DateTimeFormat('en-CA',{timeZone:name,hour:'2-digit',hourCycle:'h23'});
+    var d=new Intl.DateTimeFormat('en-CA',{timeZone:name,month:'short',day:'numeric'});
+    var k=new Intl.DateTimeFormat('en-CA',{timeZone:name,year:'numeric',month:'2-digit',day:'2-digit'});
+    var l=new Intl.DateTimeFormat('en-US',{timeZone:name,weekday:'long',month:'long',day:'numeric'});
+    hm.format(0);h.format(0);d.format(0);k.format(0);l.format(0);
+    fHM=hm;fH=h;fD=d;fK=k;fL=l;TZ=name;
+  }catch(e){}
+}
 function hm(ts){return fin(ts)?fHM.format(new Date(ts*1000)):'\u2014';}
 function dayLabel(ts,ref){var a=fK.format(new Date(ts*1000)),b=fK.format(new Date(ref*1000)),y=fK.format(new Date((ref-86400)*1000));if(a===b)return 'Today';if(a===y)return 'Yesterday';return fD.format(new Date(ts*1000));}
 function dur(sec){if(!fin(sec))return '\u2014';var m=Math.round(sec/60),h=Math.floor(m/60);return h>0?h+'h '+(m%60)+'m':m+'m';}
@@ -435,7 +447,7 @@ function feedHTML(){
 }
 function renderHero(){var s=snap();$('#hero').innerHTML=heroHTML(s);$('#trust').innerHTML=trustHTML(s);$('#trust').className='trust card'+(S.trust?' open':'');$('#feed').innerHTML=feedHTML();}
 function render(){
-  var s=snap();renderHero();
+  var s=snap();adoptZone(s.tz);renderHero();
   $('#ribbon').innerHTML=ribbonHTML(s);$('#m-winter').innerHTML=winterHTML(s);$('#m-sleep').innerHTML=sleepHTML(s);$('#m-batt').innerHTML=battHTML(s);$('#m-trips').innerHTML=tripsHTML(s);
   var v=(s.source&&s.source.vehicle)||{};
   $('#foot').innerHTML=esc(vehicleName(s))+(v.vin?' \u00b7 '+esc(maskVin(v.vin)):'')+' \u00b7 '+esc((s.source&&s.source.engine)||'contactor')+' \u00b7 Contactor reads this without waking the car.<br>Times follow the vehicle time zone. '+(pv()?'Privacy Share is on: names and places are coarsened.':'')+' The Share Card never includes your VIN, place names or GPS.';
@@ -452,7 +464,7 @@ function setTheme(t){
 }
 
 function shareSvg(){
-  var s=snap(),L=s.live||{},m=winterModel(s),o=overnight(s),b=balance(s),G=(s.gate_samples&&s.gate_samples.counts)||{rejected:0},dm=dayModel(s),tlc=s.statechart&&s.statechart.tlc;
+  var s=snap();adoptZone(s.tz);var L=s.live||{},m=winterModel(s),o=overnight(s),b=balance(s),G=(s.gate_samples&&s.gate_samples.counts)||{rejected:0},dm=dayModel(s),tlc=s.statechart&&s.statechart.tlc;
   var P={bg:cv('--bg'),card:cv('--card'),line:cv('--line'),ink:cv('--ink'),mute:cv('--mute'),em:cv('--em'),em2:cv('--em2'),am:cv('--am'),bl:cv('--bl'),ice:cv('--ice'),track:cv('--track'),sunk:cv('--sunk'),sleep:cv('--ph-sleep'),park:cv('--ph-park'),onc:cv('--onc')};
   var C=2*Math.PI*120,v=fin(L.soc_pct)?clamp(L.soc_pct,0,100):0;
   var pct=m&&m.mild.total>0?(m.cold.total/m.mild.total-1)*100:null;
