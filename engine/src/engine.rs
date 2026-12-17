@@ -1,5 +1,5 @@
-use crate::canonical_json::{dumps, json_on};
-use crate::dash::util::MI;
+use crate::canonical_json::dumps;
+use crate::dash::util::{MI, json_truthy};
 use crate::domain::*;
 use crate::store::{self, Val};
 use crate::vehicle_key;
@@ -84,7 +84,7 @@ pub fn parse_line(line: &str, now: i64) -> R<Option<Record>> {
             let ts = CreatedAt::parse(data.get("CreatedAt"), now).s()?.0;
             let sigs: Map<String, Value> =
                 data.iter().filter(|(k, _)| !matches!(k.as_str(), "Vin" | "CreatedAt" | "IsResend")).map(|(k, v)| (k.clone(), v.clone())).collect();
-            Ok(Some(Record { kind, vin: vin.or_else(|| nonempty_str(data.get("Vin"))), ts, sigs, resend: json_on(data.get("IsResend")) }))
+            Ok(Some(Record { kind, vin: vin.or_else(|| nonempty_str(data.get("Vin"))), ts, sigs, resend: json_truthy(data.get("IsResend")) }))
         }
         other => {
             let mut sigs = Map::new();
