@@ -19,13 +19,14 @@ const ck=pages[0].h;
   try{vm.runInContext(ck.slice(i,j)+';this.out={d:BASE_EXPLORE.distinct,cs:BASE_EXPLORE.chartStates.length,ar:BASE_EXPLORE.arrows.length,v:BASE_EXPLORE.violation,inv:INVARIANTS.map(x=>x.id)};',ctx);out=ctx.out;}catch(e){err=e.message;}
   ok(out!==null,'cockpit: TLA+ mirror runs with no DOM/window access (pure functions)'+(err?' ['+err+']':''));
   if(out){
-    ok(out.d===157&&out.cs===9&&out.ar===15&&out.v===null,'cockpit: mirror BFS = 157 distinct / 9 chart states / 15 arrows / 0 violations (TLC numbers)');
+    const g=JSON.parse(read('formal/statechart/grounding.json')).tlc;
+    ok(out.d===g.distinct_states&&out.cs===g.chart_states&&out.ar===g.chart_arrows&&out.v===null,'cockpit: mirror BFS = '+g.distinct_states+' distinct / '+g.chart_states+' chart states / '+g.chart_arrows+' arrows / 0 violations (TLC numbers)');
     const cfg=read('formal/statechart/TeslaMetagraph.cfg').split('\n').filter(l=>l.startsWith('INVARIANT ')).map(l=>l.slice(10).trim()).concat(['NoDeadlock']);
     ok(JSON.stringify(cfg.slice().sort())===JSON.stringify(out.inv.slice().sort()),'cockpit: mirror invariants == TeslaMetagraph.cfg INVARIANTs + NoDeadlock');
   }
   ok(/function shareCardSvg\(\) \{\s*return withPrivacy\(/.test(ck),'cockpit: share card is rendered inside withPrivacy (always privacy-fuzzed)');
   const names=['trip-overlap','context-stale'];
-  ok(names.every(m=>ck.indexOf("'"+m+"':")>0&&fs.existsSync(path.join(REPO,'formal/statechart/mutant',m,'TeslaMetagraph.tla'))),'cockpit: browser mutants trip-overlap/context-stale exist as formal/statechart/mutant/* folders');
+  ok(names.every(m=>ck.indexOf("'"+m+"':")>0&&fs.existsSync(path.join(REPO,'formal/statechart/mutant',m,'spec.patch'))),'cockpit: browser mutants trip-overlap/context-stale exist as formal/statechart/mutant/*/spec.patch');
   const emb=JSON.parse(/<script type="application\/json" id="fixture-data">([\s\S]*?)<\/script>/.exec(ck)[1]);
   const rep=JSON.parse(read('dashboard/api/replay-fixture.json'));
   ok(JSON.stringify(emb)===JSON.stringify(rep)&&emb.contract==='contactor-dashboard-api/1','cockpit: embedded fixture == dashboard/api/replay-fixture.json, contract contactor-dashboard-api/1');

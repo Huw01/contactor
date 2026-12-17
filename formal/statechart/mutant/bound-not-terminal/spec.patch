@@ -1,0 +1,12 @@
+--- a/TeslaMetagraph.tla
++++ b/TeslaMetagraph.tla
+@@ -97,7 +97,8 @@
+   /\ phase \in {"Parked", "Driving", "Charging"} /\ conn = "Connected"
+   /\ BusVolt(contactor) = "High"
+   /\ snapVolt' = BusVolt(contactor)
+-  /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, buffered, replayed>>
++  /\ ctx' = "Pending"
++  /\ UNCHANGED <<phase, conn, contactor, episode, chargeCtx, cache, bindStale, buffered, replayed>>
+ 
+ ContactorsClose ==
+   /\ phase = "Waking" /\ conn = "Connected"

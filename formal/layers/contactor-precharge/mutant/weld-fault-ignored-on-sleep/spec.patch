@@ -1,0 +1,11 @@
+--- a/HvContactorPrecharge.tla
++++ b/HvContactorPrecharge.tla
+@@ -119,7 +119,7 @@
+ \* Note: Open and PrechargeActive@Collapsed emit the SAME frame (60 V, Standby), so the claim is about the MAIN
+ \* contactors only; "HV de-energised" can never be claimed from one frame (precharge relay may be conducting).
+ MainsOpen == hvState \in {"Open", "PrechargeActive", "PrechargeTimeout"}
+-OpenGate == obsFresh /\ obsVolt = "Collapsed" /\ obsBms = "Standby"
++OpenGate == obsFresh /\ obsVolt = "Collapsed"
+ ClaimOpen ==
+   /\ conn = "Connected" /\ OpenGate
+   /\ openBad' = Or(openBad, [notOpen |-> ~MainsOpen, weld |-> hvState = "WeldFault"])

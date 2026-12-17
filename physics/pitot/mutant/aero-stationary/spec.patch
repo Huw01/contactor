@@ -1,0 +1,10 @@
+--- a/PitotPhysics.tla
++++ b/PitotPhysics.tla
+@@ -64,7 +64,6 @@
+ AeroGate ==
+   /\ episode = "Trip"
+   /\ AmbientBound
+-  /\ speed = "Moving"
+   /\ heading = "Present"
+ 
+ ThermGate ==

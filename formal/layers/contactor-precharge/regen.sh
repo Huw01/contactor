@@ -3,6 +3,7 @@ REPO="${REPO:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}"
 set -u
 P=$REPO/formal/layers/contactor-precharge
 . "$REPO/scripts/tla-env.sh" || exit 2
+. "$REPO/scripts/tla-mutants.sh"
 LIB=$REPO/formal/statechart
 SPEC=HvContactorPrecharge.tla
 tlc() {
@@ -25,11 +26,23 @@ tlc "$P" HvContactorPrecharge.cfg "$P/logs/tlc-clean.log" -dump dot,actionlabels
 summ clean "$P/logs/tlc-clean.log"
 grep -q 'No error has been found' "$P/logs/tlc-clean.log" || { echo "FAIL: clean spec has a violation or error"; fail=1; }
 for m in "$P"/mutant/*/; do
-  n=$(basename "$m"); tlc "$m" HvContactorPrecharge.cfg "$m/tlc-mutant.log"; summ "mutant:$n" "$m/tlc-mutant.log"
-  grep -q 'is violated' "$m/tlc-mutant.log" || { echo "FAIL: mutant $n survived"; fail=1; }
-  for c in "$m"/only-*.cfg; do [ -f "$c" ] || continue
-    b=$(basename "$c" .cfg); tlc "$m" "$b.cfg" "$m/tlc-$b.log"; summ "mutant:$n:$b" "$m/tlc-$b.log"
-    grep -q 'is violated' "$m/tlc-$b.log" || { echo "FAIL: mutant $n survives $b"; fail=1; }; done
+  [ -d "$m" ] || continue
+  n=$(basename "$m")
+  first=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    kind=${line%% *}
+    ename=${line#* }
+    work=$(mktemp -d)
+    tla_apply_spec "$work" "$P/$SPEC" "$m/spec.patch" "$SPEC" || { echo "FAIL: mutant $n patch failed"; fail=1; continue; }
+    tla_isolated_cfg "$P/HvContactorPrecharge.cfg" "$kind" "$ename" "$work/check.cfg"
+    if [ "$first" = 1 ]; then label="mutant:$n"; first=0; else label="mutant:$n:$ename"; fi
+    log="$P/logs/tlc-$n-$ename.log"
+    tlc "$work" check.cfg "$log"
+    summ "$label" "$log"
+    tla_hit "$log" "$kind" "$ename" || { echo "FAIL: mutant $n survived"; fail=1; }
+    rm -rf "$work"
+  done < "$m/EXPECT"
 done
 for c in "$P"/witness/*.cfg; do
   w=$(basename "$c" .cfg); tlc "$P" "witness/$w.cfg" "$P/witness/$w.log"; summ "witness:$w" "$P/witness/$w.log"

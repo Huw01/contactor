@@ -1,0 +1,15 @@
+--- a/HvContactorPrecharge.tla
++++ b/HvContactorPrecharge.tla
+@@ -144,9 +144,9 @@
+ 
+ HContactorsClose ==
+   /\ ContactorsClose
+-  /\ hvState = "PrechargeActive" /\ bus = "Nominal"
+-  /\ hvState' = "MainClosed" /\ load' = "None"
+-  /\ UNCHANGED <<bus, obsVolt, obsBms, faultFlag, snapBad, openBad>> /\ Restale
++  /\ hvState \in {"Open", "PrechargeActive"}
++  /\ hvState' = "MainClosed" /\ load' = "None" /\ bus' = "Nominal"
++  /\ UNCHANGED <<obsVolt, obsBms, faultFlag, snapBad, openBad>> /\ Restale
+ HSeeLocation == SeeLocation /\ Same
+ HCacheWeather == CacheWeather /\ Same
+ HBindContext == BindContext /\ Same
