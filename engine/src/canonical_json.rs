@@ -7,6 +7,17 @@ pub fn dumps(v: &Value) -> String {
     s
 }
 
+pub fn json_on(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x.is_finite() && x != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+    }
+}
+
 fn write_value(v: &Value, out: &mut String) {
     match v {
         Value::Null => out.push_str("null"),
@@ -129,6 +140,24 @@ mod tests {
         assert_eq!(float_repr(-73.6), "-73.6");
         assert_eq!(float_repr(0.1f32 as f64), "0.10000000149011612");
         assert_eq!(float_repr(-0.0), "-0.0");
+    }
+
+    #[test]
+    fn json_on_keeps_only_a_finite_nonzero_number() {
+        assert!(!json_on(None));
+        assert!(!json_on(Some(&Value::Null)));
+        assert!(!json_on(Some(&json!(false))));
+        assert!(!json_on(Some(&json!(0))));
+        assert!(!json_on(Some(&json!(0.0))));
+        assert!(json_on(Some(&json!(true))));
+        assert!(json_on(Some(&json!(1))));
+        assert!(json_on(Some(&json!(-2.5))));
+        assert!(!json_on(Some(&json!(""))));
+        assert!(json_on(Some(&json!("x"))));
+        assert!(!json_on(Some(&json!([]))));
+        assert!(json_on(Some(&json!([0]))));
+        assert!(!json_on(Some(&json!({}))));
+        assert!(json_on(Some(&json!({"a": 1}))));
     }
 
     #[test]

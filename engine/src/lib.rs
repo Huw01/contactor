@@ -1,3 +1,4 @@
+pub mod canonical_json;
 pub mod charge;
 pub mod critical_events;
 pub mod dash;
@@ -6,7 +7,6 @@ pub mod domain;
 pub mod energy;
 pub mod engine;
 pub mod paths;
-pub mod canonical_json;
 pub mod selftest;
 pub mod store;
 pub mod tiles;

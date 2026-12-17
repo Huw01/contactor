@@ -22,7 +22,7 @@ pub fn signal_on(num: Option<f64>, txt: Option<&str>) -> bool {
     }
 }
 
-pub fn py_round(v: f64, nd: usize) -> f64 {
+pub fn round_ties_even(v: f64, nd: usize) -> f64 {
     if !v.is_finite() {
         return v;
     }
@@ -434,12 +434,12 @@ mod tests {
     }
 
     #[test]
-    fn py_round_is_ties_to_even_on_exact_value() {
-        assert_eq!(py_round(2.675, 2), 2.67);
-        assert_eq!(py_round(0.125, 2), 0.12);
-        assert_eq!(py_round(0.375, 2), 0.38);
-        assert_eq!(py_round(457.5, 0), 458.0);
-        assert_eq!(py_round(456.5, 0), 456.0);
+    fn round_ties_even_matches_half_to_even() {
+        assert_eq!(round_ties_even(2.675, 2), 2.67);
+        assert_eq!(round_ties_even(0.125, 2), 0.12);
+        assert_eq!(round_ties_even(0.375, 2), 0.38);
+        assert_eq!(round_ties_even(457.5, 0), 458.0);
+        assert_eq!(round_ties_even(456.5, 0), 456.0);
         assert_eq!(iso(1765599043), "2025-12-13T04:10:43+00:00");
     }
 

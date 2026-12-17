@@ -129,12 +129,14 @@ pub fn begin(db: &Connection, name: &str) -> rusqlite::Result<()> {
 }
 
 pub fn finish(db: &Connection, name: &str, keep: bool) -> rusqlite::Result<()> {
-    let released = if keep { db.execute_batch(&format!("RELEASE {name}")) } else { Err(rusqlite::Error::ExecuteReturnedResults) };
-    match released {
+    if !keep {
+        return db.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"));
+    }
+    match db.execute_batch(&format!("RELEASE {name}")) {
         Ok(()) => Ok(()),
         Err(e) => {
             let _ = db.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"));
-            if keep { Err(e) } else { Ok(()) }
+            Err(e)
         }
     }
 }
