@@ -17,15 +17,15 @@ mod wasm_api;
 
 pub use brake::{books, classify, Ap, Books, BrakeClass, Obs};
 pub use const_set::{
-    CHAMPION_POOLED_RMSE_MS2, C_FAST_KJ_PER_K, C_SLOW_KJ_PER_K, C_TOTAL_KJ_PER_K, FITTED_PARAMS,
-    FRAME_STRIDE, K_DASH, N_PARAMS,
+    CHAMPION_POOLED_RMSE_MS2, C_FAST_KJ_PER_K, C_SLOW_KJ_PER_K, C_TOTAL_KJ_PER_K, EARTH_R_M, FITTED_PARAMS,
+    FRAME_STRIDE, K_DASH, N_PARAMS, STRIP_M,
 };
 pub use counterfactual::solve_counterfactual_json;
 pub use grade::rts_grade;
 #[cfg(not(target_arch = "wasm32"))]
 pub use legal_drive::legal_drive_json;
 pub use ode::{accel, dash_accel, f_aero, rk4, DriveStep, Vehicle};
-pub use privacy::{relative_track_from_degrees, strip_local, LocalMeters};
+pub use privacy::{kept_indices, relative_track_from_degrees, strip_local, LocalMeters};
 pub use replay::{replay_json, Replay};
 pub use thermal::{r_int_milliohm, Pack};
 pub use thermal_traction::{

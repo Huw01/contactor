@@ -209,22 +209,7 @@ fn flag(v: &Value, key: &str) -> bool {
 }
 
 fn keep_index(local: &[LocalMeters]) -> Vec<usize> {
-    let mut s = vec![0.0];
-    for i in 1..local.len() {
-        let de = local[i].east_m - local[i - 1].east_m;
-        let dn = local[i].north_m - local[i - 1].north_m;
-        s.push(s[i - 1] + de.hypot(dn));
-    }
-    let total = s[s.len() - 1];
-    let mut idx = Vec::new();
-    for (i, _) in local.iter().enumerate() {
-        if s[i] + 1e-6 >= crate::const_set::STRIP_M
-            && s[i] <= total - crate::const_set::STRIP_M + 1e-6
-        {
-            idx.push(i);
-        }
-    }
-    idx
+    crate::privacy::kept_indices(local)
 }
 
 fn build(samples: &[Sample]) -> Replay {

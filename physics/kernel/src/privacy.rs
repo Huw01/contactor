@@ -30,7 +30,7 @@ pub fn relative_track_from_degrees(lat: &[f64], lon: &[f64]) -> Vec<LocalMeters>
     strip_local(&local)
 }
 
-pub fn strip_local(local: &[LocalMeters]) -> Vec<LocalMeters> {
+pub fn kept_indices(local: &[LocalMeters]) -> Vec<usize> {
     if local.len() < 2 {
         return Vec::new();
     }
@@ -45,22 +45,19 @@ pub fn strip_local(local: &[LocalMeters]) -> Vec<LocalMeters> {
     if total < STRIP_M * 2.0 {
         return Vec::new();
     }
-    let mut kept = Vec::new();
-    for (i, p) in local.iter().enumerate() {
-        if s[i] + 1e-6 >= STRIP_M && s[i] <= total - STRIP_M + 1e-6 {
-            kept.push(*p);
-        }
+    (0..local.len()).filter(|&i| s[i] + 1e-6 >= STRIP_M && s[i] <= total - STRIP_M + 1e-6).collect()
+}
+
+pub fn strip_local(local: &[LocalMeters]) -> Vec<LocalMeters> {
+    let idx = kept_indices(local);
+    if idx.is_empty() {
+        return Vec::new();
     }
-    if kept.is_empty() {
-        return kept;
-    }
-    let e0 = kept[0].east_m;
-    let n0 = kept[0].north_m;
-    for p in &mut kept {
-        p.east_m -= e0;
-        p.north_m -= n0;
-    }
-    kept
+    let e0 = local[idx[0]].east_m;
+    let n0 = local[idx[0]].north_m;
+    idx.into_iter()
+        .map(|i| LocalMeters { east_m: local[i].east_m - e0, north_m: local[i].north_m - n0 })
+        .collect()
 }
 
 fn project(origin: &RawLatLon, p: &RawLatLon) -> LocalMeters {
