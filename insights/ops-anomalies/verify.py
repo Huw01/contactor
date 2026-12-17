@@ -166,31 +166,8 @@ def main():
     check("B4 never says all_clear while a WARN fired", not ("all_clear" in codes and any(x["sev"] == "WARN" for x in g("B4"))))
     bad = [b["id"] for b in sql if re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|PRAGMA|ATTACH)\b", re.sub(r"--.*", "", b["sql"]), re.I)]
     print("  read-only offenders:", bad); check("no SQL query writes (read-only)", not bad)
-    lint_cypher()
     print("\nRESULT:", "PASS" if not failures else f"ISSUES ({len(failures)}): " + "; ".join(failures))
     return 0 if not failures else 1
-
-def lint_cypher():
-    src = "\n".join(p.read_text() for p in SRC.glob("*.rs"))
-    labels = set(re.findall(r'"((?:Trip|ParkSession|ChargeSession|Vehicle|Place|WeatherObservation|BatterySnapshot|FirmwareVersion))"', src)) | set(re.findall(r"\(\w*:([A-Z][A-Za-z]+)[ {)]", src))
-    rels = set(re.findall(r"\[:([A-Z_]+(?:\|[A-Z_]+)*)\]", src)) | set(re.findall(r'"([A-Z][A-Z_]{3,})"', src)) | {"ON_FIRMWARE", "HAS_BATTERY_SNAPSHOT"}
-    rels = {x for r_ in rels for x in r_.split("|")}
-    props = set(re.findall(r'"([a-z][a-z0-9_]+)":', src)) | set(re.findall(r"\b\w+\.([a-z][a-z0-9_]+)\s*=", src)) | set(re.findall(r'insert\("([a-z][a-z0-9_]+)"', src)) | {"synthetic", "ts", "started_at", "ended_at", "first_seen_at", "created_at", "status",
-            "version", "vin", "trip_id", "park_id", "session_id", "snapshot_id", "place_id", "obs_id", "name", "kind", "location", "radius_m", "track", "track_points", "model", "factory", "hw_version"}
-    cy = blocks(HERE / "queries.cypher", "// ==== ")
-    print(f"\nCypher static lint: {len(cy)} queries; labels={sorted(labels)}; {len(rels)} rel types; {len(props)} property names from src")
-    cyfuncs = {"round", "count", "sum", "avg", "max", "min", "collect", "size", "floor", "abs", "coalesce", "toInteger", "labels", "percentileCont", "datetime", "duration", "any", "range", "date", "type"}
-    for b in cy:
-        text = "\n".join(l for l in b["lines"] if not l.strip().startswith("//"))
-        tagged = "Needs Schema/Field Addition" in "\n".join(b["lines"])
-        bad_l = sorted({x for x in re.findall(r"\(\w*:([A-Z][A-Za-z]+)", text) + re.findall(r"\be:([A-Z][A-Za-z]+)", text) if x not in labels})
-        bad_r = sorted({x for grp in re.findall(r"\[\w*:([A-Z_|]+)", text) for x in grp.split("|") if x not in rels})
-        used = set(re.findall(r"\b(?:s|t|u|p|e|c|o|fw|a|b|x)\.([a-z][a-z0-9_]*)", text))
-        bad_p = sorted(p for p in used if p not in props)
-        balanced = text.count("(") == text.count(")") and text.count("{") == text.count("}") and text.count("[") == text.count("]")
-        ok = not bad_l and not bad_r and (not bad_p or tagged) and balanced and text.strip().endswith(";")
-        print(f"  cypher {b['id']:<4} {'OK ' if ok else 'FAIL'} labels_bad={bad_l} rels_bad={bad_r} props_bad={bad_p}{' (tagged Needs Schema)' if tagged and bad_p else ''} balanced={balanced}")
-        check(f"cypher {b['id']} uses only schema that exists (or is tagged)", ok)
 
 if __name__ == "__main__":
     sys.exit(main())

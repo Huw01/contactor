@@ -1,5 +1,4 @@
 use contactor::engine::Engine;
-use contactor::sink::FakeSink;
 use contactor::store::{self, SCHEMA_SQL};
 use rusqlite::Connection;
 use std::io::Write;
@@ -23,11 +22,11 @@ fn dump(db: &Connection) -> Dump {
     (samples, events, state)
 }
 
-fn engine() -> Engine<FakeSink> {
+fn engine() -> Engine {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(SCHEMA_SQL).unwrap();
     store::meta_set(&db, "vehicle_key_salt", SALT).unwrap();
-    Engine::new(db, FakeSink::default(), false, true)
+    Engine::new(db, false, true)
 }
 
 fn lines(n: usize) -> Vec<&'static str> {
@@ -48,7 +47,6 @@ fn feeding_inside_one_batch_matches_feeding_line_by_line() {
     store::finish(&b.db, "contactor_batch", true).unwrap();
     assert!(b.db.is_autocommit());
     assert_eq!(dump(&a.db), dump(&b.db));
-    assert_eq!(a.g.calls, b.g.calls);
     assert!(!dump(&a.db).2.is_empty());
 }
 
@@ -59,16 +57,13 @@ fn replay_db_commits_and_rebuilds_the_live_episodes() {
         e.feed(l).unwrap();
     }
     let live = dump(&e.db);
-    let parks = |e: &Engine<FakeSink>| e.g.matching("MERGE (e:ParkSession ").map(|p| p["id"].to_string()).collect::<Vec<_>>();
-    let live_parks = parks(&e);
-    e.g.calls.clear();
     e.replay_db().unwrap();
     assert!(e.db.is_autocommit(), "replay leaves no open transaction");
     let replayed = dump(&e.db);
     assert_eq!((&replayed.0, &replayed.1), (&live.0, &live.1));
     assert_eq!(replayed.2.len(), 1);
     assert!(replayed.2[0].1.contains("\"park\": {\"id\": \"park-vk"), "{}", replayed.2[0].1);
-    assert_eq!(parks(&e), live_parks);
+    assert_eq!(replayed.2, live.2);
 }
 
 #[test]
@@ -87,7 +82,7 @@ fn stdin_mode_commits_every_line_it_reads() {
         input.push('\n');
     }
     let mut child = Command::new(env!("CARGO_BIN_EXE_contactor"))
-        .args(["--stdin", "--dry-run", "--offline", "--env", "/dev/null", "--db"])
+        .args(["--stdin", "--offline", "--db"])
         .arg(&db)
         .env("HOME", &dir)
         .stdin(Stdio::piped())

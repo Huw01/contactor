@@ -607,14 +607,6 @@
         "null"
        ]
       },
-      "outbox_depth": {
-       "type": "integer",
-       "minimum": 0
-      },
-      "outbox_dead_letters": {
-       "type": "integer",
-       "minimum": 0
-      },
       "synced_fields_count": {
        "type": "integer",
        "minimum": 0
@@ -690,8 +682,6 @@
       "invariants",
       "voltage_band",
       "staleness_sec",
-      "outbox_depth",
-      "outbox_dead_letters",
       "synced_fields_count",
       "configured_fields_count",
       "gear",
@@ -2996,9 +2986,6 @@
        "type": "string",
        "const": "demo data, speed-rescaled"
       },
-      "label_map_note": {
-       "type": "string"
-      },
       "nodes": {
        "type": "array",
        "items": {
@@ -3010,10 +2997,6 @@
             "type": "string"
            },
            "type": {
-            "type": "string",
-            "const": "Vehicle"
-           },
-           "neo4j_label": {
             "type": "string",
             "const": "Vehicle"
            },
@@ -3060,7 +3043,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3077,10 +3059,6 @@
            "type": {
             "type": "string",
             "const": "Firmware"
-           },
-           "neo4j_label": {
-            "type": "string",
-            "const": "FirmwareVersion"
            },
            "label": {
             "type": "string"
@@ -3120,7 +3098,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3137,10 +3114,6 @@
            "type": {
             "type": "string",
             "const": "Location"
-           },
-           "neo4j_label": {
-            "type": "string",
-            "const": "Place"
            },
            "label": {
             "type": "string"
@@ -3193,7 +3166,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3210,10 +3182,6 @@
            "type": {
             "type": "string",
             "const": "WeatherObs"
-           },
-           "neo4j_label": {
-            "type": "string",
-            "const": "WeatherObservation"
            },
            "label": {
             "type": "string"
@@ -3310,7 +3278,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3325,10 +3292,6 @@
             "type": "string"
            },
            "type": {
-            "type": "string",
-            "const": "BatterySnapshot"
-           },
-           "neo4j_label": {
             "type": "string",
             "const": "BatterySnapshot"
            },
@@ -3437,7 +3400,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3452,10 +3414,6 @@
             "type": "string"
            },
            "type": {
-            "type": "string",
-            "const": "ParkSession"
-           },
-           "neo4j_label": {
             "type": "string",
             "const": "ParkSession"
            },
@@ -3603,7 +3561,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3618,10 +3575,6 @@
             "type": "string"
            },
            "type": {
-            "type": "string",
-            "const": "Trip"
-           },
-           "neo4j_label": {
             "type": "string",
             "const": "Trip"
            },
@@ -3916,7 +3869,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -3931,10 +3883,6 @@
             "type": "string"
            },
            "type": {
-            "type": "string",
-            "const": "ChargeSession"
-           },
-           "neo4j_label": {
             "type": "string",
             "const": "ChargeSession"
            },
@@ -4076,7 +4024,6 @@
           "required": [
            "id",
            "type",
-           "neo4j_label",
            "label",
            "started_ts",
            "ended_ts",
@@ -4192,7 +4139,6 @@
      },
      "required": [
       "scope",
-      "label_map_note",
       "nodes",
       "edges",
       "counts"
@@ -4418,14 +4364,6 @@
         "null"
        ]
       },
-      "outbox_depth": {
-       "type": "integer",
-       "minimum": 0
-      },
-      "outbox_dead_letters": {
-       "type": "integer",
-       "minimum": 0
-      },
       "synced_fields_count": {
        "type": "integer",
        "minimum": 0
@@ -4501,8 +4439,6 @@
       "invariants",
       "voltage_band",
       "staleness_sec",
-      "outbox_depth",
-      "outbox_dead_letters",
       "synced_fields_count",
       "configured_fields_count",
       "gear",

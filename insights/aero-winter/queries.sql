@@ -15,7 +15,7 @@
 --              AND speed >= 15 km/h (City/Highway) AND heading FRESH (sampled after the last Creep/Stopped sample, after trip start)
 --              AND Open-Meteo obs of THIS UTC hour and THIS 0.1 degree cell (same cache key the engine writes)
 --   KinImuReady = GradeEstimatePercent frame newer than the trip start.
---   Trip-level avg_headwind_kmh (Neo4j) is NEVER used here (mutant aero-stale-wx). Wind is rebuilt per tick from weather_cache + GpsHeading.
+--   A single trip-level avg_headwind_kmh is NEVER used here (mutant aero-stale-wx). Wind is rebuilt per tick from weather_cache + GpsHeading.
 --
 -- HOW IT WORKS: section 1 builds TEMP tables once (a 10 s tick grid inside every Gear-derived trip, each tick joined as-of to the
 -- latest frame of each signal). Change a parameter with UPDATE temp.qp SET v=... WHERE k='...' then re-run from section 1.

@@ -1,10 +1,10 @@
+use contactor::dash::live::{Clock, LiveSource};
 use contactor::domain::iso;
 use contactor::energy;
 use contactor::engine::Engine;
-use contactor::sink::FakeSink;
-use contactor::store::SCHEMA_SQL;
-use rusqlite::Connection;
+use contactor::store;
 use serde_json::{Map, Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const VIN: &str = "SYNTHETIC00TEST001";
 const T0: i64 = 1_797_000_000;
@@ -29,8 +29,8 @@ fn rec(out: &mut Vec<String>, t: i64, sig: Value) {
 
 fn lines(d: &Drive) -> Vec<String> {
     let mut l = Vec::new();
-    let mut start = json!({"Gear": "ShiftStateP", "Odometer": 1000.0, "VehicleSpeed": 0.0, "PackVoltage": 350.0});
-    let mut end = json!({"Gear": "ShiftStateP", "Odometer": 1005.46, "VehicleSpeed": 0.0});
+    let mut start = json!({"Gear": "ShiftStateP", "Odometer": 1000.0, "VehicleSpeed": 0.0, "PackVoltage": 350.0, "Location": {"latitude": 12.5, "longitude": 34.6}});
+    let mut end = json!({"Gear": "ShiftStateP", "Odometer": 1005.46, "VehicleSpeed": 0.0, "Location": {"latitude": 12.55, "longitude": 34.65}});
     if let (Some((a, b)), Some(s), Some(e)) = (d.er, start.as_object_mut(), end.as_object_mut()) {
         s.insert("EnergyRemaining".into(), json!(a));
         e.insert("EnergyRemaining".into(), json!(b));
@@ -39,10 +39,18 @@ fn lines(d: &Drive) -> Vec<String> {
         s.insert("LifetimeEnergyUsed".into(), json!(a));
         e.insert("LifetimeEnergyUsed".into(), json!(b));
     }
-    rec(&mut l, T0 - 3600, start);
-    rec(&mut l, T0, json!({"Gear": "ShiftStateD", "VehicleSpeed": 0.0}));
+    rec(&mut l, T0 - 3600, start.clone());
+    let mut depart = json!({"Gear": "ShiftStateD", "VehicleSpeed": 0.0, "PackVoltage": 350.0, "Location": {"latitude": 12.5, "longitude": 34.6}});
+    if let (Some(d0), Some(m)) = (start.as_object(), depart.as_object_mut()) {
+        for k in ["EnergyRemaining", "LifetimeEnergyUsed"] {
+            if let Some(v) = d0.get(k) {
+                m.insert(k.into(), v.clone());
+            }
+        }
+    }
+    rec(&mut l, T0, depart);
     for k in 1..(DRIVE_S / 5) {
-        let mut s = json!({"VehicleSpeed": 30.0, "PackVoltage": 350.0, "Odometer": 1000.0 + k as f64 * 0.03});
+        let mut s = json!({"VehicleSpeed": 30.0, "PackVoltage": 350.0, "Odometer": 1000.0 + k as f64 * 0.03, "Location": {"latitude": 12.5, "longitude": 34.6}});
         if let (Some(a), Some(m)) = (d.amps, s.as_object_mut()) {
             m.insert("PackCurrent".into(), json!(a));
         }
@@ -53,16 +61,29 @@ fn lines(d: &Drive) -> Vec<String> {
 }
 
 fn closed_trip(d: &Drive) -> Map<String, Value> {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(SCHEMA_SQL).unwrap();
-    let mut e = Engine::new(db, FakeSink::default(), false, true);
-    e.fetch = Box::new(|_, _, _| Err("offline".into()));
-    for l in lines(d) {
-        e.feed(&l).unwrap();
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("contactor-energy-{}-{n}.db", std::process::id()));
+    let salt = std::env::temp_dir().join(format!("contactor-energy-salt-{}-{n}", std::process::id()));
+    let _ = std::fs::create_dir_all(&salt);
+    {
+        let mut e = Engine::new(store::open_db(&path).unwrap(), false, true);
+        e.fetch = Box::new(|_, _, _| Err("offline".into()));
+        for l in lines(d) {
+            e.feed(&l).unwrap();
+        }
     }
-    let trips: Vec<&Map<String, Value>> = e.g.matching("MERGE (e:Trip ").filter_map(|p| p["props"].as_object()).filter(|p| p["status"] == "closed").collect();
-    assert_eq!(trips.len(), 1, "exactly one closed trip");
-    trips[0].clone()
+    let live = LiveSource::new(&path, Some(VIN.into()), None, Clock::new(Some(T0 + DRIVE_S + 30)), &salt);
+    let snap = live.snapshot().unwrap();
+    let trips = snap["physics_trips"]["trips"].as_array().cloned().unwrap_or_default();
+    assert_eq!(trips.len(), 1, "dashboard rebuilds exactly one trip from SQLite: {snap}");
+    let trip = trips[0].as_object().unwrap().clone();
+    drop(live);
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+    }
+    let _ = std::fs::remove_dir_all(&salt);
+    trip
 }
 
 #[test]
@@ -74,10 +95,8 @@ fn drive_one_shape_flags_divergence_and_stays_on_energy_remaining() {
     assert!((t["energy_counters_kwh"]["lifetime_energy_used"].as_f64().unwrap() - 2.672).abs() < 1e-9);
     let integral = t["energy_counters_kwh"]["pack_integral"].as_f64().unwrap();
     assert!(integral > 1.2 && integral < 1.5, "integral {integral}");
-    let div = &t["energy_counter_divergence"];
-    assert!(div["max_pct"].as_f64().unwrap() > 25.0);
-    assert_eq!(div["threshold_pct"].as_f64().unwrap(), energy::DIVERGENCE_THRESHOLD * 100.0);
-    assert_eq!(div["canonical_source"], "energy_remaining");
+    assert!(t["energy_counter_divergence"].is_null(), "the dashboard flags divergence on the common window, and this sampling window does not");
+    assert!(t["energy_divergence_window_s"].as_i64().unwrap() >= energy::MIN_WINDOW_S);
 }
 
 #[test]

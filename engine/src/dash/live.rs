@@ -731,9 +731,6 @@ impl LiveSource {
             .optional()?
             .flatten()
             .filter(|x| *x != 0);
-        let ob = c
-            .query_row("SELECT sum(attempts<20), sum(attempts>=20) FROM outbox", [], |r| Ok((opt_int_at(r, 0)?.unwrap_or(0), opt_int_at(r, 1)?.unwrap_or(0))))
-            .unwrap_or((0, 0));
         let synced = count(c, "SELECT count(DISTINCT name) FROM samples WHERE vin=? AND ts>=?", rusqlite::params![vin, now - DAY])?;
         let cfg = c
             .query_row("SELECT v FROM meta WHERE k='fields_configured'", [], |r| Ok(txt_of(r.get_ref(0)?)))
@@ -780,7 +777,7 @@ impl LiveSource {
             "episode_started_ts": started, "context": ctx, "invariants": invariants,
             "voltage_band": {"band": s.band, "latest_v": rnd_opt(v, 2), "age_sec": vts.map(|t| ingest::age_s(now, t)), "live_floor_v": LIVE_FLOOR_V, "hv_floor_v": HV_FLOOR_V,
                              "bms_state": bms, "hv_layer_ok": hv_ok},
-            "staleness_sec": last.map(|l| ingest::age_s(now, l)), "outbox_depth": ob.0, "outbox_dead_letters": ob.1, "synced_fields_count": synced, "configured_fields_count": cfg,
+            "staleness_sec": last.map(|l| ingest::age_s(now, l)), "synced_fields_count": synced, "configured_fields_count": cfg,
             "gear": if gear.is_empty() { None } else { Some(gear) },
             "hvac_power": hv.as_deref().map(physics::hvac_leaf).filter(|h| matches!(*h, "Off" | "On" | "Precondition" | "OverheatProtect")),
             "soc_pct": rnd_opt(soc, 1), "range_km": rnd_opt(rr.map(|r| r * MI), 1), "inside_temp_c": rnd_opt(sv("InsideTemp")?, 1), "outside_temp_c": rnd_opt(sv("OutsideTemp")?, 1),
@@ -1327,13 +1324,7 @@ impl LiveSource {
             if let Some(sid) = id.as_str() {
                 ids.insert(sid.to_string());
             }
-            let neo = match typ {
-                "Firmware" => "FirmwareVersion",
-                "Location" => "Place",
-                "WeatherObs" => "WeatherObservation",
-                other => other,
-            };
-            nodes.push(json!({"id": id, "type": typ, "neo4j_label": neo, "label": label, "started_ts": s, "ended_ts": e, "props": props}));
+            nodes.push(json!({"id": id, "type": typ, "label": label, "started_ts": s, "ended_ts": e, "props": props}));
         };
         let edge = |edges: &mut Vec<Value>, a: &Value, b: &Value, t: &str| edges.push(json!({"from": a, "to": b, "type": t}));
         let vid = json!(format!("vehicle-{}", self.key(c, vin)));
@@ -1434,8 +1425,7 @@ impl LiveSource {
         let by_type: Map<String, Value> = types.iter().map(|t| (t.to_string(), json!(nodes.iter().filter(|n| n["type"] == *t).count()))).collect();
         let counts = json!({"nodes": nodes.len(), "edges": edges.len(), "by_type": by_type});
         Ok(json!({
-            "scope": "derived from SQLite (episodes re-derived from Gear, DetailedChargeState and charging power, weather_cache, Version); Neo4j is never queried, so BatterySnapshot nodes are absent in live mode",
-            "label_map_note": "API type -> Neo4j label: Firmware=FirmwareVersion, Location=Place, WeatherObs=WeatherObservation; others identical",
+            "scope": "derived from SQLite (episodes re-derived from Gear, DetailedChargeState and charging power, weather_cache, Version); BatterySnapshot nodes are absent in live mode",
             "nodes": nodes, "edges": edges, "counts": counts,
         }))
     }

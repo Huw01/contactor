@@ -9,7 +9,7 @@ Contactor is built so that **the code you pull and the data you collect can neve
 | | Directory | What lives there | In git? |
 |---|---|---|---|
 | **Framework** (public) | `~/src/contactor` | Rust engine, dashboard, TLA+ models, physics, query packs, vehicle specs, docs | yes, this repo |
-| **Runtime data** (private) | `~/.contactor/` or `$CONTACTOR_DATA_DIR` | `.env`, `raw_telemetry.db` (+WAL), `server.log`, mTLS certs, Fleet API keys, your real fleet-telemetry config, your privacy denylist. The live compose profile also mounts a `neo4j/` volume for the ingest Cypher sink | **never** |
+| **Runtime data** (private) | `~/.contactor/` or `$CONTACTOR_DATA_DIR` | `.env`, `raw_telemetry.db` (+WAL), `server.log`, mTLS certs, Fleet API keys, your real fleet-telemetry config, your privacy denylist | **never** |
 
 Rules that follow from it:
 
@@ -22,7 +22,7 @@ Create the private directory once:
 
 ```bash
 export CONTACTOR_DATA_DIR="$HOME/.contactor"      # add to ~/.zshrc
-mkdir -p "$CONTACTOR_DATA_DIR"/{certs,keys,neo4j,logs}
+mkdir -p "$CONTACTOR_DATA_DIR"/{certs,keys,logs}
 chmod 700 "$CONTACTOR_DATA_DIR" "$CONTACTOR_DATA_DIR"/{certs,keys}
 cp ~/src/contactor/config/contactor.env.example "$CONTACTOR_DATA_DIR/.env"
 chmod 600 "$CONTACTOR_DATA_DIR/.env"
@@ -38,7 +38,6 @@ Layout of the private directory:
 ├── fleet-telemetry.json      # YOUR copy of config/vehicle-fields.example.json (real VIN + hostname)
 ├── certs/                    # mTLS server cert, key, CA
 ├── keys/                     # Fleet API private key (if you ever sign commands)
-├── neo4j/                    # live compose profile only: volume for the ingest Cypher sink
 └── privacy-denylist.txt      # lines of "SEVERITY regex" the privacy guard must never see in git
 ```
 
@@ -50,7 +49,7 @@ make demo            # synthetic cold-climate winter replay on http://127.0.0.1:
 make test            # Rust tests + VIN decoder + API schema + query packs
 ```
 
-Needs Rust 1.85+: the demo, the engine and the dashboard are all one binary. No Tesla account. Replay mode serves the bundled synthetic fixture.
+Needs Rust 1.85+: the demo, the engine and the dashboard are all one binary. No Tesla account. Replay mode serves the bundled synthetic fixture. SQLite is the only database.
 
 ## 2. Connect your own Tesla
 
@@ -71,7 +70,7 @@ Fleet API facts change; check [developer.tesla.com](https://developer.tesla.com/
 ```bash
 cd ~/src/contactor
 (cd engine && cargo build --release --locked)
-./engine/target/release/contactor --init                       # creates the SQLite schema; without --dry-run also applies three Cypher constraints (needs NEO4J_USERNAME and NEO4J_PASSWORD, localhost only)
+./engine/target/release/contactor --init                       # creates the SQLite schema in $CONTACTOR_DATA_DIR and drops a legacy outbox table if one is present
 deploy/macos/render.sh                                         # renders com.contactor.{engine,dashboard}.plist (same binary) into ~/Library/LaunchAgents
 # then run the two "launchctl bootstrap ..." lines it prints
 ```
@@ -83,10 +82,10 @@ Both agents run as your user, log to `$CONTACTOR_DATA_DIR/logs/`, and restart on
 ```bash
 export CONTACTOR_DATA_DIR="$HOME/.contactor"
 make up                                  # dashboard only, http://127.0.0.1:8767
-COMPOSE_PROFILES=live make up            # also the engine following server.log, plus Neo4j 5
+COMPOSE_PROFILES=live make up            # also the engine following server.log
 ```
 
-Both app services use one image (`deploy/docker/Dockerfile`, the single `contactor` binary). The dashboard container runs `contactor serve`, mounts the private directory, reads SQLite only, and publishes only `127.0.0.1:8767`. The `live` profile starts Neo4j because `contactor --follow` still posts Cypher through `Neo4jSink`. The engine container shares that network namespace so it still talks to `127.0.0.1:7474` and keeps refusing any other host. Compose status: drafted and reviewed, **not run** in the review environment (no Docker there). Treat the first `make up` as a smoke test.
+Both services use one image (`deploy/docker/Dockerfile`, the single `contactor` binary). The dashboard container runs `contactor serve`, mounts the private directory, reads SQLite only, and publishes only `127.0.0.1:8767`. The `live` profile runs `contactor --follow` against the same directory. Compose status: drafted and reviewed, **not run** in the review environment (no Docker there). Treat the first `make up` as a smoke test.
 
 ### Remote access
 

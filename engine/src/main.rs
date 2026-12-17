@@ -1,13 +1,12 @@
-use contactor::engine::{EXTRA_SCHEMA, Engine, R, log};
+use contactor::engine::{Engine, R, log};
 use contactor::paths::{self, Overrides};
-use contactor::sink::{GraphSink, JsonlSink, Neo4jSink};
 use contactor::store::{self, meta_get, meta_set};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const USAGE: &str = "usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline] [--dry-run]\n       contactor serve [--help]\n       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR]\n       contactor decode-vin <VIN> [--json] | --self-test\n       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] | --self-test\n       contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]";
+const USAGE: &str = "usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init) [--data-dir DIR] [--db PATH] [--log PATH] [--env PATH] [--offline]\n       contactor serve [--help]\n       contactor tiles fetch --bbox W,S,E,N [--maxzoom N] [--source URL] [--tiles-dir DIR]\n       contactor decode-vin <VIN> [--json] | --self-test\n       contactor critical-segments (--db PATH | --jsonl PATH) [--from SEC] [--to SEC] [--vin VIN] [--salt SALT] [--decel MPS2] [--friction-j J] [--current-a A] [--sag-v V] | --self-test\n       contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]";
 
 #[derive(Default)]
 struct Args {
@@ -17,7 +16,6 @@ struct Args {
     self_test: bool,
     init: bool,
     offline: bool,
-    dry_run: bool,
     data_dir: Option<PathBuf>,
     db: Option<PathBuf>,
     log: Option<PathBuf>,
@@ -41,7 +39,6 @@ fn parse_args() -> Result<Args, String> {
             "--self-test" => a.self_test = true,
             "--init" => a.init = true,
             "--offline" => a.offline = true,
-            "--dry-run" => a.dry_run = true,
             "--data-dir" => a.data_dir = Some(path("--data-dir")?),
             "--db" => a.db = Some(path("--db")?),
             "--log" => a.log = Some(path("--log")?),
@@ -98,19 +95,12 @@ fn run(a: Args) -> R<()> {
     }
     log(&format!("data dir {} (db {})", p.data_dir.display(), p.db.display()));
     let db = store::open_db(&p.db).map_err(|e| e.to_string())?;
-    if a.dry_run {
-        return dispatch(Engine::new(db, JsonlSink, false, a.offline), &a, &p.log);
-    }
-    let sink = Neo4jSink::from_env_file(&p.env_file)?;
-    dispatch(Engine::new(db, sink, false, a.offline), &a, &p.log)
+    dispatch(Engine::new(db, false, a.offline), &a, &p.log)
 }
 
-fn dispatch<S: GraphSink>(mut e: Engine<S>, a: &Args, log_path: &Path) -> R<()> {
+fn dispatch(mut e: Engine, a: &Args, log_path: &Path) -> R<()> {
     if a.init {
-        for s in EXTRA_SCHEMA {
-            e.g.run(s, Default::default())?;
-        }
-        println!("initialized SQLite and Neo4j episode schema");
+        println!("initialized SQLite schema");
         return Ok(());
     }
     if a.replay {
@@ -174,15 +164,11 @@ impl Batch {
     }
 }
 
-fn follow<S: GraphSink>(e: &mut Engine<S>, path: &Path) -> R<()> {
+fn follow(e: &mut Engine, path: &Path) -> R<()> {
     let abs = std::path::absolute(path).map_err(|e| e.to_string())?;
     let key = format!("follow:{}", abs.display());
     let mut off: u64 = meta_get(&e.db, &key).map_err(|e| e.to_string())?.and_then(|v| v.parse().ok()).unwrap_or(0);
     log(&format!("contactor {} following {} from offset {off}", env!("CARGO_PKG_VERSION"), path.display()));
-    let pending = store::outbox_pending(&e.db).map_err(|e| e.to_string())?;
-    if pending > 0 {
-        log(&format!("outbox: {pending} graph writes pending from a previous run"));
-    }
     let mut reader: Option<(BufReader<std::fs::File>, u64)> = None;
     let mut buf = Vec::new();
     let mut batch = Batch::default();
@@ -218,9 +204,6 @@ fn follow<S: GraphSink>(e: &mut Engine<S>, path: &Path) -> R<()> {
                 r.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
             }
             std::thread::sleep(Duration::from_millis(500));
-            if let Err(err) = e.tick() {
-                log(&format!("outbox drain error: {}", err.chars().take(300).collect::<String>()));
-            }
             if let Ok(md) = std::fs::metadata(path) {
                 if md.ino() != *ino || md.len() < off {
                     log("log rotated or truncated: reopening from offset 0");

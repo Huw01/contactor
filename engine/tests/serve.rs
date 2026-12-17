@@ -1,5 +1,4 @@
 use contactor::engine::Engine;
-use contactor::sink::FakeSink;
 use contactor::store::SCHEMA_SQL;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -201,7 +200,7 @@ fn live_mode_reads_the_database_without_writing_to_it() {
     {
         let db = Connection::open(&db_path).unwrap();
         db.execute_batch(SCHEMA_SQL).unwrap();
-        let mut e = Engine::new(db, FakeSink::default(), false, true);
+        let mut e = Engine::new(db, false, true);
         for l in include_str!("fixtures/server_log_sample.jsonl").lines().filter(|l| !l.trim().is_empty()) {
             e.feed(l).unwrap();
         }
