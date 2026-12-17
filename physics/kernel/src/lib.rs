@@ -26,7 +26,9 @@ pub use grade::rts_grade;
 pub use legal_drive::legal_drive_json;
 pub use ode::{accel, dash_accel, f_aero, rk4, DriveStep, Vehicle};
 pub use privacy::{relative_track_from_degrees, strip_local, LocalMeters};
-pub use replay::{end_strip_indices, replay_json, Replay};
+pub use replay::{replay_json, Replay};
+#[cfg(not(target_arch = "wasm32"))]
+pub use replay::end_strip_indices;
 pub use thermal::{r_int_milliohm, Pack};
 pub use thermal_traction::{
     cooldown_half_life_s, cp_cast_iron, h_conv, k_cast_iron, mu, solve_thermal_traction,

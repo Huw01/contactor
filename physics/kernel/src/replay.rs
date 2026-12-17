@@ -208,6 +208,7 @@ fn flag(v: &Value, key: &str) -> bool {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn end_strip_indices(local: &[LocalMeters]) -> Vec<usize> {
     if local.len() < 2 {
         return Vec::new();
