@@ -46,7 +46,7 @@ path GPS-LAT-BARE dashboard/consumer/index.html
 # Champion physics module for /replay. Rust 1.100.1 release wasm, wasm-bindgen 0.2.100.
 # Repo root and CARGO_HOME are remapped to stable prefixes. Strings checked: no VIN, coordinates, /home, or /usr path.
 # Hash updated when solve_counterfactual_json, solve_thermal_traction_json, and solve_uncertainty_json joined the exports. The only "vin" bytes are the concatenated refusal-key list.
-binary dashboard/replay/contactor_physics_bg.wasm ddc6392bf1c955579a508b0515b9f839ae5fc65cdc3f703b4725406f9fe5c262   # edition 2024 rebuild; omitted thermal compound defaults to all_season; strings checked, only vin bytes are the refusal-key list
+binary dashboard/replay/contactor_physics_bg.wasm ee7454aeebefab6163831e6d926e434dd87a4936f38f19b8179f6f8f3df70298   # kept_indices rebuild; string set unchanged from the prior module; only vin bytes are the refusal-key list
 
 # Dashcam SEI parser for /dashcam. Rust 1.100.1 release wasm, edition 2024, wasm-bindgen 0.2.100, path-remapped.
 # Strings checked: field names, latitude_deg, longitude_deg, and NO_SEI_EXPLANATION (firmware 2025.44.25, HW3). No coordinates, VIN, home path, or absolute build path.
