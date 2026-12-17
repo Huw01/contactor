@@ -27,6 +27,12 @@ const FONT_PLEX: &[u8] = include_bytes!("../../../dashboard/replay/fonts/ibm-ple
 const DASHCAM: &[u8] = include_bytes!("../../../dashboard/dashcam/index.html");
 const DASHCAM_JS: &[u8] = include_bytes!("../../../dashboard/dashcam/contactor_dashcam.js");
 const DASHCAM_WASM: &[u8] = include_bytes!("../../../dashboard/dashcam/contactor_dashcam_bg.wasm");
+const SHELL: &[u8] = include_bytes!("../../../dashboard/shell/index.html");
+const SHELL_CSS: &[u8] = include_bytes!("../../../dashboard/shell/shell.css");
+const SHELL_APP: &[u8] = include_bytes!("../../../dashboard/shell/app.js");
+const SHELL_DATA: &[u8] = include_bytes!("../../../dashboard/shell/data.js");
+const SHELL_CHARTS: &[u8] = include_bytes!("../../../dashboard/shell/charts.js");
+const SHELL_SHEETS: &[u8] = include_bytes!("../../../dashboard/shell/sheets.js");
 const SCHEMA: &[u8] = include_bytes!("../../../dashboard/api/schema.json");
 const REGISTRY: &[u8] = include_bytes!("../../../vehicles/registry.json");
 pub const FIXTURE: &[u8] = include_bytes!("../../../dashboard/api/replay-fixture.json");
@@ -76,6 +82,12 @@ pub struct Site {
     pub dashcam: Asset,
     pub dashcam_js: Asset,
     pub dashcam_wasm: Asset,
+    pub shell: Asset,
+    pub shell_css: Asset,
+    pub shell_app: Asset,
+    pub shell_data: Asset,
+    pub shell_charts: Asset,
+    pub shell_sheets: Asset,
     pub model_glb: Option<Asset>,
     pub schema: Asset,
     pub registry: Asset,
@@ -91,6 +103,7 @@ pub enum Page {
     Wiki,
     Replay,
     Dashcam,
+    Shell,
 }
 
 pub fn page_for(path: &str) -> Option<Page> {
@@ -102,6 +115,7 @@ pub fn page_for(path: &str) -> Option<Page> {
         "/wiki" | "/wiki/" => Some(Page::Wiki),
         "/replay" | "/replay/" | "/replay/index.html" => Some(Page::Replay),
         "/dashcam" | "/dashcam/" | "/dashcam/index.html" => Some(Page::Dashcam),
+        "/shell" | "/shell/" | "/shell/index.html" => Some(Page::Shell),
         _ => None,
     }
 }
@@ -140,6 +154,12 @@ impl Site {
                 dashcam: Asset::Embedded(DASHCAM),
                 dashcam_js: Asset::Embedded(DASHCAM_JS),
                 dashcam_wasm: Asset::Embedded(DASHCAM_WASM),
+                shell: Asset::Embedded(SHELL),
+                shell_css: Asset::Embedded(SHELL_CSS),
+                shell_app: Asset::Embedded(SHELL_APP),
+                shell_data: Asset::Embedded(SHELL_DATA),
+                shell_charts: Asset::Embedded(SHELL_CHARTS),
+                shell_sheets: Asset::Embedded(SHELL_SHEETS),
                 model_glb: optional_model(None),
                 schema: Asset::Embedded(SCHEMA),
                 registry,
@@ -172,6 +192,12 @@ impl Site {
                 dashcam: Asset::from_disk(d.join("dashcam/index.html"))?,
                 dashcam_js: Asset::from_disk(d.join("dashcam/contactor_dashcam.js"))?,
                 dashcam_wasm: Asset::from_disk(d.join("dashcam/contactor_dashcam_bg.wasm"))?,
+                shell: Asset::from_disk(d.join("shell/index.html"))?,
+                shell_css: Asset::from_disk(d.join("shell/shell.css"))?,
+                shell_app: Asset::from_disk(d.join("shell/app.js"))?,
+                shell_data: Asset::from_disk(d.join("shell/data.js"))?,
+                shell_charts: Asset::from_disk(d.join("shell/charts.js"))?,
+                shell_sheets: Asset::from_disk(d.join("shell/sheets.js"))?,
                 model_glb: optional_model(Some(d)),
                 schema: Asset::from_disk(d.join("api/schema.json"))?,
                 registry,
@@ -189,6 +215,7 @@ impl Site {
             Page::Wiki => &self.wiki,
             Page::Replay => &self.replay,
             Page::Dashcam => &self.dashcam,
+            Page::Shell => &self.shell,
         }
     }
 
@@ -213,6 +240,11 @@ impl Site {
             "/replay/glb.js" => Some((&self.replay_glb_js, js)),
             "/dashcam/contactor_dashcam.js" => Some((&self.dashcam_js, js)),
             "/dashcam/contactor_dashcam_bg.wasm" => Some((&self.dashcam_wasm, wasm)),
+            "/shell/shell.css" => Some((&self.shell_css, "text/css; charset=utf-8")),
+            "/shell/app.js" => Some((&self.shell_app, js)),
+            "/shell/data.js" => Some((&self.shell_data, js)),
+            "/shell/charts.js" => Some((&self.shell_charts, js)),
+            "/shell/sheets.js" => Some((&self.shell_sheets, js)),
             "/replay/fonts/barlow-condensed-500.woff2" => Some((&self.font_barlow_500, "font/woff2")),
             "/replay/fonts/barlow-condensed-600.woff2" => Some((&self.font_barlow_600, "font/woff2")),
             "/replay/fonts/ibm-plex-mono-400.woff2" => Some((&self.font_plex, "font/woff2")),

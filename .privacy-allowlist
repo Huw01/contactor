@@ -619,3 +619,13 @@ binary dashboard/vendor/assets/fonts/NotoSansRegular/41984-42239.pbf 1ac4c99b1b7
 binary dashboard/vendor/assets/fonts/NotoSansRegular/25856-26111.pbf 8d1fbbebd72ff27dc38632d8272bba7a4fafa64a431273649cb59ef9a0f1c51f   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/2816-3071.pbf 5c4b252599d37abc6a96e4bec97492857aadb0371397a8d2ed58e920fedb719a   # vendored map asset, no telemetry
 binary dashboard/vendor/assets/fonts/NotoSansRegular/29952-30207.pbf 2ee4f9f63c899c8b1b5ac696d1b559923883c1cab54a1ce51a2157a7c25b64e3   # vendored map asset, no telemetry
+
+# Timeline shell screenshots (synthetic replay only; no EXIF/text chunks).
+binary arena-shots/timeline-overview-1440.png 5fe241ae9501c553fd62a7718cfa5cc0e2c60c27451ceb5d3d89d563a79e9e32   # synthetic overview, 1440
+binary arena-shots/timeline-overview-412.png f7eae783a5b9a79f7876ba83078bd93d3a19a157d33cc74f23e4a5d3df15d56e   # synthetic overview, 412 css px at 2x
+binary arena-shots/timeline-drive-1440.png c2fa0f2c1a0b064074f4ee793f72c80425e07506729e1d556945bd996eef096e   # synthetic drive detail, 1440
+binary arena-shots/timeline-drive-412.png aae8787ebcc58ac4ac6bc52d344557b077d81584c7fc6caf386fb41f91966a8e   # synthetic drive detail, 412 css px at 2x
+binary arena-shots/timeline-moment-1440.png 96c210066af89fa3f6dcafd405a0ceea98c2735e6c931e1b48742f92273db65c   # synthetic signal sheet, 1440
+binary arena-shots/timeline-moment-412.png d73312e7afc62450e33384a7acae7179263fbcab7e8e26e0a1cf41068f85e626   # synthetic signal sheet, 412 css px at 2x
+binary arena-shots/timeline-charges-1440.png 2c1ceca417292bd4c528773679be0e33ef15b3ad7a993497cb701017791df634   # synthetic charges, 1440
+binary arena-shots/timeline-charges-412.png 0f7f46002bdb563f91afd37edeac9744ff9fa86c4e0764fa04345833d3a89e3f   # synthetic charges, 412 css px at 2x
