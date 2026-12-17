@@ -9,7 +9,7 @@ A passing check covers the model or the bound named below, not the whole car. Do
 
 Move the sync commit forward only after you have confirmed that every check you touched still describes the code at the new commit.
 
-sync: 7a1026d49d6f8c01ebfb0cef3655068d105a4a01
+sync: d830392dd1348e7592fa3378d45f9899ffae989e
 
 Read every TLA+ result with the pstack `/statechart` skill. Refer to it by name. Do not copy its commands into this skill or into scripts.
 

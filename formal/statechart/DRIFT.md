@@ -27,7 +27,20 @@ The charge episode is gone. No effect records that the charge closed. `Effect` h
 
 ## Liveness
 
-`BufferedEventuallyReplayed`, defined as `(conn = "Connected" /\ buffered) ~> ~buffered`, does not hold under `WF_vars(ReplayBufferedFrames)`. TLC finds a cycle (1227 states generated, 312 distinct) that returns to a connected, buffered charging state. The link drops and comes back while `buffered` stays true, and the car charges, snapshots, drives, and parks without taking `ReplayBufferedFrames`. Replay is not continuously enabled, because `LinkDrops` disables it, so weak fairness does not force the replay. The property was not added to `TeslaMetagraph.cfg`.
+`BufferedEventuallyReplayed`, defined as `(conn = "Connected" /\ buffered) ~> ~buffered`, does not hold under `WF_vars(ReplayBufferedFrames)`. TLC explored 1227 states generated and 312 distinct, then reported a cycle. One lap, with `buffered` staying true the whole way:
+
+1. `ChargingStarts` while connected (parked episode becomes a charge).
+2. `TakeSnapshot`.
+3. `ChargingEnds`.
+4. `CacheWeather`.
+5. `DriverStartsDriving`.
+6. `LinkDrops` (link down; replay is disabled).
+7. `LinkComes` (link up again; `buffered` is still true, so replay is enabled).
+8. `DriverParks`.
+9. `SeeLocation`.
+10. Back to `ChargingStarts`.
+
+`ReplayBufferedFrames` is enabled on the connected steps and disabled by `LinkDrops`, so it is not continuously enabled. Weak fairness does not force it. Strong fairness would, because the action is enabled infinitely often on this cycle. It was not added. The engine stores a resend and does not apply it on the live path (`handle_in_tx` returns before `process` when `IsResend` is set), and `replay_db` is an operator action, not something the link being up guarantees. Nothing in the product says buffered frames are eventually replayed whenever the car is connected.
 
 ## Numbers on this branch
 
