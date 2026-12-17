@@ -1,51 +1,6 @@
 import * as THREE from "/replay/three.module.js";
 import { parseGlb, placeContract } from "/replay/glb.js";
-import { resolveJuniper } from "/replay/spec.js";
-
-const PAINTS = {
-  stealth: { color: 0x46494d, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 },
-  quicksilver: { color: 0x9a9ea2, metalness: 0.8, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 },
-};
-
-function paintOf() {
-  return new URLSearchParams(location.search).get("paint") === "quicksilver" ? PAINTS.quicksilver : PAINTS.stealth;
-}
-
-function room(renderer) {
-  const scene = new THREE.Scene();
-  const geo = new THREE.BoxGeometry();
-  geo.deleteAttribute("uv");
-  const wall = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, roughness: 1, metalness: 0, side: THREE.BackSide });
-  const boxMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.92, metalness: 0 });
-  const mainLight = new THREE.PointLight(0xffffff, 900, 28, 2);
-  mainLight.position.set(0.418, 16.199, 0.3);
-  scene.add(mainLight);
-  const shell = new THREE.Mesh(geo, wall);
-  shell.position.set(-0.757, 13.219, 0.717);
-  shell.scale.set(31.713, 28.305, 28.591);
-  scene.add(shell);
-  [[-10.9, 2, 1.8, 2.3, 7.9, 4.7], [6.2, 0.9, 7.8, 3.9, 6.3, 3.7], [-2, 0, 6.1, 2, 4.6, 2.1]].forEach((b) => {
-    const m = new THREE.Mesh(geo, boxMat);
-    m.position.set(b[0], b[1], b[2]);
-    m.scale.set(b[3], b[4], b[5]);
-    scene.add(m);
-  });
-  const lamp = (intensity, x, y, z, sx, sy, sz) => {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(intensity) });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    mesh.scale.set(sx, sy, sz);
-    scene.add(mesh);
-  };
-  lamp(50, -16.1, 14.4, 8.2, 0.1, 2.4, 2.7);
-  lamp(17, 14.9, 12.2, -1.8, 0.15, 4.3, 6.3);
-  lamp(43, -0.5, 8.9, 14.5, 4.4, 5.4, 0.09);
-  lamp(100, 0, 20, 0, 1, 0.1, 1);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(scene, 0.04).texture;
-  pmrem.dispose();
-  return tex;
-}
+import { paintFor, resolveBody, roadRibbon, studioTexture } from "/replay/spec.js";
 
 function shellCar(THREE, spec, paint) {
   const mm = (n) => (Number(n) || 0) / 1000;
@@ -102,19 +57,24 @@ export function startStage(canvas) {
   const fill = new THREE.DirectionalLight(0xe4e4e4, 0.9);
   fill.position.set(-7, 5, -3);
   scene.add(fill);
-  scene.environment = room(renderer);
+  scene.environment = studioTexture(THREE, renderer);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: 0x5b6573, roughness: 0.95, metalness: 0.02 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 40), new THREE.MeshStandardMaterial({ color: 0x474f5c, roughness: 0.9 }));
-  road.rotation.x = -Math.PI / 2;
-  road.position.y = 0.01;
+  const road = roadRibbon(THREE, {
+    east: [0, 0],
+    north: [-20, 20],
+    up: [0, 0],
+    half: 4,
+    lift: 0.01,
+    material: new THREE.MeshStandardMaterial({ color: 0x474f5c, roughness: 0.9, side: THREE.DoubleSide }),
+  });
   scene.add(road);
   const camera = new THREE.PerspectiveCamera(36, 1, 0.08, 200);
   const car = new THREE.Group();
   scene.add(car);
-  const paint = paintOf();
+  const paint = paintFor(location.search);
   let alive = true;
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth;
@@ -129,7 +89,7 @@ export function startStage(canvas) {
   resize();
   window.addEventListener("resize", resize);
   const boot = (async () => {
-    const spec = resolveJuniper(await fetch("/replay/juniper.json").then((r) => r.json()));
+    const spec = resolveBody(await fetch("/replay/body.json").then((r) => r.json()));
     car.add(shellCar(THREE, spec, paint));
     try {
       const res = await fetch("/assets/model-y.glb", { cache: "no-store" });

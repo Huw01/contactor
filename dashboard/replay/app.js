@@ -1,7 +1,7 @@
 import * as THREE from "/replay/three.module.js";
 import init, { replay, solve_counterfactual_json } from "/replay/contactor_physics.js";
 import { attachCounterfactuals, loadLegalPreset } from "/replay/counterfactual.js";
-import { resolveJuniper } from "/replay/spec.js";
+import { paintFor, resolveBody, roadRibbon, studioTexture } from "/replay/spec.js";
 import { hasGlbWheels, parseGlb, placeContract, spinGlbWheels, tireRadiusM, wheelAngleRad } from "/replay/glb.js";
 
 const G_MPS2 = 9.80665;
@@ -88,7 +88,6 @@ let fields = null;
 let stride = 0;
 let count = 0;
 let realCar = null;
-let ghostCar = null;
 let cf = null;
 let road = null;
 let trail = null;
@@ -118,67 +117,9 @@ let curbKg = null;
 let gamma = null;
 let massEffKg = null;
 
-function roomEnvironment() {
-  // Studio PMREM room. Same layout as three.js r170 RoomEnvironment (MIT), from model-viewer EnvironmentScene.
-  const geometry = new THREE.BoxGeometry();
-  geometry.deleteAttribute("uv");
-  const roomMaterial = new THREE.MeshStandardMaterial({ color: 0xbdbdbd, roughness: 1, metalness: 0, side: THREE.BackSide });
-  const boxMaterial = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.92, metalness: 0 });
-  const env = new THREE.Scene();
-  const mainLight = new THREE.PointLight(0xffffff, 900, 28, 2);
-  mainLight.position.set(0.418, 16.199, 0.300);
-  env.add(mainLight);
-  const room = new THREE.Mesh(geometry, roomMaterial);
-  room.position.set(-0.757, 13.219, 0.717);
-  room.scale.set(31.713, 28.305, 28.591);
-  env.add(room);
-  [
-    [-10.906, 2.009, 1.846, 0, -0.195, 0, 2.328, 7.905, 4.651],
-    [-5.607, -0.754, -0.758, 0, 0.994, 0, 1.970, 1.534, 3.955],
-    [6.167, 0.857, 7.803, 0, 0.561, 0, 3.927, 6.285, 3.687],
-    [-2.017, 0.018, 6.124, 0, 0.333, 0, 2.002, 4.566, 2.064],
-    [2.291, -0.756, -2.621, 0, -0.286, 0, 1.546, 1.552, 1.496],
-    [-2.193, -0.369, -5.547, 0, 0.516, 0, 3.875, 3.487, 2.986],
-  ].forEach((b) => {
-    const mesh = new THREE.Mesh(geometry, boxMaterial);
-    mesh.position.set(b[0], b[1], b[2]);
-    mesh.rotation.set(b[3], b[4], b[5]);
-    mesh.scale.set(b[6], b[7], b[8]);
-    env.add(mesh);
-  });
-  const area = (intensity, x, y, z, sx, sy, sz) => {
-    const material = new THREE.MeshBasicMaterial();
-    material.color.setScalar(intensity);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.scale.set(sx, sy, sz);
-    env.add(mesh);
-  };
-  area(50, -16.116, 14.37, 8.208, 0.1, 2.428, 2.739);
-  area(50, -16.109, 18.021, -8.207, 0.1, 2.425, 2.751);
-  area(17, 14.904, 12.198, -1.832, 0.15, 4.265, 6.331);
-  area(43, -0.462, 8.89, 14.520, 4.38, 5.441, 0.088);
-  area(20, 3.235, 11.486, -12.541, 2.5, 2.0, 0.1);
-  area(100, 0.0, 20.0, 0.0, 1.0, 0.1, 1.0);
-  env.dispose = () => {
-    const resources = new Set();
-    env.traverse((object) => {
-      if (!object.isMesh) return;
-      resources.add(object.geometry);
-      resources.add(object.material);
-    });
-    resources.forEach((resource) => resource.dispose());
-  };
-  return env;
-}
-
 function installEnvironment() {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = roomEnvironment();
-  scene.environment = pmrem.fromScene(room, 0.04).texture;
+  scene.environment = studioTexture(THREE, renderer);
   scene.environmentIntensity = 0.9;
-  room.dispose();
-  pmrem.dispose();
 }
 
 function contactShadow() {
@@ -451,9 +392,7 @@ function makeCar(ghost, wireColor) {
   const x1 = wb / 2 + of;
   const group = new THREE.Group();
   group.userData.shell = [];
-  const chosen = new URLSearchParams(location.search).get("paint") === "quicksilver"
-    ? { color: 0x9a9ea2, metalness: 0.8, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 }
-    : { color: 0x46494d, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 };
+  const chosen = paintFor(location.search);
   const paint = new THREE.MeshPhysicalMaterial({
     color: wire ? wireColor : ghost ? 0x9ec4de : chosen.color,
     emissive: wire ? wireColor : 0x000000,
@@ -645,12 +584,7 @@ async function adoptModel(group) {
     const res = await fetch("/assets/model-y.glb", { cache: "no-store" });
     if (!res.ok) return;
     const buf = await res.arrayBuffer();
-    const requested = new URLSearchParams(window.location.search).get("paint");
-    const model = await parseGlb(THREE, buf, {
-      paint: requested === "quicksilver"
-        ? { color: 0x9a9ea2, metalness: 0.8, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 }
-        : { color: 0x46494d, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 },
-    });
+    const model = await parseGlb(THREE, buf, { paint: paintFor(window.location.search) });
     if (!model) return;
     placeContract(THREE, model, spec);
     group.userData.shell.forEach((mesh) => { mesh.visible = false; });
@@ -674,39 +608,23 @@ function clearPath() {
 function buildPath() {
   clearPath();
   if (count < 2) return;
-  const pos = [];
-  const half = 3.6;
-  let tx = 0;
-  let tz = 1;
+  const east = [];
+  const north = [];
+  const up = [];
   for (let i = 0; i < count; i += 1) {
-    const e0 = at(i, "east_m");
-    const n0 = at(i, "north_m");
-    const e1 = at(Math.min(count - 1, i + 1), "east_m");
-    const n1 = at(Math.min(count - 1, i + 1), "north_m");
-    const de = e1 - e0;
-    const dn = n1 - n0;
-    const m = Math.hypot(de, dn);
-    if (m > 0.2) { tx = de / m; tz = dn / m; }
-    const fx = tx;
-    const fz = -tz;
-    const len = Math.hypot(fx, fz) || 1;
-    const rx = -fz / len;
-    const rz = fx / len;
-    const y = at(i, "up_m") + 0.02;
-    const x = e0;
-    const z = -n0;
-    pos.push(x + rx * half, y, z + rz * half, x - rx * half, y, z - rz * half);
+    east.push(at(i, "east_m"));
+    north.push(at(i, "north_m"));
+    up.push(at(i, "up_m"));
   }
-  const idx = [];
-  for (let i = 0; i < count - 1; i += 1) {
-    const a = i * 2;
-    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.94, metalness: 0, side: THREE.DoubleSide }));
+  road = roadRibbon(THREE, {
+    east,
+    north,
+    up,
+    half: 3.6,
+    lift: 0.02,
+    minSegment: 0.2,
+    material: new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.94, metalness: 0, side: THREE.DoubleSide }),
+  });
   road.receiveShadow = true;
   scene.add(road);
   const line = (arr, color) => {
@@ -858,19 +776,22 @@ function setArrow(arrow, origin, length, color, backward) {
 
 function updateForces(i, u) {
   const arrows = realCar && realCar.userData.arrows;
-  if (!arrows) return;
-  const a = accelAt(i);
-  const power = mix(i, u, "p_wheel_w");
-  const per = a == null || massEffKg == null ? 0 : (massEffKg * a) / 4;
+  if (!arrows || !fields || fields.f_trac_n == null || fields.f_brake_n == null) return;
+  const trac = mix(i, u, "f_trac_n");
+  const brake = mix(i, u, "f_brake_n");
+  const net = trac - Math.abs(brake);
+  const per = net / 4;
   const len = Math.min(6, Math.abs(per) / 1000);
+  const power = mix(i, u, "p_wheel_w");
   let color = 0x7f8a96;
-  if (a != null && a > 0.15 && power >= -50) color = 0xff5c38;
+  const driveN = massEffKg == null ? Infinity : 0.15 * massEffKg;
+  if (net > driveN && power >= -50) color = 0xff5c38;
   else if (power < -50) {
     const g = clamp(Math.abs(power) / 40000, 0, 1);
     color = new THREE.Color(0x7f8a96).lerp(new THREE.Color(0x50e6dc), g).getHex();
   }
   realCar.userData.contacts.forEach((pos, n) => {
-    setArrow(arrows.wheels[n], pos, a == null ? 0 : len, color, per < 0);
+    setArrow(arrows.wheels[n], pos, len, color, per < 0);
   });
   const aero = Math.abs(mix(i, u, "f_aero_n"));
   const rollN = Math.abs(mix(i, u, "f_roll_n"));
@@ -1307,8 +1228,7 @@ function openDetail(sim) {
   if (pedal) add("Accelerator", `${pedal.v.toFixed(0)}`, provenanceBits(pedal.interpolated, "telemetry"));
   const mass = document.createElement("li");
   const kg = curbKg == null ? "curb" : `${groupedKg(curbKg)} kg curb`;
-  const factor = gamma == null ? "the kernel rotational factor" : `the kernel rotational factor ${gamma.toFixed(2)}`;
-  mass.appendChild(tag(`${kg}, no occupants. Wheel force uses that curb mass and ${factor}. Aero and rolling resistance are the kernel forces.`));
+  mass.appendChild(tag(`${kg}, no occupants. Wheel arrows use the kernel traction and brake forces. Aero and rolling resistance are the kernel forces.`));
   list.appendChild(mass);
   const raw = apiSamples.filter((s) => !s.interpolated);
   const around = raw.filter((s) => Math.abs(s.t_s - t) < 40).slice(0, 6);
@@ -1403,11 +1323,30 @@ function apply(text, drive) {
   smoke.ready = true;
 }
 
+function asPedalPercent(v) {
+  if (!Number.isFinite(v)) return v;
+  return v > 1.5 ? v : v * 100;
+}
+
+function signalsOf(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map((sig) => {
+    if (!sig || sig.id !== "pedal_pct" || !Array.isArray(sig.samples)) return sig;
+    return {
+      ...sig,
+      unit: "%",
+      samples: sig.samples.map((sample) => (
+        sample && typeof sample === "object" ? { ...sample, v: asPedalPercent(sample.v) } : sample
+      )),
+    };
+  });
+}
+
 function readDoc(text, drive) {
   let doc = null;
   try { doc = JSON.parse(text); } catch (e) { doc = null; }
   apiSamples = doc && Array.isArray(doc.samples) ? doc.samples : [];
-  signals = doc && Array.isArray(doc.signals) ? doc.signals : [];
+  signals = signalsOf(doc && Array.isArray(doc.signals) ? doc.signals : []);
   apply(text, drive || (doc && doc.drive));
 }
 
@@ -1477,7 +1416,27 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+function kernelYawAt(i) {
+  if (!fields || fields.yaw == null || i < 0 || i >= count) return null;
+  if (i > 0) {
+    const de = at(i, "east_m") - at(i - 1, "east_m");
+    const dn = at(i, "north_m") - at(i - 1, "north_m");
+    if (de * de + dn * dn < 1e-8) return null;
+  }
+  const yaw = at(i, "yaw");
+  return Number.isFinite(yaw) ? yaw : null;
+}
+
 function yawNow(i, u) {
+  const y0 = kernelYawAt(i);
+  const y1 = kernelYawAt(Math.min(count - 1, i + 1));
+  if (y0 != null || y1 != null) {
+    const a = y0 == null ? y1 : y0;
+    const b = y1 == null ? a : y1;
+    const s = Math.sin(a) * (1 - u) + Math.sin(b) * u;
+    const c = Math.cos(a) * (1 - u) + Math.cos(b) * u;
+    return { yaw: aimHeading(s, c), kind: "calculated" };
+  }
   const t = mix(i, u, "t_s");
   const gps = signalAt(signalById("heading_deg"), t);
   if (gps && Number.isFinite(gps.v)) {
@@ -1508,9 +1467,6 @@ function tick(now) {
     const north = mix(i, u, "north_m");
     const up = mix(i, u, "up_m");
     place(realCar, east, north, up, aimed.yaw, grade);
-    if (ghostCar) {
-      place(ghostCar, mix(i, u, "ghost_east_m"), mix(i, u, "ghost_north_m"), mix(i, u, "ghost_up_m"), aimed.yaw, grade);
-    }
     const v = mix(i, u, "v_real_ms");
     const distance = mix(i, u, "s_m");
     const angle = -wheelAngleRad(distance, realCar.userData.tireR);
@@ -1547,8 +1503,7 @@ function tick(now) {
     const pedalEl = document.getElementById("pedal");
     if (pedal && hud.speed) {
       pedalEl.classList.remove("hidden");
-      const pct = pedal.v > 1.5 ? pedal.v : pedal.v * 100;
-      pedalEl.querySelector("span").style.width = `${clamp(pct, 0, 100)}%`;
+      pedalEl.querySelector("span").style.width = `${clamp(pedal.v, 0, 100)}%`;
     }
     drawGraphs(i, u);
     const cfOn = document.getElementById("cf").classList.contains("on");
@@ -1607,7 +1562,7 @@ async function loadTrip(id) {
   describe(drive);
   const samples = Array.isArray(doc.samples) ? doc.samples : [];
   apiSamples = samples;
-  signals = Array.isArray(doc.signals) ? doc.signals : [];
+  signals = signalsOf(Array.isArray(doc.signals) ? doc.signals : []);
   if (samples.length < 2) {
     showCard("calculated vs inferred labeled");
     return true;
@@ -1690,24 +1645,20 @@ async function loadLatest() {
 const boot = async () => {
   await init();
   readKernelMass();
-  const doc = await fetch("/replay/juniper.json").then((r) => r.json());
-  spec = resolveJuniper(doc);
+  const doc = await fetch("/replay/body.json").then((r) => r.json());
+  spec = resolveBody(doc);
   smoke.variant = spec && spec.variant;
   smoke.frontLightBar = !!(spec && spec.front_light_bar);
   smoke.lengthMm = spec && spec.length_mm;
   const span = spec && spec.overhang_front_mm + spec.wheelbase_mm + spec.overhang_rear_mm;
-  if (!spec || span !== spec.length_mm || spec.pack_height_mm !== 140) {
+  if (!spec || span !== spec.length_mm) {
     showCard("spec");
     return;
   }
   realCar = makeCar(false);
   realCar.add(contactShadow());
   shadowCasters(realCar);
-  ghostCar = makeCar(true);
-  ghostCar.scale.setScalar(1);
-  ghostCar.visible = false;
   scene.add(realCar);
-  scene.add(ghostCar);
   await adoptModel(realCar);
   cf = attachCounterfactuals({
     THREE,

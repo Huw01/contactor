@@ -1,3 +1,5 @@
+import { roadRibbon } from "./spec.js";
+
 const STOPS = [
   { t: 0, r: 0.16, g: 0.145, b: 0.13, e: 0.05 },
   { t: 70, r: 0.34, g: 0.15, b: 0.08, e: 0.28 },
@@ -84,38 +86,20 @@ export function attachCounterfactuals(env) {
     const north = series.ribbon_north_m || [];
     const up = series.ribbon_up_m || [];
     if (east.length < 2 || east.length !== north.length || east.length !== up.length) return;
-    const half = 0.38;
-    const pos = [];
-    const idx = [];
-    let px = 0;
-    let pz = 1;
-    for (let k = 0; k < east.length; k += 1) {
-      const tx = k < east.length - 1 ? east[k + 1] - east[k] : px;
-      const tz = k < east.length - 1 ? -(north[k + 1] - north[k]) : pz;
-      const len = Math.hypot(tx, tz) || 1;
-      px = tx;
-      pz = tz;
-      const lx = -tz / len;
-      const lz = tx / len;
-      const x = east[k];
-      const y = up[k] + 0.04 + lift;
-      const z = -north[k];
-      pos.push(x + lx * half, y, z + lz * half, x - lx * half, y, z - lz * half);
-    }
-    for (let k = 0; k < east.length - 1; k += 1) {
-      const a = k * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    geo.setIndex(idx);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }));
+    const mesh = roadRibbon(THREE, {
+      east,
+      north,
+      up,
+      half: 0.38,
+      lift: 0.04 + lift,
+      material: new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    });
     mesh.renderOrder = 1;
     mesh.visible = enabled;
     scene.add(mesh);

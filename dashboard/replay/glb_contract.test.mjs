@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as THREE from "./three.module.js";
-import { resolveJuniper } from "./spec.js";
+import { resolveBody } from "./spec.js";
 import {
   applyPaint,
   contractOffsetM,
@@ -15,7 +15,7 @@ import {
   wheelAngleRad,
 } from "./glb.js";
 
-const spec = resolveJuniper(JSON.parse(readFileSync(fileURLToPath(new URL("./juniper.json", import.meta.url)), "utf8")));
+const spec = resolveBody(JSON.parse(readFileSync(fileURLToPath(new URL("./body.json", import.meta.url)), "utf8")));
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
