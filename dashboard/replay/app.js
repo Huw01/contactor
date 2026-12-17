@@ -101,7 +101,6 @@ let simTime = 0;
 let duration = 1;
 let series = {};
 let markers = [];
-let detailOpen = false;
 let last = performance.now();
 let cardTimer = 0;
 const smoke = {
@@ -596,8 +595,18 @@ async function adoptModel(group) {
 }
 
 function clearPath() {
-  if (road) scene.remove(road);
-  if (trail) scene.remove(trail);
+  if (road) {
+    scene.remove(road);
+    road.geometry.dispose();
+    road.material.dispose();
+  }
+  if (trail) {
+    scene.remove(trail);
+    trail.traverse((node) => {
+      if (node.geometry) node.geometry.dispose();
+      if (node.material) node.material.dispose();
+    });
+  }
   road = null;
   trail = null;
 }
@@ -1167,7 +1176,6 @@ function provenanceBits(interpolated, kind, source) {
 }
 
 function openDetail(sim) {
-  detailOpen = true;
   const { i, u, t } = frameAtSim(sim);
   const panel = document.getElementById("detail");
   panel.classList.add("open");
@@ -1176,7 +1184,6 @@ function openDetail(sim) {
   close.type = "button";
   close.textContent = "Close";
   close.addEventListener("click", () => {
-    detailOpen = false;
     panel.classList.remove("open");
   });
   const h = document.createElement("h2");

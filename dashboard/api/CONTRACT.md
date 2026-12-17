@@ -62,6 +62,6 @@ Snapshot redaction is always on. `App::snapshot` runs `Privacy::apply` before th
 
 ## Snapshot
 
-`source.privacy` is `const true`. Sections are `live`, `statechart`, `morning_brief`, `timeline_24h`, `gate_samples`, `physics_trips`, `charge_sessions`, `lfp_health`, and `metagraph`. `morning_brief.wake_cost_usd` is optional and the pages do not show it. `lfp_health.baseline` is an object or null. Each `physics_trips` entry carries the engine fit in `fit`: `cda_m2`, `crr`, `all_points_cda_m2`, `all_points_crr`, and `heater_bias_pct_crr`. The cockpit plots those fields.
+`source.privacy` is `const true`. Sections are `live`, `statechart`, `morning_brief`, `timeline_24h`, `gate_samples`, `physics_trips`, `charge_sessions`, `lfp_health`, and `metagraph`. `lfp_health.baseline` is an object or null. Each `physics_trips` entry carries the engine fit in `fit`: `cda_m2`, `crr`, `all_points_cda_m2`, `all_points_crr`, and `heater_bias_pct_crr`. The cockpit plots those fields.
 
 `replay-fixture.json` is synthetic. Its coordinates are metres from a synthetic origin near 0,0, with the first and last 500 m of each track removed, and speeds stay at or under 94 km/h.
