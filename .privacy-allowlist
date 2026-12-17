@@ -47,6 +47,7 @@ path GPS-LAT-BARE dashboard/consumer/index.html
 binary dashboard/replay/contactor_physics_bg.wasm da6d75ad807e27f6e63a1fef139b227c8a97fede03d6c4c893a96a357499b92f
 binary dashboard/replay/contactor_physics_bg.wasm c4eac41db602adc861e7dc639a01792000c5dc8a69411b7b3adec7e4f241d7d5
 binary dashboard/replay/contactor_physics_bg.wasm ef1bdf2b058c9b5fee426ace5d2e58dc34679e3896e2ed61c6c3ccd2de016d0c   # ends_stripped keeps an already-trimmed local track; strings checked, only vin bytes are the refusal-key list
+binary dashboard/replay/contactor_physics_bg.wasm ddc6392bf1c955579a508b0515b9f839ae5fc65cdc3f703b4725406f9fe5c262   # edition 2024 rebuild; omitted thermal compound defaults to all_season; strings checked, only vin bytes are the refusal-key list
 
 # Dashcam SEI parser for /dashcam. Rust 1.100.1 release wasm, edition 2024, wasm-bindgen 0.2.100, path-remapped.
 # Strings checked: field names, latitude_deg, longitude_deg, and NO_SEI_EXPLANATION (firmware 2025.44.25, HW3). No coordinates, VIN, home path, or absolute build path.
