@@ -37,16 +37,18 @@ pub const STATES: [StateDef; 9] = [
     st("s8", "Driving", "Disconnected", "Driving, link down", "Trip", "Closed"),
 ];
 
-pub const EDGES: [Edge; 15] = [
+pub const EDGES: [Edge; 17] = [
     ed("s0", "s1", "CarWakes", "you open the app or the car wakes"),
     ed("s1", "s2", "LinkComes", "the car reconnects"),
     ed("s2", "s3", "ContactorsClose", "contactors close, parked episode opens or resumes"),
+    ed("s2", "s5", "ColdStartTrip", "you shift into Drive with no episode open yet"),
     ed("s2", "s1", "LinkDrops", "the cellular link drops"),
     ed("s3", "s0", "CarFallsAsleep", "the car falls asleep, parked episode stays open"),
     ed("s3", "s4", "ChargingStarts", "you plug in and charge starts"),
     ed("s3", "s5", "DriverStartsDriving", "you shift into Drive: parked closes, trip opens"),
     ed("s3", "s6", "LinkDrops", "the cellular link drops"),
     ed("s4", "s3", "ChargingEnds", "charge completes or unplugs"),
+    ed("s4", "s5", "DriverStartsDriving", "you shift into Drive while charging: charge closes, trip opens"),
     ed("s4", "s7", "LinkDrops", "the cellular link drops"),
     ed("s5", "s3", "DriverParks", "you shift into Park: trip closes, parked opens"),
     ed("s5", "s8", "LinkDrops", "the cellular link drops"),
@@ -100,8 +102,8 @@ pub fn statechart() -> Value {
         "states": STATES.iter().map(|s| json!({"id": s.id, "phase": s.phase, "link": s.link, "label": s.label, "episode_hint": s.episode_hint, "contactor": s.contactor})).collect::<Vec<_>>(),
         "transitions": EDGES.iter().map(|e| json!({"from": e.from, "to": e.to, "action": e.action, "label": e.label})).collect::<Vec<_>>(),
         "invariants_catalog": INVARIANTS.iter().map(|(id, d)| json!({"id": id, "description": d})).collect::<Vec<_>>(),
-        "tlc": {"distinct_states": 157, "states_generated": 550, "diameter": 13, "errors": 0, "violations": 0, "mutants_caught": 3, "mutants_total": 3,
-                "badge": "TLC: 157 states, 0 violations, 3/3 mutants caught"},
+        "tlc": {"distinct_states": 312, "states_generated": 1227, "diameter": 16, "errors": 0, "violations": 0, "mutants_caught": 8, "mutants_total": 8,
+                "badge": "TLC: 312 states, 0 violations, 8/8 mutants caught"},
     })
 }
 
@@ -133,7 +135,7 @@ pub fn eval_invariants(o: &Observed, by: &str, open_trip_and_park: bool) -> Vec<
         .into_iter()
         .map(|(id, ok, detail)| json!({"id": id, "status": if ok { "hold" } else { "violated" }, "detail": detail, "evaluated_by": by}))
         .collect();
-    out.push(json!({"id": "NoDeadlock", "status": "hold", "detail": "TLC: every reachable state has a successor (static, 157 states)", "evaluated_by": "tlc_static"}));
+    out.push(json!({"id": "NoDeadlock", "status": "hold", "detail": "TLC: every reachable state has a successor (static, 312 states)", "evaluated_by": "tlc_static"}));
     out
 }
 
