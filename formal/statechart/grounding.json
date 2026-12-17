@@ -1,11 +1,11 @@
 {
   "tlc": {
-    "distinct_states": 157,
-    "states_generated": 550,
-    "diameter": 13,
-    "transitions_in_model": 549,
+    "distinct_states": 312,
+    "states_generated": 1227,
+    "diameter": 16,
+    "transitions_in_model": 1226,
     "chart_states": 9,
-    "chart_arrows": 15,
+    "chart_arrows": 17,
     "hidden_steps": 272,
     "errors": 0,
     "invariants_verified": [
@@ -15,6 +15,8 @@
       "NoStaleContactorVoltage",
       "EpisodeContextValid",
       "ContactorMatchesPhase",
+      "EpisodeCtxPairing",
+      "NoSleepWithBuffer",
       "NoDeadlock"
     ],
     "violations": 0,

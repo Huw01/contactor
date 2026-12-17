@@ -1,0 +1,11 @@
+--- a/TeslaMetagraph.tla
++++ b/TeslaMetagraph.tla
+@@ -64,7 +64,7 @@
+   /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, bindStale, snapVolt, buffered, replayed>>
+ 
+ BindContext ==
+-  /\ conn = "Connected" /\ cache = "PlaceWx"
++  /\ conn = "Connected" /\ cache # "None"
+   /\ "Pending" \in {ctx, chargeCtx}
+   /\ ctx' = (IF ctx = "Pending" THEN "Bound" ELSE ctx)
+   /\ chargeCtx' = (IF chargeCtx = "Pending" THEN "Bound" ELSE chargeCtx)

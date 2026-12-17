@@ -1,0 +1,12 @@
+--- a/TeslaMetagraph.tla
++++ b/TeslaMetagraph.tla
+@@ -94,8 +94,7 @@
+   /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, snapVolt>>
+ 
+ TakeSnapshot ==
+-  /\ phase \in {"Parked", "Driving", "Charging"} /\ conn = "Connected"
+-  /\ BusVolt(contactor) = "High"
++  /\ phase \in {"Waking", "Parked", "Driving", "Charging"} /\ conn = "Connected"
+   /\ snapVolt' = BusVolt(contactor)
+   /\ UNCHANGED <<phase, conn, contactor, episode, ctx, chargeCtx, cache, bindStale, buffered, replayed>>
+ 

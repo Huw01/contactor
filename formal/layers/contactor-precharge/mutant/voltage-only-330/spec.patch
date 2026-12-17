@@ -1,0 +1,11 @@
+--- a/HvContactorPrecharge.tla
++++ b/HvContactorPrecharge.tla
+@@ -110,7 +110,7 @@
+   /\ obsVolt' = bus /\ obsBms' = BmsOf(hvState) /\ obsFresh' = TRUE
+   /\ UNCHANGED <<vars, hvState, bus, load, faultFlag, snapBad, openBad>> /\ Track
+ 
+-SnapGate == obsFresh /\ obsVolt = "Nominal" /\ obsBms \in {"Support", "Active"}
++SnapGate == obsFresh /\ obsVolt = "Nominal"
+ AdmitSnapshot ==
+   /\ conn = "Connected" /\ SnapGate
+   /\ snapBad' = Or(snapBad, [notClosed |-> hvState \notin Closed, lowBus |-> bus # "Nominal"])

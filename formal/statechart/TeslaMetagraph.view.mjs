@@ -25,7 +25,9 @@ export const step = (action, from, to) => {
     case "CarWakes": return "you open the app or the car wakes";
     case "CarFallsAsleep": return "the car falls asleep, parked episode stays open";
     case "ContactorsClose": return "contactors close, parked episode opens or resumes";
-    case "DriverStartsDriving": return "you shift into Drive [parked episode closes, trip opens]";
+    case "DriverStartsDriving": return "you shift into Drive [trip opens; a charge, if one is open, is dropped]";
+    case "ColdStartTrip": return "you shift into Drive with no episode open yet";
+    case "RepeatedChargeFrame": return "another charging frame while already charging";
     case "DriverParks": return "you shift into Park [trip closes, parked episode opens]";
     case "ChargingStarts": return "you plug in and charge starts [charge session opens during the parked episode, which stays open]";
     case "ChargingEnds": return "charge completes or unplugs [charge session closes, parked episode stays open]";

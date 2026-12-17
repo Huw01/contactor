@@ -1,0 +1,11 @@
+--- a/BrakeEconomics.tla
++++ b/BrakeEconomics.tla
+@@ -70,7 +70,7 @@
+        LET s == Classify(o)
+            f == FrictionOf(s, o)
+            c == Counts(s, o)
+-       IN /\ state' = s
++       IN /\ state' = "Bogus"
+           /\ obs' = o
+           /\ friction' = f
+           /\ noise' = IF Bug = "double_count" THEN Residual(o) ELSE Residual(o) - f

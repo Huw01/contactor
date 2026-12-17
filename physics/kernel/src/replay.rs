@@ -495,6 +495,14 @@ fn sample_poly(east: &[f64], north: &[f64], up: &[f64], s: &[f64], dist: f64) ->
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn end_strip_indices(local: &[LocalMeters]) -> Vec<usize> {
+    if local.len() < 2 {
+        return Vec::new();
+    }
+    keep_index(local)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

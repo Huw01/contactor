@@ -1,0 +1,11 @@
+--- a/BrakeEconomics.tla
++++ b/BrakeEconomics.tla
+@@ -72,7 +72,7 @@
+            c == Counts(s, o)
+        IN /\ state' = s
+           /\ obs' = o
+-          /\ friction' = f
++          /\ friction' = -1
+           /\ noise' = IF Bug = "double_count" THEN Residual(o) ELSE Residual(o) - f
+           /\ counted' = c
+           /\ cumWaste' = cumWaste + (IF c THEN f ELSE 0)

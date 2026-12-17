@@ -1,0 +1,11 @@
+--- a/BrakeEconomics.tla
++++ b/BrakeEconomics.tla
+@@ -40,7 +40,7 @@
+ 
+ FrictionOf(s, o) ==
+   IF Bug = "no_threshold" THEN (IF Counts(s, o) THEN Residual(o) ELSE 0)
+-  ELSE IF Bug = "regen_in_friction" /\ s = "PureRegen" THEN o.regen
++  ELSE IF s = "PureRegen" THEN o.regen
+   ELSE IF Counts(s, o) THEN IF Residual(o) > 0 THEN Residual(o) ELSE 0
+   ELSE 0
+ 

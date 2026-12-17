@@ -1,0 +1,14 @@
+--- a/TeslaMetagraph.tla
++++ b/TeslaMetagraph.tla
+@@ -127,10 +127,8 @@
+ DriverParks ==
+   /\ phase = "Driving" /\ conn = "Connected"
+   /\ phase' = "Parked"
+-  /\ episode' = "Park"
+-  /\ ctx' = "Pending"
+   /\ cache' = (IF cache = "None" THEN "None" ELSE "Stale")
+-  /\ UNCHANGED <<conn, contactor, chargeCtx, bindStale, snapVolt, buffered, replayed>>
++  /\ UNCHANGED <<episode, ctx, conn, contactor, chargeCtx, bindStale, snapVolt, buffered, replayed>>
+ 
+ ChargingStarts ==
+   /\ phase = "Parked" /\ conn = "Connected" /\ episode = "Park"

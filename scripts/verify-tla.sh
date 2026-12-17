@@ -21,6 +21,7 @@ done
 want() { [ ${#ONLY[@]} -eq 0 ] && return 0; local x; for x in "${ONLY[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
 
 . "$REPO/scripts/tla-env.sh" || exit 2
+. "$REPO/scripts/tla-mutants.sh"
 JAVA_BIN="$JAVA"
 JV="$("$JAVA_BIN" -version 2>&1 | head -1)"
 echo "java: $JAVA_BIN ($JV)"; echo "jar:  $JAR"; mkdir -p "$OUT"
@@ -36,28 +37,43 @@ tlc() {
   return $rc
 }
 clean_ok() { grep -q 'No error has been found' "$1"; }
-violated() { grep -qE 'is violated|Deadlock reached' "$1"; }
 stats()    { grep -E '^[0-9]+ states generated' "$1" | tail -1; }
 report() {
   if [ "$2" = 0 ]; then printf '  PASS  %-58s %s\n' "$1" "$(stats "$3")"; n_ok=$((n_ok+1))
   else printf '  FAIL  %-58s (log: %s)\n' "$1" "$3"; n_bad=$((n_bad+1)); fail=1; fi
 }
 run_spec() {
-  local name=$1 d=$2 spec=$3 cfg=$4 log m c b w
+  local name=$1 d=$2 spec=$3 cfg=$4 log m b w line kind ename work
   echo "== $name"
   log="$OUT/$name-clean.log"; tlc "$d" "$spec" "$cfg" "$log"; clean_ok "$log"; report "$name clean (expect no error)" $? "$log"
   [ $FULL = 1 ] || return 0
-  for m in "$d"/mutant/*/; do [ -d "$m" ] || continue
-    b=$(basename "$m"); log="$OUT/$name-mutant-$b.log"
-    tlc "$m" "$spec" "$cfg" "$log"; violated "$log"; report "$name mutant $b (expect violation)" $? "$log"
-    for c in "$m"/only-*.cfg; do [ -f "$c" ] || continue
-      w=$(basename "$c" .cfg); log="$OUT/$name-mutant-$b-$w.log"
-      tlc "$m" "$spec" "$w.cfg" "$log"; violated "$log"; report "$name mutant $b / $w (expect violation)" $? "$log"
-    done
+  for m in "$d"/mutant/*/; do
+    [ -d "$m" ] || continue
+    b=$(basename "$m")
+    [ -f "$m/EXPECT" ] && [ -f "$m/spec.patch" ] || { report "$name mutant $b (missing EXPECT or spec.patch)" 1 "$m"; continue; }
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -n "$line" ] || continue
+      kind=${line%% *}; ename=${line#* }
+      work=$(mktemp -d)
+      log="$OUT/$name-mutant-$b-$ename.log"
+      if ! tla_apply_spec "$work" "$d/$spec" "$m/spec.patch" "$spec"; then
+        report "$name mutant $b (patch failed)" 1 "$log"; rm -rf "$work"; continue
+      fi
+      tla_isolated_cfg "$d/$cfg" "$kind" "$ename" "$work/check.cfg"
+      tlc "$work" "$spec" "check.cfg" "$log"
+      tla_hit "$log" "$kind" "$ename"; report "$name mutant $b (expect $ename)" $? "$log"
+      rm -rf "$work"
+    done < "$m/EXPECT"
   done
-  for c in "$d"/witness/*.cfg; do [ -f "$c" ] || continue
-    w=$(basename "$c" .cfg); log="$OUT/$name-witness-$w.log"
-    tlc "$d" "$spec" "witness/$w.cfg" "$log"; violated "$log"; report "$name witness $w (expect branch opens)" $? "$log"
+  for c in "$d"/witness/*.cfg; do
+    [ -f "$c" ] || continue
+    w=$(basename "$c" .cfg)
+    kind=INVARIANT; ename=""
+    if grep -q '^PROPERTY ' "$c"; then kind=PROPERTY; ename=$(awk '/^PROPERTY /{print $2; exit}' "$c"); fi
+    if grep -q '^INVARIANT ' "$c"; then kind=INVARIANT; ename=$(awk '/^INVARIANT /{print $2; exit}' "$c"); fi
+    log="$OUT/$name-witness-$w.log"
+    tlc "$d" "$spec" "witness/$w.cfg" "$log"
+    tla_hit "$log" "$kind" "$ename"; report "$name witness $w (expect $ename)" $? "$log"
   done
 }
 want statechart && run_spec statechart  "$REPO/formal/statechart"                  TeslaMetagraph.tla      TeslaMetagraph.cfg

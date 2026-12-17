@@ -1,0 +1,11 @@
+--- a/BrakeEconomics.tla
++++ b/BrakeEconomics.tla
+@@ -76,7 +76,7 @@
+           /\ noise' = IF Bug = "double_count" THEN Residual(o) ELSE Residual(o) - f
+           /\ counted' = c
+           /\ cumWaste' = cumWaste + (IF c THEN f ELSE 0)
+-          /\ cumCost' = cumCost + (IF c THEN f * RateCents ELSE 0)
++          /\ cumCost' = cumCost + (IF c THEN f ELSE 0)
+           /\ nEvents' = nEvents + 1
+ 
+ Next == Step \/ (nEvents = MaxEvents /\ UNCHANGED vars)

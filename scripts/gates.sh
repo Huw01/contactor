@@ -49,6 +49,7 @@ gate "scripts/check-api-schema.py (fixture)"     python3 scripts/check-api-schem
 gate "scripts/check-public-fixtures.py"         python3 scripts/check-public-fixtures.py
 gate "scripts/verify-insights.sh"                scripts/verify-insights.sh
 gate "scripts/verify-tla.sh --full"              scripts/verify-tla.sh --full
+gate "scripts/verify-lean.sh"                    scripts/verify-lean.sh
 gate "physics/pitot/regen-selftest.sh"           physics/pitot/regen-selftest.sh
 if [ "$PERSONAL" = 1 ] && ! denylist_present; then
   n=$((n+1))
