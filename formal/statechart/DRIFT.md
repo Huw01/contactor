@@ -1,6 +1,6 @@
 # Statechart drift against `ActiveEpisode::step`
 
-Checked against `engine/src/domain.rs` `ActiveEpisode::step` at the commit this branch is based on. The model was updated where it disagreed with the reducer. Product code was left as it is.
+Checked against `engine/src/domain.rs` `ActiveEpisode::step`. The model was updated where it disagreed with the reducer. The breakaway close is now an effect, described under the finding below.
 
 ## Brought into the model
 
