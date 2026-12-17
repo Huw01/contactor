@@ -25,10 +25,6 @@ function near(a, b, eps, msg) {
   if (!(Math.abs(a - b) <= eps)) throw new Error(`${msg}: ${a} vs ${b}`);
 }
 
-function pad(n) {
-  return (n + 3) & ~3;
-}
-
 function glb(json, bin) {
   const jsonBytes = new TextEncoder().encode(JSON.stringify(json));
   const jsonPad = (4 - (jsonBytes.length % 4)) % 4;

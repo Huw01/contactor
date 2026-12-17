@@ -101,7 +101,6 @@ let simTime = 0;
 let duration = 1;
 let series = {};
 let markers = [];
-let detailOpen = false;
 let last = performance.now();
 let cardTimer = 0;
 const smoke = {
@@ -300,7 +299,6 @@ function rotorMat() {
 
 function addRotors(group) {
   const mats = { front: rotorMat(), rear: rotorMat() };
-  const rims = { front: rotorMat(), rear: rotorMat() };
   group.userData.wheels.forEach((w) => {
     const front = !!w.userData.front;
     const od = mm(front ? spec.rotor_front_od_mm : spec.rotor_rear_od_mm);
@@ -312,8 +310,6 @@ function addRotors(group) {
   });
   group.userData.rotorFront = mats.front;
   group.userData.rotorRear = mats.rear;
-  group.userData.rimFront = rims.front;
-  group.userData.rimRear = rims.rear;
 }
 
 function signalMat() {
@@ -598,9 +594,20 @@ async function adoptModel(group) {
   }
 }
 
+function disposeDrawn(obj) {
+  if (!obj) return;
+  scene.remove(obj);
+  obj.traverse((node) => {
+    if (node.geometry) node.geometry.dispose();
+    if (!node.material) return;
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    mats.forEach((m) => m.dispose());
+  });
+}
+
 function clearPath() {
-  if (road) scene.remove(road);
-  if (trail) scene.remove(trail);
+  disposeDrawn(road);
+  disposeDrawn(trail);
   road = null;
   trail = null;
 }
@@ -616,11 +623,12 @@ function buildPath() {
     north.push(at(i, "north_m"));
     up.push(at(i, "up_m"));
   }
+  const half = 3.6;
   road = roadRibbon(THREE, {
     east,
     north,
     up,
-    half: 3.6,
+    half,
     lift: 0.02,
     minSegment: 0.2,
     material: new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.94, metalness: 0, side: THREE.DoubleSide }),
@@ -1170,7 +1178,6 @@ function provenanceBits(interpolated, kind, source) {
 }
 
 function openDetail(sim) {
-  detailOpen = true;
   const { i, u, t } = frameAtSim(sim);
   const panel = document.getElementById("detail");
   panel.classList.add("open");
@@ -1179,7 +1186,6 @@ function openDetail(sim) {
   close.type = "button";
   close.textContent = "Close";
   close.addEventListener("click", () => {
-    detailOpen = false;
     panel.classList.remove("open");
   });
   const h = document.createElement("h2");
@@ -1550,7 +1556,6 @@ function tick(now) {
     ground.position.set(realCar.position.x, realCar.position.y - 0.05, realCar.position.z);
   }
   if (realCar) aimKey(realCar.position);
-  if (cf) cf.hud({ paused: !playing, bench: false });
   renderer.render(scene, camera);
 }
 
