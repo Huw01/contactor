@@ -12,9 +12,13 @@ Fleet Telemetry -> engine ingest -> SQLite (one schema) -> contactor serve -> pa
 
 Pages: `/` Lab, `/drives`, `/cockpit`, `/consumer`, `/wiki`, `/replay`, `/dashcam`.
 
+## Store
+
+`raw_telemetry.db` is the only store (`SCHEMA_SQL` in `engine/src/store.rs`, WAL). Five tables: `samples`, `events`, `state`, `meta`, `weather_cache`. `samples` is one row per vehicle, timestamp, and signal. `VehicleSpeed` and `Odometer` stay in miles until a reader converts them (`engine/src/engine.rs` `MI` is 1.609344). `events` holds records whose kind is not `V`. `state` is the open episode machine as JSON. `meta` holds the log follow offset and `vehicle_key_salt`. `weather_cache` holds Open-Meteo observations. `contactor serve` opens the file `SQLITE_OPEN_READ_ONLY` with `PRAGMA query_only=1`. The ingest open (`--init`, `--follow`, `--stdin`, `--replay-db`) drops a legacy `outbox` table. `PackVoltage` under 200 V stays in `samples` and is not a closed-bus reading (`PackVoltageReading` in `engine/src/domain.rs`). The cockpit graph is the `metagraph` `live.rs` builds from these rows. Column notes and the CLI usage string are in [engine/README.md](engine/README.md).
+
 `physics/kernel` is the longitudinal model. The same crate builds the native tests and the `wasm32` package embedded for `/replay`. `dashcam/` is the MP4 SEI parser. The same crate builds the native CLI and the `wasm32` package for `/dashcam`. `formal/` holds the TLA+ specs (statechart, precharge, brake economics). `physics/pitot/` holds the aero, thermal, and power admission specs. Full TLC is `scripts/verify-tla.sh --full`. Open-Meteo fills `weather_cache`.
 
-Private runtime data (the database, tokens, certs, `.env`) lives under `CONTACTOR_DATA_DIR` (default `~/.contactor`), outside the git checkout.
+Private runtime data (the database, tokens, certs, `.env`) lives outside the git checkout. The directory is `--data-dir`, else `CONTACTOR_DATA_DIR`, else `~/.tesla/telemetry` when that directory already contains `raw_telemetry.db`, else `~/.contactor`, else `./data` when `HOME` is unset.
 
 ## Homes
 
@@ -40,30 +44,10 @@ New code belongs in one of these homes. A new state machine or concurrency proto
 
 ## Gates
 
-`scripts/gates.sh` (`make gates`) runs nine gates. All of them must pass. `make verify-tla` runs gate 8.
-
-| # | Gate | What it proves |
-|---|---|---|
-| 1 | `cargo clippy --all-targets --locked -- -D warnings` | No lint warnings. |
-| 2 | `cargo test --locked` | Engine unit, replay, energy, and integration tests. |
-| 3 | `scripts/verify-kernel.sh` | Kernel and dashcam tests, clippy, and byte-identical wasm packages. |
-| 4 | `scripts/lint-invariants.sh` | Structural invariants, including privacy as the only path. |
-| 5 | `scripts/check-api-schema.py` | The replay fixture matches `dashboard/api/schema.json`. |
-| 6 | `scripts/check-public-fixtures.py` | Public fixtures stay at or under 100 km/h. Replay traces carry no coordinates. |
-| 7 | `scripts/verify-insights.sh` | VIN decoder self-test and every insights pack against the schema. |
-| 8 | `scripts/verify-tla.sh --full` | Every spec holds, every mutant is caught, every witness is reachable. |
-| 9 | `scripts/privacy-guard.sh --all --history` | No VIN, GPS, secret, or personal string in the tree or in any commit. |
-
-Gate 8 needs Java and the sha256-pinned TLA+ tools jar (`make tools WITH_JDK=1`).
+`make gates` runs `scripts/gates.sh`. The ten commands, in order, are the table in [AGENTS.md](AGENTS.md). `make verify-tla` runs `scripts/verify-tla.sh --full` on its own. Gates 8 and 9 need Java and the sha256-pinned TLA+ tools jar (`make tools WITH_JDK=1` installs Temurin 21).
 
 ## Privacy
 
-Snapshot redaction is always on. `/api/health` reports `"privacy": true`.
+Snapshot redaction is always on. `/api/health` reports `"privacy": true`. Rule 4 in [AGENTS.md](AGENTS.md) is the enforced version: salted `vk` plus 12 hex digits, VIN masked to 13 asterisks and at most the last 4 characters, coordinates jittered 1 to 2 km and rounded to 3 decimals, points within 500 m of home dropped. [SECURITY.md](SECURITY.md) is the operator view.
 
-- IDs use the salted vehicle key `vk<12 hex>` from `engine/src/vehicle_key.rs`. A VIN on screen is masked to its last 4 characters.
-- Snapshot coordinates are jittered 1 to 2 km and rounded to 3 decimals. Points within 500 m of home are dropped, and home `Location` nodes are removed. The server checks the body again before it leaves.
-- `source.privacy` and `share_card.privacy.redacted` stay true. The schema pins both.
-- `--privacy` or `PRIVACY_MODE=true` omits lab-map locations on `/api/car`, `/api/charges`, `/api/timeline`, and `/api/drives/{id}/track`. Without the flag, the lab map on localhost can show the newest fix. Snapshot redaction stays on either way.
-- Home for the 500 m geofence is `contactor serve --home lat,lon`. When that flag is absent, home is the most visited place. `--vin` selects the car.
-
-Rule 4 in [AGENTS.md](AGENTS.md) is the enforced version of this model. [SECURITY.md](SECURITY.md) is the operator view.
+`--privacy`, or `PRIVACY_MODE` set to `1`, `true`, `yes`, or `on`, omits lab-map locations on `/api/car`, `/api/charges`, and `/api/timeline`. `/api/drives/{id}/track` then returns 404 `{"error":"location_omitted","reason":"privacy"}`. With the flag off, the lab map on localhost can show the newest fix. Snapshot redaction stays on either way. Home for the 500 m geofence is `contactor serve --home lat,lon`, or the most visited place when that flag is absent. `--vin` selects the car. The civil clock defaults to `America/Toronto` (standard offset -05:00, `north_america` daylight saving). Any other zone is `NAME,±HH:MM,north_america|europe|none` via `--tz` or `CONTACTOR_TZ`. A bare `America/Toronto` is the same default.
