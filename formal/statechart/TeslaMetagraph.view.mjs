@@ -1,4 +1,4 @@
-export const title = "Tesla Model Y telemetry metagraph";
+export const title = "Fleet telemetry episode statechart";
 
 const phaseName = {
   Asleep: "Car asleep",

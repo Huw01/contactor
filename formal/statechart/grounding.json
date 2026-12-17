@@ -1,6 +1,4 @@
 {
-  "generated_at": "2026-12 (TLC run on this spec)",
-  "purpose": "Shared grounding for the 3-candidate /arena 3D Page bake-off: Tesla Fleet Telemetry metagraph statechart.",
   "tlc": {
     "distinct_states": 157,
     "states_generated": 550,
@@ -20,266 +18,17 @@
       "NoDeadlock"
     ],
     "violations": 0,
-    "tlc_version": "TLC2 2026.12.11 (tla2tools.jar), Temurin 21, 1 worker",
-    "result": "Model checking completed. No error has been found.",
-    "spec_vs_code_divergences": 0,
-    "previous": {
-      "distinct_states": 215,
-      "states_generated": 638,
-      "diameter": 15,
-      "note": "pre-refactor spec with parkC/tripC/chargeC and rawVolt, saved in pre-rust/"
-    }
-  },
-  "invariants": {
-    "ValidOpenEpisodes": "episode is one legal ActiveEpisode variant, so a Trip can never coexist with a ParkSession or ChargeSession and a ChargeSession only exists nested in Parked (ChargeSession -[:DURING]-> ParkSession); additionally Drive must switch Parked -> Driving (phase Driving <=> episode Trip), so a Drive that leaves the parked variant in place is caught",
-    "EpisodeMatchesPhase": "open episodes agree with vehicle phase (Driving=Trip only, Charging=ParkSession+ChargeSession, Parked=ParkSession only, Asleep/Waking=none or ParkSession)",
-    "NoStaleContactorVoltage": "BatterySnapshot never stores the open-contactor < 200 V reading; raw ~60 V stays in SQLite only",
-    "EpisodeContextValid": "an episode may open Pending (no GPS fix or weather yet); Place + WeatherObservation bind idempotently once both are fresh for where the car is; never a stale or half-ready context",
-    "ContactorMatchesPhase": "contactors Open iff Asleep/Waking, Closed in Parked/Driving/Charging",
-    "NoDeadlock": "every reachable state has an outgoing step (sleep cycle Parked->Asleep->Waking->Parked included); TLC's default deadlock check"
-  },
-  "model": {
-    "vars": [
-      "phase",
-      "conn",
-      "contactor",
-      "episode",
-      "ctx",
-      "chargeCtx",
-      "cache",
-      "bindStale",
-      "snapVolt",
-      "buffered"
-    ],
-    "actions": [
-      "CarWakes",
-      "LinkComes",
-      "LinkDrops",
-      "ReplayBufferedFrames",
-      "TakeSnapshot",
-      "ContactorsClose",
-      "SeeLocation",
-      "CacheWeather",
-      "BindContext",
-      "DriverStartsDriving",
-      "DriverParks",
-      "ChargingStarts",
-      "ChargingEnds",
-      "ChargeFrameWhileNotParked",
-      "CarFallsAsleep"
-    ],
-    "hidden_in_chart": "ReplayBufferedFrames, TakeSnapshot, SeeLocation, CacheWeather, BindContext, ChargeFrameWhileNotParked (graph-internal or no-ops; they don't change the vehicle-phase label)",
-    "left_out": "WeatherObservation staleness/expiry, multi-vehicle, SQLite replay (--replay-db), micro-trip flagging, charge curve detail, per-episode position tags (collapsed into the Stale cache class to stay under 250 states)",
-    "episode_encoding": "episode in {None, Park, ParkCharge, Trip} mirrors Rust ActiveEpisode (None | Parked { park, charge: Option } | Driving { trip }); ctx is the variant's own episode context (park or trip), chargeCtx is Parked.charge's context, both in {None, Pending, Bound}; cache in {None, Place, PlaceWx, Stale}; bindStale is a ghost that must stay FALSE. rawVolt removed (never read by any invariant).",
-    "rust_mapping": {
-      "None": "ActiveEpisode::None",
-      "Park": "ActiveEpisode::Parked { park: ctx, charge: None }",
-      "ParkCharge": "ActiveEpisode::Parked { park: ctx, charge: Some(chargeCtx) }",
-      "Trip": "ActiveEpisode::Driving { trip: ctx }",
-      "source_note": "No Rust consumer or /swarm structural-audit file was present on the box at refactor time; mapping follows the enum shape given in the task."
-    }
-  },
-  "chart_mmd": "---\ntitle: \"Tesla Model Y telemetry metagraph\"\n---\nstateDiagram-v2\n  state \"Legend\" as legend {\n    lg0: Asleep\n    lg1: Waking\n    lg2: Parked\n    lg3: Driving\n    lg4: Charging\n  }\n  class lg0 tan\n  class lg1 yellow\n  class lg2 blue\n  class lg3 teal\n  class lg4 orange\n  s0: Car asleep\n  s1: Car waking, HV bus still #126;60 V, link down\n  s2: Car waking, HV bus still #126;60 V\n  s3: Parked\n  s4: Charging\n  s5: Driving\n  s6: Parked, link down\n  s7: Charging, link down\n  s8: Driving, link down\n  [*] --> s0\n  s0 --> s1: you open the app or the car wakes\n  s1 --> s2: the car reconnects\n  s2 --> s3: contactors close, parked episode opens or resumes\n  s2 --> s1: the cellular link drops\n  s3 --> s0: the car falls asleep, parked episode stays open\n  s3 --> s4: you plug in and charge starts [charge session opens during the parked episode, which stays open]\n  s3 --> s5: you shift into Drive [parked episode closes, trip opens]\n  s3 --> s6: the cellular link drops\n  s4 --> s3: charge completes or unplugs [charge session closes, parked episode stays open]\n  s4 --> s7: the cellular link drops\n  s5 --> s3: you shift into Park [trip closes, parked episode opens]\n  s5 --> s8: the cellular link drops\n  s6 --> s3: the car reconnects\n  s7 --> s4: the car reconnects\n  s8 --> s5: the car reconnects\n  class s0 tan\n  class s1 yellow\n  class s2 yellow\n  class s3 blue\n  class s4 orange\n  class s5 teal\n  class s6 blue\n  class s7 orange\n  class s8 teal\n",
-  "chart": {
-    "start": "s0",
-    "states": [
-      {
-        "id": "s0",
-        "label": "Car asleep",
-        "color": "tan",
-        "phase": "Asleep",
-        "linkDown": false
-      },
-      {
-        "id": "s1",
-        "label": "Car waking, HV bus still ~60 V, link down",
-        "color": "yellow",
-        "phase": "Waking",
-        "linkDown": true
-      },
-      {
-        "id": "s2",
-        "label": "Car waking, HV bus still ~60 V",
-        "color": "yellow",
-        "phase": "Waking",
-        "linkDown": false
-      },
-      {
-        "id": "s3",
-        "label": "Parked",
-        "color": "blue",
-        "phase": "Parked",
-        "linkDown": false
-      },
-      {
-        "id": "s4",
-        "label": "Charging",
-        "color": "orange",
-        "phase": "Charging",
-        "linkDown": false
-      },
-      {
-        "id": "s5",
-        "label": "Driving",
-        "color": "teal",
-        "phase": "Driving",
-        "linkDown": false
-      },
-      {
-        "id": "s6",
-        "label": "Parked, link down",
-        "color": "blue",
-        "phase": "Parked",
-        "linkDown": true
-      },
-      {
-        "id": "s7",
-        "label": "Charging, link down",
-        "color": "orange",
-        "phase": "Charging",
-        "linkDown": true
-      },
-      {
-        "id": "s8",
-        "label": "Driving, link down",
-        "color": "teal",
-        "phase": "Driving",
-        "linkDown": true
-      }
-    ],
-    "transitions": [
-      {
-        "from": "[*]",
-        "to": "s0",
-        "label": null
-      },
-      {
-        "from": "s0",
-        "to": "s1",
-        "label": "you open the app or the car wakes"
-      },
-      {
-        "from": "s1",
-        "to": "s2",
-        "label": "the car reconnects"
-      },
-      {
-        "from": "s2",
-        "to": "s1",
-        "label": "the cellular link drops"
-      },
-      {
-        "from": "s2",
-        "to": "s3",
-        "label": "contactors close, parked episode opens or resumes"
-      },
-      {
-        "from": "s3",
-        "to": "s0",
-        "label": "the car falls asleep, parked episode stays open"
-      },
-      {
-        "from": "s3",
-        "to": "s4",
-        "label": "you plug in and charge starts [charge session opens]"
-      },
-      {
-        "from": "s3",
-        "to": "s5",
-        "label": "you shift into Drive [parked episode closes, trip opens]"
-      },
-      {
-        "from": "s3",
-        "to": "s6",
-        "label": "the cellular link drops"
-      },
-      {
-        "from": "s4",
-        "to": "s7",
-        "label": "the cellular link drops"
-      },
-      {
-        "from": "s4",
-        "to": "s3",
-        "label": "charge completes or unplugs [charge session closes]"
-      },
-      {
-        "from": "s5",
-        "to": "s8",
-        "label": "the cellular link drops"
-      },
-      {
-        "from": "s5",
-        "to": "s3",
-        "label": "you shift into Park [trip closes, parked episode opens]"
-      },
-      {
-        "from": "s6",
-        "to": "s3",
-        "label": "the car reconnects"
-      },
-      {
-        "from": "s7",
-        "to": "s4",
-        "label": "the car reconnects"
-      },
-      {
-        "from": "s8",
-        "to": "s5",
-        "label": "the car reconnects"
-      }
-    ],
-    "phases": [
-      {
-        "name": "Asleep",
-        "color": "tan",
-        "meaning": "contactors open, link down, ParkSession still open"
-      },
-      {
-        "name": "Waking",
-        "color": "yellow",
-        "meaning": "HV bus ~60 V (contactors open); raw reading kept in SQLite only"
-      },
-      {
-        "name": "Parked",
-        "color": "blue",
-        "meaning": "contactors closed ~360 V, ParkSession open"
-      },
-      {
-        "name": "Driving",
-        "color": "teal",
-        "meaning": "Trip open"
-      },
-      {
-        "name": "Charging",
-        "color": "orange",
-        "meaning": "ChargeSession open"
-      }
-    ]
+    "result": "Model checking completed. No error has been found."
   },
   "live_readings": {
-    "source": "Shape of real Fleet Telemetry frames from one Model Y on a first wake; unrelated readings removed so no car can be identified. Not re-queried by this run.",
     "pack_voltage_v": {
       "open_contactor_on_wake": 60.46,
       "closed_settled": 359.59
-    },
-    "shift_state": "P"
-  },
-  "divergences_from_consumer_py": [],
-  "regeneration_command": "rm -rf ./formal/statechart/out && TLA2TOOLS=./tools/tla2tools.jar JAVA=./tools/jdk/bin/java statechart ./formal/statechart/TeslaMetagraph.tla --config ./formal/statechart/TeslaMetagraph.cfg --view ./formal/statechart/TeslaMetagraph.view.mjs --out ./formal/statechart/out",
-  "files": {
-    "spec": "./formal/statechart/TeslaMetagraph.tla",
-    "cfg": "./formal/statechart/TeslaMetagraph.cfg",
-    "view": "./formal/statechart/TeslaMetagraph.view.mjs",
-    "out": "./formal/statechart/out"
-  },
-  "amber_resolution": {
-    "amber_1_charge_during_park": "Spec now models ParkSession staying open with ChargeSession open DURING it (ValidOpenEpisodes). consumer.py already did this; it now also closes any open ChargeSession before a Trip opens, so Trip never overlaps ChargeSession.",
-    "amber_2_deferred_context": "consumer.py bind_context/backfill_context bind Place + WeatherObservation (MERGE) onto open episodes once GPS/weather arrive; spec models Pending -> Bound via BindContext (EpisodeContextValid). Covered by --self-test cases prefixed \"deferred ctx\"."
+    }
   },
   "mutants": {
     "voltage_guard_removed": {
-      "path": "./formal/statechart/mutant/",
+      "path": "./formal/statechart/mutant/voltage-guard-removed/",
       "violated": "NoStaleContactorVoltage",
       "trace": "Init -> CarWakes -> LinkComes -> TakeSnapshot",
       "depth": 4,
@@ -300,10 +49,5 @@
       "caught": true,
       "mutation": "DriverStartsDriving leaves episode/ctx/chargeCtx unchanged instead of switching to Trip"
     }
-  },
-  "refactor": {
-    "what": "Collapsed parkC/tripC/chargeC into episode + ctx + chargeCtx mirroring Rust ActiveEpisode; removed unused rawVolt; added explicit ChargeFrameWhileNotParked no-op for spurious charging frames while Asleep/Waking/Driving.",
-    "effect": "215 -> 157 distinct states, diameter 15 -> 13, chart unchanged (9 states, 15 arrows), 0 violations.",
-    "backup": "./formal/statechart/pre-rust/"
   }
 }

@@ -1,18 +1,16 @@
-# HV contactor / precharge sub-chart (swarm slice 5/5)
+# HV contactor / precharge sub-chart
 
-Refines Contactor's binary `contactor ∈ {Open, Closed}` into the real HV electrical sub-chart, TLC-checked on top of the
-live `TeslaMetagraph.tla` (`EXTENDS`, loaded with `-DTLA-Library statechart`, never copied).
-Nothing here woke the car or touched the Mac mini. All numbers are `measured` by `bash regen.sh` (exit 0, ~27 s),
-run on 2026-12-12 at about 02:40 ET.
+Refines Contactor's binary `contactor ∈ {Open, Closed}` into the HV electrical sub-chart, TLC-checked on top of
+`TeslaMetagraph.tla` (`EXTENDS`, loaded with `-DTLA-Library formal/statechart`, never copied).
+Numbers below are from `bash formal/layers/contactor-precharge/regen.sh` (exit 0, about 27 s), run on 2026-12-12.
 
 | file | what |
 |---|---|
-| HvContactorPrecharge.tla / .cfg | the layer: 16 invariants (6 Contactor base re-checked + 10 HV) + deadlock check |
+| HvContactorPrecharge.tla / .cfg | the layer: 16 invariants (6 Contactor base re-checked + 10 HV), `BoundIsTerminal`, and the deadlock check |
 | mutant/<name>/ | 7 one-edit corruption mutants (MUTATION.md has the diff), `only-*.cfg` isolate a second invariant |
 | witness/*.cfg | 10 branch / gate witnesses that TLC must violate |
-| regen.sh | clean + mutants + witnesses → logs/summary.tsv, grounding.json, out/chart.mmd; exit 1 on any failure or a chart over 20 states |
+| regen.sh | clean + mutants + witnesses → logs/summary.tsv, out/grounding.json, out/chart.mmd; exit 1 on any failure or a chart over 20 states |
 | project_chart.py | projects TLC's full state graph (dot dump) onto (hvState, bus band) |
-| HvContactorPrecharge.view.mjs | /statechart view (not used by regen: the plugin caps charts at 500 TLC states) |
 
 ## Model
 
@@ -29,9 +27,9 @@ run on 2026-12-12 at about 02:40 ET.
 
 ## Clean run (`measured`)
 
-**No error: 65,465 states generated, 13,219 distinct, depth 28.** 17 checks hold: HTypeOK, ValidOpenEpisodes, EpisodeMatchesPhase,
+**No error: 65,465 states generated, 13,219 distinct, depth 28.** 16 invariants, `BoundIsTerminal`, and the deadlock check hold: HTypeOK, ValidOpenEpisodes, EpisodeMatchesPhase,
 NoStaleContactorVoltage, EpisodeContextValid, ContactorMatchesPhase, RefinesContactor, CloseOnlyAfterPrecharge, ActiveLoadFromClosed,
-NoLoadOffBus, ClosedBusNominal, ActiveLoadMatchesPhase, SnapshotClosedBus, SnapshotNominalVolt, OpenClaimTruthful, WeldBlocksOpenClaim, NoDeadlock.
+NoLoadOffBus, ClosedBusNominal, ActiveLoadMatchesPhase, SnapshotClosedBus, SnapshotNominalVolt, OpenClaimTruthful, WeldBlocksOpenClaim, BoundIsTerminal, NoDeadlock.
 
 Projected chart (`out/chart.mmd`): **13 states, 26 arrows** out of 13,219 TLC states. There is no arrow from Open into
 Main contactors closed. The only way in is `Precharging, 330 V+ → mains close`.
@@ -65,7 +63,7 @@ Main contactors closed. The only way in is `Precharging, 330 V+ → mains close`
 
 ## Findings for the live consumer (`measured` in the model, `inferred` for the car)
 
-1. **The live 200 V rule lets Ramping frames through.** `MIN_PACK_VOLTAGE_V = 200.0` (consumer.py:35, same rule in `contactor`) is exactly
+1. **The live 200 V rule lets Ramping frames through.** `MIN_PACK_VOLTAGE_V` is 200 V in `engine/src/domain.rs`, the same floor as the Ramping band. That is exactly
    mutant `ramping-voltage-admitted-as-nominal`. A frame sampled mid-precharge (200–330 V, mains still open) becomes a closed-bus BatterySnapshot (depth 7).
    Precharge takes well under a second, so this is rare in practice (`guess`), but it can happen.
 2. **Raising the threshold to 330 V isn't enough** (`voltage-only-330`). End-of-precharge and a full weld both read Nominal with the mains not
@@ -78,7 +76,7 @@ Main contactors closed. The only way in is `Precharging, 330 V+ → mains close`
 6. **`BMSState` is not in `config/vehicle-fields.example.json`** (`PackVoltage` is). Adding it is one field, about $0.07/mo (`guess`, in line with the pitot estimate).
    It only changes on HV transitions, so with `delivery_policy` latest it's cheap.
 
-## Grounding: a real wake
+## Voltage pin
 
 | t | PackVoltage | band | model state |
 |---|---|---|---|
@@ -88,7 +86,9 @@ Main contactors closed. The only way in is `Precharging, 330 V+ → mains close`
 Witness `NeverRealWake` (healthy `Open`, fresh Collapsed frame, Waking, ParkSession kept open through sleep) is violated at depth 13.
 BFS's shortest path to it goes through a weld clear, which itself shows that the 60 V frame alone says nothing about weld health.
 
-## Rust, ready for `contactor/src/domain.rs`
+## Gate sketch
+
+Not in the tree. TLC checks `HvContactorPrecharge.tla`. The engine bus floor is `MIN_PACK_VOLTAGE_V` in `engine/src/domain.rs`.
 
 ```rust
 /// DC-link band from PackVoltage. Thresholds match the TLA+ bands.

@@ -40,7 +40,7 @@ for (a, z), acts in edges.items():
         if l: arrows.setdefault((pa, pz), set()).add(l)
 key = lambda p: (ORDER.index(p[0]), list(BAND).index(p[1]))
 ids = {p: "s%d" % i for i, p in enumerate(sorted(proj, key=key))}
-L = ['---', 'title: "Model Y HV contactor / precharge sub-chart (refines Contactor)"', '---', 'stateDiagram-v2']
+L = ['---', 'title: "HV contactor and precharge sub-chart"', '---', 'stateDiagram-v2']
 for p, i in ids.items(): L.append('  %s: %s, %s' % (i, HV[p[0]], BAND[p[1]]))
 for p in init or {("Open", "Collapsed")}: L.append('  [*] --> %s' % ids[p])
 for (a, z), ls in sorted(arrows.items(), key=lambda kv: (key(kv[0][0]), key(kv[0][1]))):
