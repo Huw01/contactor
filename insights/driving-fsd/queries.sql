@@ -25,11 +25,11 @@ CREATE TEMP TABLE qp AS SELECT
   200.0    AS min_bus_v,          -- measured: MIN_PACK_VOLTAGE_V in domain.rs
   1.609344 AS mph_to_kmh,         -- measured: engine.rs MI (VehicleSpeed and Odometer are stored in mph / miles)
   1.0      AS stopped_kmh,        -- guess: MovementKinematics.tla Stopped < 1 km/h
-  15.0     AS creep_kmh,          -- measured: live heading filter in engine.rs uses 15 km/h
+  15.0     AS creep_kmh,          -- this pack's creep floor. City is above it and below highway_kmh
   80.0     AS highway_kmh,        -- guess: MovementKinematics.tla City < 80 <= Highway
   300.0    AS max_step_s,         -- guess: longest gap bridged by zero-order hold
   2000.0   AS mass_kg,            -- guess: physics/pitot/README.md "m ~ 2000 kg + occupants"
-  -18000   AS tz_offset_s,        -- America/Toronto standard time (UTC-5). Use -14400 from March to November (EDT).
+  0        AS tz_offset_s,        -- seconds east of UTC for this vehicle. Set it, DST included. 0 leaves civil time in UTC.
   3.0      AS max_abs_grade_pct;  -- guess: regen/KE queries skip hills (GradeEstimatePercent)
 
 DROP VIEW IF EXISTS temp.v_gear;
@@ -38,7 +38,7 @@ SELECT vin, ts, CASE WHEN txt LIKE 'ShiftState%' THEN substr(txt, 11) ELSE txt E
 FROM samples WHERE name = 'Gear' AND txt IS NOT NULL;
 
 DROP VIEW IF EXISTS temp.v_gear_ev;
-CREATE TEMP VIEW v_gear_ev AS      -- only D/R/P are episode boundaries (Gear::parse in domain.rs ignores N)
+CREATE TEMP VIEW v_gear_ev AS      -- only D/R/P are episode boundaries (Gear::parse accepts N; Neutral is not an episode edge)
 SELECT vin, ts, g, (g <> 'P') AS d,
        LAG(g <> 'P') OVER (PARTITION BY vin ORDER BY ts) AS pd
 FROM v_gear WHERE g IN ('D', 'R', 'P');
@@ -353,7 +353,7 @@ FROM m GROUP BY vin, t0 HAVING SUM(km) >= 1.0 ORDER BY t0;
 -- =================================================================================
 -- [I7b] What one stop per km costs you: least-squares slope across trips.   Ready Today (needs >= 5 trips)
 -- net_wh_per_km = intercept + slope x stops_per_km.  slope = extra Wh/km for each additional stop per km.
--- Mixes in temperature and speed, so read it as a hint; [I7c] gives the trip-level view with weather.
+-- Mixes in temperature and speed, so read it as a hint next to [I7a].
 -- Gate: v_step (Trip + closed bus + D).
 -- =================================================================================
 WITH m AS (

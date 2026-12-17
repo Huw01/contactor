@@ -1,31 +1,29 @@
 # Ops / Cost / Anomaly insights (Insights Team 4/4)
 
-Read-only, zero-wake. Nothing here calls the Tesla API, touches the Mac mini, or needs a secret.
+Read-only, zero-wake. Nothing here calls the Tesla API or needs a secret.
 Labels: **measured** = read from code or run on the temp DB, **inferred** = follows from it, **guess** = tunable prior.
 
 | file | what |
 |---|---|
 | queries.sql | 21 SQLite queries against the raw store (store.rs SCHEMA_SQL) |
-| verify.py, verify.log | the check below. Run: python3 verify.py (exit 0 = PASS) |
+| verify.py | the check below. Run: `python3 insights/ops-anomalies/verify.py` (exit 0 = PASS) |
 
 ## What the schema can and cannot see (measured, store.rs + engine.rs)
 
 - SQLite holds CreatedAt (`samples.ts` / `events.ts`), IsResend (`samples.resend`), connectivity events (`events.kind='connectivity'`), raw PackVoltage, and the open episode in `state`.
 - `contactor serve` rebuilds Trip, ParkSession, ChargeSession, Place, and weather nodes from `samples` and `weather_cache`.
-- Not stored anywhere today: arrival time of a frame, BMSState, a REST-call ledger. Those are tagged `[Needs Schema/Field Addition: ...]` in the files.
+- `samples.recv_ts` is the time a row was stored. These queries group by CreatedAt (`samples.ts`). BMSState and a REST-call ledger are still absent and tagged `[Needs Schema/Field Addition: ...]`.
 - An overnight park stays open until the next drive. The morning soak query reads SQLite (B2).
 
 ## TLC predicates every query enforces
 
 | predicate | rule | where |
 |---|---|---|
-| Bus bands (HvContactorPrecharge, BusBand) | <200 V Collapsed/open, 200-330 V Ramping, >=330 V Nominal | S1d, S2*, S3c, B1, B2, B4, C2*, C4e |
+| Bus bands (HvContactorPrecharge, BusBand) | <200 V Collapsed/open, 200-330 V Ramping, >=330 V Nominal | S1d, S2*, S3c, B1, B2, B4 |
 | Ramp is not load sag | a 200-330 V frame counts as precharge only at \|PackCurrent\| < 20 A (LFP sags under load, inferred) | S2b, S2c |
-| SnapshotClosedBus | brick spread / capacity trends only from pack_voltage_v >= 330 | C2b, C4e |
 | ContactorMatchesPhase / NoStaleContactorVoltage | open bus never coexists with speed > 1 or charging power > 0 | S2d, B4 |
-| ValidOpenEpisodes / EpisodeMatchesPhase | no Trip+Park open together, Charge needs Park, closed Trip/Park do not overlap | S3e, C6a, C6b, C6c |
-| EpisodeContextValid | open episode pending Place/weather longer than 300 s retry is a backlog | C3b |
-| PassiveSoakIsPassive | drain only with no charging and no drive in the window | B2, C4d, B2b |
+| ValidOpenEpisodes / EpisodeMatchesPhase | no Trip+Park open together, Charge needs Park, a Trip open longer than 12 h is stuck | S3e |
+| PassiveSoakIs passive | drain only with no charging and no drive in the window | B2 |
 | Offline buffer (IsResend, CreatedAt) | gaps measured on live frames, covered by resend rows or not, sleep excluded by bus < 200 V | S3c, S3d |
 
 ## Catalog
@@ -42,26 +40,23 @@ Status: **Ready Today** = runs on data the consumer already writes. **Needs Fiel
 | S2b | Precharge ramp events with duration and SLOW / UNOBSERVED / OK verdict | 1 wake | Ready Today |
 | S2c | Aborted or stalled precharge | 1 event | Ready Today |
 | S2d | Impossible frames: open bus while moving or charging | 1 event | Ready Today |
-| S2e, C2c | BMSState Fault / Weld flags | field 160 streaming | Needs Field Addition: BMSState (C2c also BatterySnapshot.bms_state) |
-| S3b, C3a | Disconnect hotspots on the place grid (`loc-%.3f_%.3f`), joined with parking context | 3 drops per cell | Ready Today |
+| S2e | BMSState Fault / Weld flags | field 160 streaming | Needs Field Addition: BMSState |
+| S3b | Disconnect hotspots on the place grid (`loc-%.3f_%.3f`) | 3 drops per cell | Ready Today |
 | S3c | CreatedAt gap detector: sleep vs recovered_by_resend vs partial_overflow_suspect vs silent_hole | 1 gap | Ready Today |
-| S3d | IsResend bursts per hour. Latency needs recv_ts | resend rows | Ready Today (latency: Needs Schema/Field Addition: samples.recv_ts) |
-| S3e, C6a-C6d, C3b | Un-flushed write proxies: illegal open episodes, stuck trip, overdue snapshot, orphan charge, broken chain, unbound context | state table / graph | Ready Today (true outbox backlog: Needs Schema/Field Addition: outbox table) |
-| S3f | Log-follow cursor to compare with the file on the Mac mini (rotation exposure) | meta row | Ready Today |
+| S3d | IsResend bursts per hour of CreatedAt. `recv_ts` is stored; this query does not report latency | resend rows | Ready Today |
+| S3e | Open-episode proxies: trip and park both open, charge without park, trip stuck open | state table | Ready Today |
+| S3f | Log-follow cursor (byte offset the follower resumes from) | meta row | Ready Today |
 | S4a, S4b | Exact OTA moments from raw Version, and signal / open-bus volume 7 d before vs after | 1 OTA, 7 d after | Ready Today |
-| C4a-C4f | Firmware A/B: trips, Wh/km per 5 C band, OTA delta, phantom drain per band, brick spread and capacity per SoC band, FSD share | 5+ trips per version per band | Ready Today |
-| C2a, C2b | HV band of every snapshot by trigger; snapshots carrying a spread on a non-nominal bus | snapshots | Ready Today |
 | B1 | Morning 1/4: SoC, range km, cabin and outside temp, HV band, each with age | any data | Ready Today |
-| B2 + B2b | Morning 2/4: overnight passive soak (21:00 local to now) vs 30-day baseline | 1 night | Ready Today |
-| B3 | Morning 3/4: yesterday's trips vs same-route and same-temperature baseline | 3 prior same-route trips | The graph query was removed. Use the dashboard physics trips. |
+| B2 | Morning 2/4: passive soak from 21:00 at `tz_offset_s` to now | 1 night | Ready Today |
 | B4 | Morning 4/4: one-shot anomaly sweep, 24 h, returns all_clear when quiet | any | Ready Today |
 
 Morning Brief pack = B1, B2, and B4, all SQL. None wake the car.
 
-## Verification (measured, ran 2026-12-12 in America/Toronto)
+## Verification (measured)
 
-- SQLite 3.46.1, temp DB built from store.rs SCHEMA_SQL (regex-extracted, not retyped).
-- 21/21 SQLite queries execute on an empty DB and on a seeded DB (59 checks, 0 FAIL, exit 0, see verify.log).
+- Temp DB built from store.rs SCHEMA_SQL (regex-extracted, not retyped).
+- 21/21 SQLite queries execute on an empty DB and on a seeded DB (59 checks, exit 0).
 - The seeded DB is synthetic and shaped like the live feed (day-one wake 60.46 V to 359.59 V, resend bursts, cellular/wifi/blank-interface connectivity, firmware change). Each detection is asserted, e.g. S2b measures the ramp as 4 s, S2c finds the aborted precharge, S3c yields all four gap verdicts, B2 computes a 0.4 kWh drain.
 - S2e is shown to return 0 rows today and exactly 1 once a BMSState=Fault sample is inserted.
 - All SQL is read-only (checked by regex).
@@ -74,6 +69,5 @@ $1 per 150,000 streamed signals is the pitot README's number. developer.tesla.co
 
 - Fleet Telemetry sends on change, so quiet is not always loss. S3c uses the bus band to separate sleep from holes; silent_hole can still be a consumer or logger outage, not Tesla (inferred).
 - samples is INSERT OR IGNORE, so duplicate resends vanish and signal counts undercount billed signals (inferred).
-- The 330 V line is a Contactor-layer rule, not something the car reports. Until BMSState is streamed, S2b/S2c verdicts are voltage-only (ARCHITECTURE.md F2).
-- FirmwareVersion.first_seen_at lags the real install by up to 6 h (snapshot cadence). S4a gives the exact moment.
-- Firmware A/B is only fair inside the same temperature band; winter swings dwarf any OTA effect (inferred).
+- The 330 V line is a TLC band, not something the car reports. Until BMSState is streamed, S2b/S2c verdicts are voltage-only.
+- S4a reads the Version sample, so the OTA moment is the first stored frame of the new version.

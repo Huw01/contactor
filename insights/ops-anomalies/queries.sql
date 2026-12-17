@@ -1,30 +1,29 @@
 -- queries.sql — Ops / Cost / Anomaly insights for Contactor's SQLite raw store (READ-ONLY, zero-wake).
 -- Schema: engine/src/store.rs SCHEMA_SQL
---   samples(vin, ts, name, num, txt, lat, lon, resend)  PK(vin,ts,name); ts = Fleet Telemetry CreatedAt (unix s); resend = IsResend
+--   samples(vin, ts, name, num, txt, lat, lon, resend, recv_ts)  PK(vin,ts,name); ts = Fleet Telemetry CreatedAt (unix s); resend = IsResend; recv_ts = when the row was stored
 --   events(id, vin, ts, kind, body)   kind = metadata.txtype: 'connectivity' | 'errors' | 'alerts'; body = JSON (Python json.dumps layout)
---   state(vin, body)   per-VIN JSON: gear, trip/park/charge {id,start,...}, last_snapshot, charge_state
+--   state(vin, body)   per-VIN JSON: gear, trip/park/charge {id,start,...}, charge_state
 --   meta(k, v)         'follow:<path>' = log byte offset
--- There is NO received-at column and NO CreatedAt column: ts IS CreatedAt. Resend LATENCY is therefore not computable
---   [Needs Schema/Field Addition: samples.recv_ts]. Outbox backlog is not computable
---   [Needs Schema/Field Addition: outbox table (ARCHITECTURE.md F4)].
+-- ts is CreatedAt. These queries group by ts. migrate drops a legacy outbox table; there is no live outbox.
+-- Civil time uses tz_offset_s (seconds east of UTC, DST included) in each query that prints a local clock. 0 keeps UTC.
 -- Claim labels: measured = read from code / run on the temp DB; inferred = follows from it; guess = tunable prior.
 -- TLC voltage bands used everywhere (HvContactorPrecharge.tla, BusBand): num < 200 Collapsed/open bus | 200 <= num < 330 Ramping | num >= 330 Nominal.
---   Live code only knows < 200 (domain.rs MIN_PACK_VOLTAGE_V). The 330 line is a Contactor-layer guess until BMSState (field 160) is streamed.
+--   Live code only knows < 200 (domain.rs MIN_PACK_VOLTAGE_V). The 330 line is the TLC ramping ceiling until BMSState (field 160) is streamed.
 -- Each query starts at a "-- ==== ID | title | status" marker so verify.py can split and run them one by one.
 -- Tunable priors are the numbers in the first CTE of each query (all guess).
 
 -- ==== S1a | Monthly Fleet Telemetry signal bill vs the $10 credit (month-end projection) | Ready Today
 -- Gate: counts every stored signal row, split live vs IsResend; projects the open month linearly. $/signal is a guess (1 USD per 150,000, pitot README).
-WITH p AS (SELECT 1.0/150000.0 AS usd_per_signal, 10.0 AS credit_usd, CAST(strftime('%s','now') AS INTEGER) AS now_ts),
+WITH p AS (SELECT 0 AS tz_offset_s, 1.0/150000.0 AS usd_per_signal, 10.0 AS credit_usd, CAST(strftime('%s','now') AS INTEGER) AS now_ts),
 m AS (
-  SELECT strftime('%Y-%m', ts, 'unixepoch', 'localtime') AS month,
+  SELECT strftime('%Y-%m', ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS month,
          COUNT(*) AS signals, COALESCE(SUM(resend),0) AS resend_signals, COUNT(DISTINCT ts) AS frames
   FROM samples GROUP BY 1),
 x AS (
   SELECT m.*, p.usd_per_signal, p.credit_usd,
          (p.now_ts - CAST(strftime('%s', m.month || '-01 00:00:00', 'utc') AS INTEGER)) / 86400.0 AS elapsed_days,
          CAST(strftime('%d', date(m.month || '-01', '+1 month', '-1 day')) AS INTEGER) AS days_in_month,
-         (m.month = strftime('%Y-%m', p.now_ts, 'unixepoch', 'localtime')) AS is_open_month
+         (m.month = strftime('%Y-%m', p.now_ts + (SELECT tz_offset_s FROM p), 'unixepoch')) AS is_open_month
   FROM m, p)
 SELECT month, signals, resend_signals, frames,
        ROUND(signals * usd_per_signal, 3) AS est_usd_so_far,
@@ -50,7 +49,8 @@ GROUP BY s.name ORDER BY signals DESC LIMIT 15;
 -- ==== S1c | Link sessions per local day by interface: CONNECTED -> DISCONNECTED (zero-length blips and short wakes) | Ready Today
 -- Gate: events.kind='connectivity' only; ts is CreatedAt (integer seconds, selftest.rs). A CONNECTED with no later DISCONNECTED is an open session.
 -- Short = under 120 s (guess). Blip = 5 s or less (fixture line 7/8: CONNECTED+DISCONNECTED at the same second with empty NetworkInterface).
-WITH ev AS (
+WITH p AS (SELECT 0 AS tz_offset_s),
+ev AS (
   SELECT id, vin, ts, json_extract(body,'$.Status') AS st, COALESCE(json_extract(body,'$.NetworkInterface'),'') AS ni
   FROM events WHERE kind='connectivity' AND json_valid(body)),
 nx AS (
@@ -61,7 +61,7 @@ nx AS (
 ses AS (
   SELECT vin, ts AS t0, ni, CASE WHEN next_st = 'DISCONNECTED' THEN next_ts END AS t1
   FROM nx WHERE st = 'CONNECTED')
-SELECT date(t0,'unixepoch','localtime') AS day, CASE WHEN ni='' THEN '(blank)' ELSE ni END AS interface,
+SELECT date(t0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS day, CASE WHEN ni='' THEN '(blank)' ELSE ni END AS interface,
        COUNT(*) AS sessions,
        SUM(t1 IS NULL) AS open_or_unpaired,
        SUM(t1 IS NOT NULL AND t1 - t0 <= 5) AS blips_le_5s,
@@ -75,7 +75,7 @@ FROM ses GROUP BY 1, 2 ORDER BY 1 DESC, 2;
 -- purpose: drive (Gear D/R in window) | charge (Charging state) | precondition (PreconditioningEnabled=1) | idle_short_wake (none of those).
 -- Contactor makes no Fleet REST calls (the engine calls Open-Meteo only), so wakes_ours = 0 measured; these are car-initiated wakes.
 -- [Needs Schema/Field Addition: events kind='api_call' ledger] to split future command/wake REST calls from car-side wakes.
-WITH p AS (SELECT 1800 AS gap_s, 120 AS first_v_s, 1200 AS purpose_s, 0.02 AS usd_per_wake),
+WITH p AS (SELECT 0 AS tz_offset_s, 1800 AS gap_s, 120 AS first_v_s, 1200 AS purpose_s, 0.02 AS usd_per_wake),
 f AS (SELECT DISTINCT vin, ts FROM samples WHERE resend = 0),
 g AS (SELECT f.vin, f.ts,
              CASE WHEN LAG(f.ts) OVER (PARTITION BY f.vin ORDER BY f.ts) IS NULL
@@ -91,7 +91,7 @@ w AS (
     EXISTS (SELECT 1 FROM samples s WHERE s.vin = aw.vin AND s.name IN ('DetailedChargeState','ChargeState') AND s.txt LIKE '%Charging%' AND s.ts BETWEEN aw.t0 AND aw.t1) AS charged,
     EXISTS (SELECT 1 FROM samples s WHERE s.vin = aw.vin AND s.name = 'PreconditioningEnabled' AND s.num = 1 AND s.ts BETWEEN aw.t0 AND aw.t1) AS preheated
   FROM aw, p)
-SELECT date(t0,'unixepoch','localtime') AS day, datetime(t0,'unixepoch','localtime') AS wake_local,
+SELECT date(t0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS day, datetime(t0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS wake_local,
        ROUND(first_v, 2) AS first_pack_v, (nominal_ts - t0) AS s_to_nominal, (t1 - t0) AS awake_s, frames,
        CASE WHEN drove THEN 'drive' WHEN charged THEN 'charge' WHEN preheated THEN 'precondition' ELSE 'idle_short_wake' END AS purpose,
        CASE WHEN NOT drove AND NOT charged AND NOT preheated THEN p.usd_per_wake ELSE 0 END AS if_ours_usd
@@ -101,7 +101,7 @@ ORDER BY t0 DESC LIMIT 100;
 
 -- ==== S1e | Wake-tax roll-up per local day (feeds the monthly summary) | Ready Today
 -- Same gate as S1d, aggregated. wakes_ours is hard 0 (no REST client in contactor); idle_short_wakes are the ones to explain (sentry, phone key, app polling, OTA).
-WITH p AS (SELECT 1800 AS gap_s, 120 AS first_v_s, 1200 AS purpose_s),
+WITH p AS (SELECT 0 AS tz_offset_s, 1800 AS gap_s, 120 AS first_v_s, 1200 AS purpose_s),
 f AS (SELECT DISTINCT vin, ts FROM samples WHERE resend = 0),
 g AS (SELECT f.vin, f.ts,
              CASE WHEN LAG(f.ts) OVER (PARTITION BY f.vin ORDER BY f.ts) IS NULL
@@ -116,7 +116,7 @@ w AS (
     EXISTS (SELECT 1 FROM samples s WHERE s.vin = aw.vin AND s.name IN ('DetailedChargeState','ChargeState') AND s.txt LIKE '%Charging%' AND s.ts BETWEEN aw.t0 AND aw.t1) AS charged,
     EXISTS (SELECT 1 FROM samples s WHERE s.vin = aw.vin AND s.name = 'PreconditioningEnabled' AND s.num = 1 AND s.ts BETWEEN aw.t0 AND aw.t1) AS preheated
   FROM aw, p)
-SELECT date(t0,'unixepoch','localtime') AS day, COUNT(*) AS car_wakes, 0 AS wakes_ours,
+SELECT date(t0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS day, COUNT(*) AS car_wakes, 0 AS wakes_ours,
        SUM(NOT drove AND NOT charged AND NOT preheated) AS idle_short_wakes,
        ROUND(SUM(t1 - t0) / 60.0, 1) AS awake_min
 FROM w WHERE first_v IS NOT NULL AND first_v < 200
@@ -124,8 +124,9 @@ GROUP BY 1 ORDER BY 1 DESC;
 
 -- ==== S2a | PackVoltage band histogram per day (Collapsed < 200 / Ramping 200-330 / Nominal >= 330) | Ready Today
 -- Gate (TLC bands). ramp_frames are the readings live engine.rs would treat as a CLOSED bus (>= 200 V) but TLC (HvContactorPrecharge) proves are unsafe: live_leak_frames.
-WITH b AS (
-  SELECT date(ts,'unixepoch','localtime') AS day, num, resend FROM samples WHERE name = 'PackVoltage' AND num IS NOT NULL)
+WITH p AS (SELECT 0 AS tz_offset_s),
+b AS (
+  SELECT date(ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS day, num, resend FROM samples WHERE name = 'PackVoltage' AND num IS NOT NULL)
 SELECT day, COUNT(*) AS readings,
        SUM(num < 200) AS open_bus_lt200,
        SUM(num >= 200 AND num < 330) AS ramp_200_330,
@@ -139,7 +140,7 @@ FROM b GROUP BY day ORDER BY day DESC LIMIT 30;
 -- Gate (TLC): a closing = first reading >= 330 after a reading < 330. Ramp start = last reading < 200 before it. Ramp frames only count while |PackCurrent| < 20 A
 -- (latest PackCurrent in the 10 s before the frame; precharge draws ~0 A; a 200-330 V reading under load is LFP voltage sag, not precharge, inferred). ramp_s is bounded by the PackVoltage streaming interval (v_interval_s).
 -- SLOW if ramp_s > 30 s (guess). UNOBSERVED if the bus jumped open -> nominal between two samples (sampling too coarse to see the ramp; normal for slow intervals).
-WITH p AS (SELECT 30 AS slow_s, 20.0 AS load_a),
+WITH p AS (SELECT 0 AS tz_offset_s, 30 AS slow_s, 20.0 AS load_a),
 v AS (
   SELECT vin, ts, num, resend,
          LAG(num) OVER w AS prev_num, LAG(ts) OVER w AS prev_ts
@@ -149,7 +150,7 @@ c AS (
   SELECT v.*, 
     (SELECT MAX(s.ts) FROM samples s WHERE s.vin = v.vin AND s.name = 'PackVoltage' AND s.ts < v.ts AND s.num < 200) AS open_ts
   FROM v WHERE num >= 330 AND prev_num IS NOT NULL AND prev_num < 330)
-SELECT datetime(c.ts,'unixepoch','localtime') AS closed_local, ROUND(c.prev_num, 2) AS prev_v, ROUND(c.num, 2) AS nominal_v,
+SELECT datetime(c.ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS closed_local, ROUND(c.prev_num, 2) AS prev_v, ROUND(c.num, 2) AS nominal_v,
        c.ts - c.open_ts AS ramp_s, c.ts - c.prev_ts AS v_interval_s,
        (SELECT COUNT(*) FROM samples s WHERE s.vin = c.vin AND s.name = 'PackVoltage' AND s.ts > COALESCE(c.open_ts, 0) AND s.ts < c.ts AND s.num >= 200 AND s.num < 330
           AND ABS(COALESCE((SELECT i.num FROM samples i WHERE i.vin = s.vin AND i.name = 'PackCurrent' AND i.ts BETWEEN s.ts - 10 AND s.ts ORDER BY i.ts DESC LIMIT 1), 0)) < p.load_a) AS ramp_frames,
@@ -163,13 +164,13 @@ FROM c, p ORDER BY c.ts DESC LIMIT 100;
 -- ==== S2c | Stuck / aborted precharge: 200-330 V at ~0 A that never reaches 330 V | Ready Today
 -- Gate (TLC): Ramping frame (200 <= V < 330, |I| < 20 A) whose NEXT PackVoltage reading is < 200 V or > 10 min later while still < 330 V.
 -- Candidate for contactor fault, pre-charge resistor/time-out, or a wake aborted by the car (inferred).
-WITH p AS (SELECT 600 AS stale_s, 20.0 AS load_a),
+WITH p AS (SELECT 0 AS tz_offset_s, 600 AS stale_s, 20.0 AS load_a),
 v AS (
   SELECT vin, ts, num,
          LEAD(num) OVER w AS next_num, LEAD(ts) OVER w AS next_ts
   FROM samples WHERE name = 'PackVoltage' AND num IS NOT NULL
   WINDOW w AS (PARTITION BY vin ORDER BY ts))
-SELECT datetime(v.ts,'unixepoch','localtime') AS ramp_local, ROUND(v.num, 2) AS ramp_v,
+SELECT datetime(v.ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS ramp_local, ROUND(v.num, 2) AS ramp_v,
        ROUND(v.next_num, 2) AS next_v, v.next_ts - v.ts AS next_after_s,
        CASE WHEN v.next_num IS NULL THEN 'NO_NEXT_READING' WHEN v.next_num < 200 THEN 'FELL_BACK_TO_OPEN' ELSE 'STALLED_IN_RAMP' END AS verdict
 FROM v, p
@@ -181,8 +182,8 @@ ORDER BY v.ts DESC LIMIT 100;
 -- ==== S2d | Impossible-state frames: open bus (< 200 V) while moving or charging | Ready Today
 -- Gate (TLC ContactorMatchesPhase / NoStaleContactorVoltage): Collapsed bus cannot coexist with VehicleSpeed > 1 or Charging power > 0. Uses the latest value within 30 s / 60 s.
 -- Either a bad frame, stale latched speed/power (the latching the pitot layer warns about), or a real contactor event. Triage by resend flag.
-WITH p AS (SELECT 30 AS speed_s, 60 AS chg_s)
-SELECT datetime(v.ts,'unixepoch','localtime') AS at_local, ROUND(v.num, 2) AS pack_v, v.resend,
+WITH p AS (SELECT 0 AS tz_offset_s, 30 AS speed_s, 60 AS chg_s)
+SELECT datetime(v.ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS at_local, ROUND(v.num, 2) AS pack_v, v.resend,
        (SELECT s.num FROM samples s WHERE s.vin = v.vin AND s.name = 'VehicleSpeed' AND s.ts BETWEEN v.ts - p.speed_s AND v.ts ORDER BY s.ts DESC LIMIT 1) AS speed_mph,
        (SELECT MAX(s.num) FROM samples s WHERE s.vin = v.vin AND s.name IN ('DCChargingPower','ACChargingPower') AND s.ts BETWEEN v.ts - p.chg_s AND v.ts) AS charge_kw,
        CASE WHEN (SELECT s.num FROM samples s WHERE s.vin = v.vin AND s.name = 'VehicleSpeed' AND s.ts BETWEEN v.ts - p.speed_s AND v.ts ORDER BY s.ts DESC LIMIT 1) > 1 THEN 'OPEN_BUS_WHILE_MOVING' ELSE 'OPEN_BUS_WHILE_CHARGING' END AS verdict
@@ -193,23 +194,25 @@ WHERE v.name = 'PackVoltage' AND v.num < 200
 ORDER BY v.ts DESC LIMIT 100;
 
 -- ==== S2e | BMSState fault / weld flags | Needs Field Addition
--- [Needs Schema/Field Addition: BMSState] (Fleet Telemetry field 160, not in the 47 configured fields; ~$0.07/mo guess per ARCHITECTURE.md).
+-- [Needs Schema/Field Addition: BMSState] (Fleet Telemetry field 160, not in the 47 configured fields).
 -- Returns 0 rows today (measured: the name does not exist). Value strings are inferred from the proto enum; LIKE keeps it tolerant of the prefix.
 -- Gate: a Fault/Weld BMSState overrides any voltage reading (HvVerdict: (Weld|Fault, _) -> Fault).
-SELECT datetime(ts,'unixepoch','localtime') AS at_local, txt AS bms_state,
+WITH p AS (SELECT 0 AS tz_offset_s)
+SELECT datetime(ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS at_local, txt AS bms_state,
        (SELECT s.num FROM samples s WHERE s.vin = b.vin AND s.name = 'PackVoltage' AND s.ts <= b.ts ORDER BY s.ts DESC LIMIT 1) AS last_pack_v
 FROM samples b WHERE b.name = 'BMSState' AND (b.txt LIKE '%Fault%' OR b.txt LIKE '%Weld%')
 ORDER BY ts DESC LIMIT 100;
 
 -- ==== S3a | Link quality per local day by interface, with open sessions | Ready Today
 -- Same gate as S1c; additionally the fraction of the day the link was up per interface (connected_min / 1440).
-WITH ev AS (
+WITH p AS (SELECT 0 AS tz_offset_s),
+ev AS (
   SELECT id, vin, ts, json_extract(body,'$.Status') AS st, COALESCE(json_extract(body,'$.NetworkInterface'),'') AS ni
   FROM events WHERE kind='connectivity' AND json_valid(body)),
 nx AS (
   SELECT vin, ts, st, ni, LEAD(st) OVER (PARTITION BY vin ORDER BY ts, id) AS next_st, LEAD(ts) OVER (PARTITION BY vin ORDER BY ts, id) AS next_ts FROM ev),
 ses AS (SELECT vin, ts AS t0, ni, CASE WHEN next_st='DISCONNECTED' THEN next_ts END AS t1 FROM nx WHERE st='CONNECTED')
-SELECT date(t0,'unixepoch','localtime') AS day,
+SELECT date(t0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS day,
        SUM(ni='cellular') AS cellular_sessions, SUM(ni='wifi') AS wifi_sessions, SUM(ni NOT IN ('cellular','wifi')) AS other_or_blank,
        ROUND(SUM(CASE WHEN ni='cellular' THEN COALESCE(t1-t0,0) ELSE 0 END)/60.0,1) AS cellular_min,
        ROUND(SUM(CASE WHEN ni='wifi' THEN COALESCE(t1-t0,0) ELSE 0 END)/60.0,1) AS wifi_min,
@@ -220,7 +223,8 @@ FROM ses GROUP BY 1 ORDER BY 1 DESC LIMIT 30;
 -- Gate: each DISCONNECTED is placed at the last Location sample within 15 min before it (never an old latched fix). place_id uses the exact engine format
 -- place_id is 'loc-%.3f_%.3f' (domain.rs place_id), the same id contactor serve puts on Location nodes. Interface = the interface of the CONNECTED that opened the session (blank on DISCONNECTED rows).
 -- Need >= 3 drops per cell before reading anything into it (guess).
-WITH ev AS (
+WITH p AS (SELECT 0 AS tz_offset_s),
+ev AS (
   SELECT id, vin, ts, json_extract(body,'$.Status') AS st, COALESCE(json_extract(body,'$.NetworkInterface'),'') AS ni
   FROM events WHERE kind='connectivity' AND json_valid(body)),
 nx AS (
@@ -233,7 +237,7 @@ loc AS (
   FROM d)
 SELECT 'loc-' || printf('%.3f', lat) || '_' || printf('%.3f', lon) AS place_id,
        COUNT(*) AS drops, SUM(ni='cellular') AS on_cellular, SUM(ni='wifi') AS on_wifi, SUM(ni NOT IN ('cellular','wifi')) AS on_blank,
-       datetime(MAX(ts),'unixepoch','localtime') AS last_drop_local,
+       datetime(MAX(ts) + (SELECT tz_offset_s FROM p), 'unixepoch') AS last_drop_local,
        CASE WHEN COUNT(*) >= 3 THEN 'HOTSPOT' ELSE 'watch' END AS verdict
 FROM loc WHERE lat IS NOT NULL GROUP BY 1 ORDER BY drops DESC LIMIT 25;
 
@@ -242,7 +246,7 @@ FROM loc WHERE lat IS NOT NULL GROUP BY 1 ORDER BY drops DESC LIMIT 25;
 -- recovered = IsResend rows with CreatedAt inside the gap cover >= 80% of it. partial_overflow_suspect = a DISCONNECTED inside the gap but resend covers < 80% (buffer overflow proxy).
 -- silent_hole = bus was Nominal (>= 330 V) at gap start, no DISCONNECTED inside, no resends: link looked up but data vanished (logger/consumer outage or Tesla-side loss).
 -- Min gap 300 s (guess). Caveat (inferred): Fleet Telemetry sends on change, so a parked static car has natural quiet; the bus gate removes most of it.
-WITH p AS (SELECT 300 AS min_gap_s, 0.8 AS cover),
+WITH p AS (SELECT 0 AS tz_offset_s, 300 AS min_gap_s, 0.8 AS cover),
 f AS (SELECT DISTINCT vin, ts FROM samples WHERE resend = 0),
 gp AS (SELECT vin, LAG(ts) OVER (PARTITION BY vin ORDER BY ts) AS g0, ts AS g1 FROM f),
 gaps AS (SELECT gp.vin, g0, g1, g1 - g0 AS len_s FROM gp, p WHERE g0 IS NOT NULL AND g1 - g0 >= p.min_gap_s),
@@ -253,7 +257,7 @@ x AS (
     (SELECT MAX(s.ts) - MIN(s.ts) FROM samples s WHERE s.vin = gaps.vin AND s.resend = 1 AND s.ts > gaps.g0 AND s.ts < gaps.g1) AS resend_span_s,
     (SELECT COUNT(*) FROM events e WHERE e.vin = gaps.vin AND e.kind = 'connectivity' AND e.ts BETWEEN gaps.g0 AND gaps.g1 AND json_extract(e.body,'$.Status') = 'DISCONNECTED') AS disconnects
   FROM gaps)
-SELECT datetime(g0,'unixepoch','localtime') AS gap_start_local, len_s, ROUND(bus_v, 1) AS bus_v_at_start, disconnects, resend_rows,
+SELECT datetime(g0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS gap_start_local, len_s, ROUND(bus_v, 1) AS bus_v_at_start, disconnects, resend_rows,
        ROUND(COALESCE(resend_span_s, 0) * 1.0 / len_s, 2) AS resend_cover,
        CASE WHEN bus_v IS NOT NULL AND bus_v < 200 THEN 'sleep'
             WHEN COALESCE(resend_span_s, 0) >= p.cover * len_s THEN 'recovered_by_resend'
@@ -264,62 +268,58 @@ SELECT datetime(g0,'unixepoch','localtime') AS gap_start_local, len_s, ROUND(bus
 FROM x, p ORDER BY g0 DESC LIMIT 100;
 
 -- ==== S3d | IsResend bursts: how much of each hour is buffered backfill | Ready Today
--- Gate: resend=1 rows grouped by the hour of their CreatedAt (ts). A burst is >= 200 resend rows in an hour (guess). No arrival time is stored, so latency is unknown
--- [Needs Schema/Field Addition: samples.recv_ts]. dup_ignored cannot be counted either (INSERT OR IGNORE drops dup rows silently, measured store.rs).
-SELECT strftime('%Y-%m-%d %H:00', ts, 'unixepoch', 'localtime') AS hour_local,
+-- Gate: resend=1 rows grouped by the hour of their CreatedAt (ts). A burst is >= 200 resend rows in an hour (guess).
+-- recv_ts is the store time; this query does not report latency. Duplicate rows are not stored (INSERT OR IGNORE, store.rs).
+WITH p AS (SELECT 0 AS tz_offset_s)
+SELECT strftime('%Y-%m-%d %H:00', ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS hour_local,
        COUNT(*) AS resend_rows, COUNT(DISTINCT ts) AS distinct_frames, COUNT(DISTINCT name) AS fields,
        MAX(ts) - MIN(ts) AS span_s,
        CASE WHEN COUNT(*) >= 200 THEN 'BURST' ELSE '' END AS verdict
 FROM samples WHERE resend = 1 GROUP BY 1 ORDER BY 1 DESC LIMIT 72;
 
--- ==== S3e | Open-episode and un-flushed-write proxies from the state table | Ready Today
--- Gate (TLC ValidOpenEpisodes / EpisodeMatchesPhase): Trip and Park may never be open together; a Charge needs an open Park (cold-start fix); a Trip open > 12 h (guess) is stuck.
--- snapshot_overdue: NominalFullPackEnergyKwh frames kept arriving >= 7 h after state.last_snapshot yet last_snapshot did not move: the graph write failed (engine.rs handle():
--- graph error is logged, state saved, snapshot not stamped) = un-flushed graph writes proxy. A true outbox backlog needs [Needs Schema/Field Addition: outbox table].
-WITH p AS (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_ts, 12*3600 AS trip_stuck_s, 7*3600 AS snap_s),
+-- ==== S3e | Open-episode proxies from the state table | Ready Today
+-- Gate (TLC ValidOpenEpisodes / EpisodeMatchesPhase): Trip and Park may never be open together; a Charge needs an open Park; a Trip open > 12 h (guess) is stuck.
+WITH p AS (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_ts, 12*3600 AS trip_stuck_s),
 s AS (
   SELECT vin,
     json_extract(body,'$.gear') AS gear, json_extract(body,'$.charge_state') AS charge_state,
     json_extract(body,'$.trip.id') AS trip_id, json_extract(body,'$.trip.start') AS trip_start,
     json_extract(body,'$.park.id') AS park_id, json_extract(body,'$.park.start') AS park_start,
-    json_extract(body,'$.charge.id') AS charge_id, json_extract(body,'$.charge.start') AS charge_start,
-    json_extract(body,'$.last_snapshot') AS last_snapshot
+    json_extract(body,'$.charge.id') AS charge_id, json_extract(body,'$.charge.start') AS charge_start
   FROM state WHERE json_valid(body))
 SELECT s.vin, s.gear, s.charge_state, s.trip_id IS NOT NULL AS trip_open, s.park_id IS NOT NULL AS park_open, s.charge_id IS NOT NULL AS charge_open,
        CASE WHEN s.trip_start IS NULL THEN NULL ELSE ROUND((p.now_ts - s.trip_start) / 3600.0, 1) END AS trip_age_h,
        CASE WHEN s.park_start IS NULL THEN NULL ELSE ROUND((p.now_ts - s.park_start) / 3600.0, 1) END AS park_age_h,
-       ROUND((p.now_ts - s.last_snapshot) / 3600.0, 1) AS snapshot_age_h,
        CASE
          WHEN s.trip_id IS NOT NULL AND s.park_id IS NOT NULL THEN 'ILLEGAL_TRIP_AND_PARK_OPEN'
          WHEN s.charge_id IS NOT NULL AND s.park_id IS NULL THEN 'ORPHAN_CHARGE_NO_PARK'
          WHEN s.trip_id IS NOT NULL AND p.now_ts - s.trip_start > p.trip_stuck_s THEN 'TRIP_STUCK_OPEN'
-         WHEN EXISTS (SELECT 1 FROM samples n WHERE n.vin = s.vin AND n.name = 'NominalFullPackEnergyKwh' AND n.ts > s.last_snapshot + p.snap_s) THEN 'SNAPSHOT_OVERDUE_GRAPH_WRITE_SUSPECT'
          ELSE 'OK' END AS verdict
 FROM s, p;
 
 -- ==== S3f | Log-follow cursor (cold-start / rotation exposure) | Ready Today
--- Gate: meta 'follow:<path>' stores a bare byte offset (main.rs:126-154, measured). Compare with "stat -f %z <path>" on the Mac mini: offset > size or a far-behind offset
--- after rotation = the F4 FollowCursor{dev,ino,offset} bug (cold-start rotation skips lines). Read-only here; the file check is yours.
+-- Gate: meta 'follow:<path>' stores the byte offset main.rs follow() resumes from. An offset past the file, or one left behind after rotation, skips lines until the cursor is reset.
 SELECT k AS cursor_key, v AS offset_bytes FROM meta WHERE k LIKE 'follow:%';
 
 -- ==== S4a | Firmware timeline from raw Version samples (exact OTA moment, not 6 h snapshot lag) | Ready Today
 -- Gate: Version txt first token (same split as engine.rs snapshot: text before the first space). A change = first sample whose token differs from the previous one.
-WITH v AS (
+WITH p AS (SELECT 0 AS tz_offset_s),
+v AS (
   SELECT vin, ts, CASE WHEN instr(txt,' ') > 0 THEN substr(txt, 1, instr(txt,' ') - 1) ELSE txt END AS fw
   FROM samples WHERE name = 'Version' AND txt IS NOT NULL AND txt <> ''),
 c AS (SELECT vin, ts, fw, LAG(fw) OVER (PARTITION BY vin ORDER BY ts) AS prev_fw FROM v)
-SELECT datetime(ts,'unixepoch','localtime') AS changed_local, prev_fw AS from_version, fw AS to_version, vin
+SELECT datetime(ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS changed_local, prev_fw AS from_version, fw AS to_version, vin
 FROM c WHERE prev_fw IS NULL OR prev_fw <> fw ORDER BY ts DESC;
 
 -- ==== S4b | OTA cost / noise A/B: signal volume and car wakes 7 days before vs after each update | Ready Today
 -- Gate: same window rule as S1d for wakes (open-bus first frame after >= 30 min silence). Only compares complete 7-day windows (after_days >= 7), otherwise 'incomplete'.
-WITH p AS (SELECT 7*86400 AS win_s, CAST(strftime('%s','now') AS INTEGER) AS now_ts),
+WITH p AS (SELECT 0 AS tz_offset_s, 7*86400 AS win_s, CAST(strftime('%s','now') AS INTEGER) AS now_ts),
 v AS (
   SELECT vin, ts, CASE WHEN instr(txt,' ') > 0 THEN substr(txt, 1, instr(txt,' ') - 1) ELSE txt END AS fw
   FROM samples WHERE name = 'Version' AND txt IS NOT NULL AND txt <> ''),
 c AS (SELECT vin, ts, fw, LAG(fw) OVER (PARTITION BY vin ORDER BY ts) AS prev_fw FROM v),
 ch AS (SELECT vin, ts, prev_fw, fw FROM c WHERE prev_fw IS NOT NULL AND prev_fw <> fw)
-SELECT datetime(ch.ts,'unixepoch','localtime') AS ota_local, ch.prev_fw AS from_version, ch.fw AS to_version,
+SELECT datetime(ch.ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS ota_local, ch.prev_fw AS from_version, ch.fw AS to_version,
   (SELECT COUNT(*) FROM samples s WHERE s.vin = ch.vin AND s.ts >= ch.ts - p.win_s AND s.ts < ch.ts) AS signals_before_7d,
   (SELECT COUNT(*) FROM samples s WHERE s.vin = ch.vin AND s.ts >= ch.ts AND s.ts < ch.ts + p.win_s) AS signals_after_7d,
   (SELECT COUNT(*) FROM samples s WHERE s.vin = ch.vin AND s.name = 'PackVoltage' AND s.num < 200 AND s.ts >= ch.ts - p.win_s AND s.ts < ch.ts) AS open_bus_readings_before,
@@ -330,7 +330,7 @@ FROM ch, p ORDER BY ch.ts DESC;
 -- ==== B1 | MORNING BRIEF 1/4 - live state: SoC, range, cabin and outside temp, HV band, charge, with age | Ready Today
 -- Zero wake: reads the latest stored sample per field (val_at semantics). age_min shows how stale each value is; a car asleep keeps its last frame, so read age first.
 -- hv_band uses the TLC bands on the latest PackVoltage; rated_range_km = RatedRange (miles) x 1.609344 as in engine.rs.
-WITH p AS (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_ts, (SELECT vin FROM samples ORDER BY ts DESC LIMIT 1) AS vin),
+WITH p AS (SELECT 0 AS tz_offset_s, CAST(strftime('%s','now') AS INTEGER) AS now_ts, (SELECT vin FROM samples ORDER BY ts DESC LIMIT 1) AS vin),
 names(n) AS (VALUES ('Soc'),('BatteryLevel'),('EnergyRemaining'),('RatedRange'),('InsideTemp'),('OutsideTemp'),('PackVoltage'),('PackCurrent'),
                    ('Gear'),('DetailedChargeState'),('ChargeLimitSoc'),('Odometer'),('Version')),
 latest AS (
@@ -340,23 +340,22 @@ latest AS (
     (SELECT s.ts  FROM samples s WHERE s.vin = p.vin AND s.name = n ORDER BY s.ts DESC LIMIT 1) AS ts,
     p.now_ts AS now_ts
   FROM names, p)
-SELECT name, num, txt, datetime(ts,'unixepoch','localtime') AS at_local, ROUND((now_ts - ts) / 60.0, 0) AS age_min FROM latest
+SELECT name, num, txt, datetime(ts + (SELECT tz_offset_s FROM p), 'unixepoch') AS at_local, ROUND((now_ts - ts) / 60.0, 0) AS age_min FROM latest
 UNION ALL
-SELECT 'rated_range_km', ROUND(num * 1.609344, 1), NULL, datetime(ts,'unixepoch','localtime'), ROUND((now_ts - ts) / 60.0, 0) FROM latest WHERE name = 'RatedRange' AND num IS NOT NULL
+SELECT 'rated_range_km', ROUND(num * 1.609344, 1), NULL, datetime(ts + (SELECT tz_offset_s FROM p), 'unixepoch'), ROUND((now_ts - ts) / 60.0, 0) FROM latest WHERE name = 'RatedRange' AND num IS NOT NULL
 UNION ALL
 SELECT 'hv_band', ROUND(num, 1),
        CASE WHEN num < 200 THEN 'OPEN_BUS (<200V, car asleep/parked)' WHEN num < 330 THEN 'RAMPING (200-330V)' ELSE 'NOMINAL (>=330V)' END,
-       datetime(ts,'unixepoch','localtime'), ROUND((now_ts - ts) / 60.0, 0)
+       datetime(ts + (SELECT tz_offset_s FROM p), 'unixepoch'), ROUND((now_ts - ts) / 60.0, 0)
 FROM latest WHERE name = 'PackVoltage' AND num IS NOT NULL;
 
 -- ==== B2 | MORNING BRIEF 2/4 - overnight passive soak drain (last local 21:00 -> now) | Ready Today
--- Zero wake. Mirrors close_park (engine.rs): drain = EnergyRemaining(start) - EnergyRemaining(now), valid only if no charging and no drive in the window.
--- Why not the graph: ParkSession stays status='open' all night and only gets energy_drain_kwh / phantom_drain_kwh_per_day when you drive away (close_park), so the morning
--- answer must come from SQLite. e0_age_min / e1_age_min show how old the two readings are (telemetry is silent while asleep). Window start 21:00 local is a guess.
-WITH p AS (SELECT CAST(strftime('%s','now') AS INTEGER) AS now_ts, '21:00:00' AS from_hhmm, (SELECT vin FROM samples ORDER BY ts DESC LIMIT 1) AS vin),
+-- Zero wake. Drain is EnergyRemaining at the window start minus EnergyRemaining now, and only counts when the window has no charging and no drive.
+-- e0_age_min / e1_age_min show how old the two readings are (telemetry is silent while asleep). Window start is 21:00 at tz_offset_s (guess).
+WITH p AS (SELECT 0 AS tz_offset_s, CAST(strftime('%s','now') AS INTEGER) AS now_ts, '21:00:00' AS from_hhmm, (SELECT vin FROM samples ORDER BY ts DESC LIMIT 1) AS vin),
 w AS (
   SELECT p.vin, p.now_ts,
-         CAST(strftime('%s', date('now','localtime', CASE WHEN time('now','localtime') >= p.from_hhmm THEN '+0 day' ELSE '-1 day' END) || ' ' || p.from_hhmm, 'utc') AS INTEGER) AS t0
+         CAST(strftime('%s', date(p.now_ts + p.tz_offset_s, 'unixepoch', CASE WHEN time(p.now_ts + p.tz_offset_s, 'unixepoch') >= p.from_hhmm THEN '+0 day' ELSE '-1 day' END) || ' ' || p.from_hhmm) AS INTEGER) - p.tz_offset_s AS t0
   FROM p),
 r AS (
   SELECT w.*,
@@ -371,7 +370,7 @@ r AS (
     (SELECT AVG(s.num) FROM samples s WHERE s.vin = w.vin AND s.name = 'OutsideTemp' AND s.ts BETWEEN w.t0 AND w.now_ts) AS avg_outside_c,
     (SELECT s.num FROM samples s WHERE s.vin = w.vin AND s.name = 'PackVoltage' AND s.ts <= w.now_ts ORDER BY s.ts DESC LIMIT 1) AS bus_v
   FROM w)
-SELECT datetime(t0,'unixepoch','localtime') AS window_start_local, ROUND((now_ts - t0) / 3600.0, 1) AS window_h,
+SELECT datetime(t0 + (SELECT tz_offset_s FROM p), 'unixepoch') AS window_start_local, ROUND((now_ts - t0) / 3600.0, 1) AS window_h,
        ROUND(e0, 3) AS kwh_start, ROUND(e1, 3) AS kwh_now, ROUND((now_ts - e0_ts) / 60.0, 0) AS e0_age_min, ROUND((now_ts - e1_ts) / 60.0, 0) AS e1_age_min,
        ROUND(soc0, 1) AS soc_start, ROUND(soc1, 1) AS soc_now,
        ROUND(e0 - e1, 3) AS drain_kwh, ROUND((e0 - e1) / ((now_ts - t0) / 3600.0) * 24.0, 3) AS drain_kwh_per_day_equiv,

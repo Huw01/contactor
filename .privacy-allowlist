@@ -1,4 +1,6 @@
-# Reviewed exceptions for scripts/privacy-guard.sh. EVERY line needs a reason. Keep this file tiny.
+# Reviewed exceptions for scripts/privacy-guard.sh. Every line needs a reason.
+# This file is long because each vendored glyph and other binary is one sha256 a human has looked at.
+# A binary line stays only while that exact hash is the file in git. Drop it when the file changes or leaves the tree.
 # Format (whitespace separated, extra words after the last field are the comment):
 #   token   <RULE|*> <exact matched token>   synthetic constant that may appear anywhere
 #   path    <RULE|*> <shell glob>            a rule is meaningless in these files (e.g. public spec data)
@@ -11,7 +13,6 @@ identity       Huw01 Huw01@users.noreply.github.com   # pseudonymous public iden
 token EMAIL Huw01@users.noreply.github.com   # same public noreply; GitHub copies it into Co-authored-by on squash merges, which the EMAIL rule otherwise flags in that commit message
 identity       Huw01 85071448+Huw01@users.noreply.github.com   # same account; GitHub writes this id-prefixed noreply as the author of the pull_request merge commit
 identity       GitHub noreply@github.com   # committer of the synthetic merge commit actions/checkout checks out on pull_request
-token EMAIL Huw01@users.noreply.github.com   # same public identity; GitHub copies it into the merge commit message as Co-authored-by
 license-holder Huw01                                  # LICENSE / README copyright line
 token EMAIL rust-toolchain@1.100.1   # dtolnay/rust-toolchain action ref in .github/workflows/verify.yml; not an address
 
@@ -20,11 +21,12 @@ token VIN-TESLA XP7YGDEL0TB000001   # fixture / replay VIN, dashboard/api/replay
 token VIN-LABELLED XP7YGDEL0TB000001   # same VIN, 'vin' key form
 token VIN-TESLA XP7YGDFD0VB000001   # engine/src/vin.rs synthetic test VIN
 
+# Placeholder that remains in git history (config/contactor.env.example before it was removed). Not a live secret.
+token SECRET-ASSIGN PASSWORD=change-me-local-only
+
 # Public spec data: Giga Berlin is a factory name in the vehicle registry, not a fingerprint.
 path FINGERPRINT-FACTORY vehicles/*
 
-# Local-only dev password in .env.example (neo4j docker one-liner, bound to 127.0.0.1).
-token SECRET-ASSIGN PASSWORD=change-me-local-only   # config/contactor.env.example (placeholder)
 # SVG outline coordinates in the public vehicle spec data look like lat/lon but are drawing geometry.
 path GPS-LAT-BARE vehicles/*
 path GPS-LON-BARE vehicles/*
@@ -44,8 +46,6 @@ path GPS-LAT-BARE dashboard/consumer/index.html
 # Champion physics module for /replay. Rust 1.100.1 release wasm, wasm-bindgen 0.2.100.
 # Repo root and CARGO_HOME are remapped to stable prefixes. Strings checked: no VIN, coordinates, /home, or /usr path.
 # Hash updated when solve_counterfactual_json, solve_thermal_traction_json, and solve_uncertainty_json joined the exports. The only "vin" bytes are the concatenated refusal-key list.
-binary dashboard/replay/contactor_physics_bg.wasm da6d75ad807e27f6e63a1fef139b227c8a97fede03d6c4c893a96a357499b92f
-binary dashboard/replay/contactor_physics_bg.wasm c4eac41db602adc861e7dc639a01792000c5dc8a69411b7b3adec7e4f241d7d5
 binary dashboard/replay/contactor_physics_bg.wasm ef1bdf2b058c9b5fee426ace5d2e58dc34679e3896e2ed61c6c3ccd2de016d0c   # ends_stripped keeps an already-trimmed local track; strings checked, only vin bytes are the refusal-key list
 binary dashboard/replay/contactor_physics_bg.wasm ddc6392bf1c955579a508b0515b9f839ae5fc65cdc3f703b4725406f9fe5c262   # edition 2024 rebuild; omitted thermal compound defaults to all_season; strings checked, only vin bytes are the refusal-key list
 
@@ -74,17 +74,11 @@ binary docs/assets/consumer-daylight.png 47aae87cd43118f729d70cb6ac5fb200fa3e6e8
 binary docs/assets/consumer-obsidian.png 7e506d96525597f05370f712c0c3eebe52c3f4a9d5430f2225fe3139f9b33c63
 binary docs/assets/wiki-pitot.png 435ebc2c55d5ca9de8d994a052b9899dfd6adc3d41c2c0dbaaf29f50de7010ce
 binary docs/assets/wiki-tla.png 7662f28ccc41dd069e6918ea947fcad59d47a5790c49c1bf7840095da84b83b2
-binary docs/assets/lab-home-1440x900.png ccce0e1735a6b11dde9eab2ae7bc9986b53deb163e371943b44f0ceed632bfdc
 binary docs/assets/lab-home-1440x900.png 6f98cf81afe114082ff5cf388cc02aa8e5b0b07a87352073dc4cc0788620ae45
-binary docs/assets/lab-home-412x915.png 14006b24797dd2a87f5fdc534e991c9aaa06107c818e2e680d8f6e18dd8716f1
 binary docs/assets/lab-home-412x915.png c5e397895519dfc7f13405c9f52ee8a3ebbc7b105988567799304e31fb159fc3
-binary docs/assets/lab-map-1440x900.png 4c6bca91dbcbc4a4ea44a0a21ff681b584e92535cb0087a3e9b53f632b74d0ed
 binary docs/assets/lab-map-1440x900.png 976a862159587711daa65ab063f8b6b15185f82e46cb63529b2d58fbaaa4c6bb
-binary docs/assets/lab-map-412x915.png 33aa9c93daf0b8589e114478757db3611187fdef6657b5ed2c90bf47b7363650
 binary docs/assets/lab-map-412x915.png 37ada89cd64c2c05469feaf74a97ab979a542d733bcc83650347b93eaab8b102
-binary docs/assets/lab-replay-1440x900.png f967cdd81caf745bd8e9cbd403e667ab73b72146b20dd88d857a0b250b022140
 binary docs/assets/lab-replay-1440x900.png 0786f47296d3290664ad90e89191b8e323a24b8c6b1931ad522392732ea76517
-binary docs/assets/lab-replay-412x915.png 77c525447bae2e3b86769292b17d3109c4bb15654a37a00581fb798955a51d20
 binary docs/assets/lab-replay-412x915.png a7ece52d06cc4cbc657e570bcf5de6677bdd8a7857448881b12d57d1ada475e1
 
 # Vendored map stack (MapLibre GL 6.22, PMTiles 4.5, Protomaps basemaps 5.7, fflate, OFL glyphs, v4 sprites).

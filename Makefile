@@ -31,7 +31,7 @@ build: ## one binary: engine + dashboard server + VIN decoder -> $(BIN)
 	cd engine && cargo build --release --locked
 
 demo: build ## replay dashboard on http://127.0.0.1:$(PORT) (synthetic data, no Tesla, no database)
-	@echo "Contactor demo -> http://127.0.0.1:$(PORT)   (/consumer, /wiki, and /replay are the other views; Ctrl-C to stop)"
+	@echo "Contactor demo -> http://127.0.0.1:$(PORT)   (/  /drives  /cockpit  /consumer  /wiki  /replay  /dashcam; Ctrl-C to stop)"
 	@CONTACTOR_DATA_DIR="$(mktemp -d)" $(BIN) serve --mode replay --port $(PORT)
 
 test: lint test-rust test-vin test-schema test-insights ## everything that needs no hardware
@@ -41,7 +41,7 @@ test: lint test-rust test-vin test-schema test-insights ## everything that needs
 lint: ## no-comments ratchet + executable invariants (rust, python/shell, formal/JS)
 	scripts/lint-invariants.sh
 
-test-rust: ## engine, dashboard server and VIN decoder tests, then the 18-check synthetic self-test
+test-rust: ## engine, dashboard server and VIN decoder tests, then the 22-check synthetic self-test
 	cd engine && cargo test --locked && cargo run --locked --quiet -- --self-test
 
 test-vin: ## VIN decoder unit tests (synthetic VINs only)
@@ -50,11 +50,8 @@ test-vin: ## VIN decoder unit tests (synthetic VINs only)
 test-schema: ## replay fixture matches dashboard/api/schema.json
 	python3 scripts/check-api-schema.py
 
-test-insights: ## every insights query pack runs against a temp DB built from engine/src/store.rs
-	python3 insights/aero-winter/verify/gen_and_run.py
-	python3 insights/battery-lfp/verify/verify_sql.py
-	python3 insights/driving-fsd/verify_sqlite.py
-	python3 insights/ops-anomalies/verify.py
+test-insights: ## VIN self-test and every insights pack against a temp DB built from engine/src/store.rs
+	scripts/verify-insights.sh
 
 privacy-check: ## scan the whole tracked tree for VINs, GPS, secrets, personal strings
 	@test -x scripts/privacy-guard.sh || { echo "scripts/privacy-guard.sh is missing or not executable"; exit 1; }
@@ -63,18 +60,14 @@ privacy-check: ## scan the whole tracked tree for VINs, GPS, secrets, personal s
 gates: ## every mandatory gate (clippy, tests, lints, schema, insights, TLC --full, privacy --history); the pre-commit hook runs this
 	scripts/gates.sh
 
-install-hooks: ## run the privacy guard and every gate before every commit (git config core.hooksPath .githooks)
-	git config core.hooksPath .githooks
-	@echo "hooks installed: .githooks/pre-commit now runs scripts/privacy-guard.sh --staged and scripts/gates.sh (every mandatory gate)"
+install-hooks: ## privacy guard and every gate before each commit; set the Huw01 noreply identity
+	scripts/install-hooks.sh
 
 tools: ## download tla2tools.jar (sha256-pinned) into tools/ (add WITH_JDK=1 for a local Temurin 21)
 	scripts/fetch-tla-tools.sh $(if $(WITH_JDK),--with-jdk)
 
-verify-tla: ## TLC: base statechart, HV precharge layer, pitot physics layer (clean + every mutant + witnesses)
-	@test -f tools/tla2tools.jar || { echo "tools/tla2tools.jar missing: run 'make tools' first"; exit 1; }
-	@test -n "$(JAVA)" || { echo "no java found: run 'make tools WITH_JDK=1' or install Java 17+"; exit 1; }
-	sh formal/layers/contactor-precharge/regen.sh
-	sh physics/pitot/regen.sh
+verify-tla: ## TLC on every spec: clean run, every mutant, every witness
+	scripts/verify-tla.sh --full
 
 check-data-dir: ## refuse to run containers if CONTACTOR_DATA_DIR is inside this git checkout
 	@test -n "$$CONTACTOR_DATA_DIR" || { echo "set CONTACTOR_DATA_DIR (e.g. export CONTACTOR_DATA_DIR=~/.contactor)"; exit 1; }

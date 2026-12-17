@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 import re, sqlite3, sys, os, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-STORE = "./engine/src/store.rs"
+REPO = os.path.dirname(os.path.dirname(HERE))
+STORE = os.path.join(REPO, "engine", "src", "store.rs")
 src = open(STORE).read()
 schema = re.search(r'SCHEMA_SQL: &str = "(.*?)";', src, re.S).group(1)
 db = sqlite3.connect(":memory:")
 db.executescript(schema)
 queries = {}
 cur = None
-for line in open(os.path.join(ROOT, "queries.sql")):
+for line in open(os.path.join(HERE, "queries.sql")):
     m = re.match(r"-- @query (\S+)", line)
     if m:
         cur = m.group(1); queries[cur] = []

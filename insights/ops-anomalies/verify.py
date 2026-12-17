@@ -87,13 +87,13 @@ def seed(db):
     ev(N - 6*3600, "CONNECTED", ""); ev(N - 6*3600, "DISCONNECTED", "")
     ev(N - 600, "CONNECTED", "cellular")
     db.execute("INSERT INTO events(vin,ts,kind,body) VALUES (?,?,?,?)", (VIN, N - 3600, "errors", '{"_list": [{"Name": "unsupported_field"}]}'))
-    t0 = db.execute("SELECT CAST(strftime('%s', date('now','localtime', CASE WHEN time('now','localtime') >= '21:00:00' THEN '+0 day' ELSE '-1 day' END) || ' 21:00:00', 'utc') AS INTEGER)").fetchone()[0]
+    t0 = db.execute("WITH p AS (SELECT 0 AS tz_offset_s, CAST(strftime('%s','now') AS INTEGER) AS now_ts, '21:00:00' AS from_hhmm) SELECT CAST(strftime('%s', date(p.now_ts + p.tz_offset_s, 'unixepoch', CASE WHEN time(p.now_ts + p.tz_offset_s, 'unixepoch') >= p.from_hhmm THEN '+0 day' ELSE '-1 day' END) || ' ' || p.from_hhmm) AS INTEGER) - p.tz_offset_s FROM p").fetchone()[0]
     s(t0 - 1800, "EnergyRemaining", 50.0); s(t0 - 1800, "Soc", 80.0); s(t0 - 1800, "Gear", txt="ShiftStateP")
     s(N - 600, "EnergyRemaining", 49.6); s(N - 600, "Soc", 79.2); s(N - 600, "PackVoltage", 60.8)
     s(N - 600, "InsideTemp", 12.0); s(N - 600, "OutsideTemp", -8.0); s(N - 600, "RatedRange", 200.0); s(N - 600, "DetailedChargeState", txt="DetailedChargeStateDisconnected")
     s(t0 + 3600, "OutsideTemp", -7.0)
     db.execute("INSERT OR REPLACE INTO state VALUES (?,?)", (VIN, json.dumps({"gear": "D", "trip": {"id": "trip-x", "start": N - 20*3600}, "park": {"id": "park-x", "start": N - 21*3600},
-        "charge": None, "prev": None, "last_snapshot": N - 9*3600, "loc": [12.345, -67.890], "charge_state": "Disconnected"})))
+        "charge": None, "prev": None, "loc": [12.345, -67.890], "charge_state": "Disconnected"})))
     s(N - 3600, "NominalFullPackEnergyKwh", 62.78)
     db.execute("INSERT OR REPLACE INTO meta VALUES ('follow:/var/log/server.log', '12345')")
     db.commit()
