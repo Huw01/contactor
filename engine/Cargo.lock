@@ -60,6 +60,7 @@ name = "contactor"
 version = "0.2.0"
 dependencies = [
  "contactor-dashcam",
+ "contactor-physics",
  "rusqlite",
  "serde_json",
  "time",
@@ -69,6 +70,14 @@ dependencies = [
 [[package]]
 name = "contactor-dashcam"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "contactor-physics"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "wasm-bindgen",

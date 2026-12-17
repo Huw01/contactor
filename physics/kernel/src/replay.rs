@@ -208,6 +208,13 @@ fn flag(v: &Value, key: &str) -> bool {
     }
 }
 
+pub fn end_strip_indices(local: &[LocalMeters]) -> Vec<usize> {
+    if local.len() < 2 {
+        return Vec::new();
+    }
+    keep_index(local)
+}
+
 fn keep_index(local: &[LocalMeters]) -> Vec<usize> {
     let mut s = vec![0.0];
     for i in 1..local.len() {
