@@ -12,7 +12,7 @@ tlc() {
   rc=$?; rm -rf "$meta"; return $rc
 }
 summ() {
-  v=$(grep -oE 'Invariant [A-Za-z]+ is violated|Deadlock reached|No error has been found' "$2" | head -1)
+  v=$(grep -oE 'Invariant [A-Za-z][A-Za-z0-9 ]* is violated|Deadlock reached|No error has been found' "$2" | head -1)
   g=$(grep -oE '^[0-9]+ states generated, [0-9]+ distinct states found' "$2" | tail -1)
   d=$(grep -oE 'depth of the complete state graph search is [0-9]+' "$2" | grep -oE '[0-9]+$')
   t=$(grep -E '^State [0-9]+:' "$2" | sed -E 's/^State ([0-9]+): <([A-Za-z_]+).*/\2/' | tr '\n' '>' | sed 's/>$//')
@@ -42,7 +42,8 @@ for m in "$P"/mutant/*/; do
   n=$(basename "$m"); summ "mutant:$n" "$m/tlc-mutant.log"
   grep -q 'is violated' "$m/tlc-mutant.log" || { echo "FAIL: mutant $n survived"; fail=1; }
   for c in "$m"/only-*.cfg; do [ -f "$c" ] || continue
-    b=$(basename "$c" .cfg); summ "mutant:$n:$b" "$m/tlc-$b.log"; done
+    b=$(basename "$c" .cfg); summ "mutant:$n:$b" "$m/tlc-$b.log"
+    grep -q 'is violated' "$m/tlc-$b.log" || { echo "FAIL: mutant $n survives $b"; fail=1; }; done
 done
 for c in "$P"/witness/*.cfg; do
   w=$(basename "$c" .cfg); summ "witness:$w" "$P/witness/$w.log"

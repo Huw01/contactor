@@ -21,7 +21,7 @@ Decoded protobuf fields are **measured** (as reported by the car). Anything this
 | `accelerator_pedal_position` | measured | unspecified by spec | scale and range are unspecified by spec |
 | `steering_wheel_angle` | measured | unspecified by spec | sign convention is unspecified by spec |
 | `latitude_deg`, `longitude_deg`, `heading_deg` | measured | deg | as reported |
-| `linear_acceleration_mps2_x`, `_y`, `_z` | measured | m/s² | axis frame is unspecified by spec |
+| `linear_acceleration_mps2_x`, `_y`, `_z` | measured | m/s^2 | axis frame is unspecified by spec |
 | `nal_type` | measured | 1 | H.264 nal_unit_type |
 | `index` | calculated | 1 | zero-based order of IDR and slice NALs |
 | `idr` | calculated | 1 | `nal_type == 5` |
@@ -57,5 +57,5 @@ The browser page is `contactor serve`, then open `/dashcam`, and drop an MP4. It
 - This crate requires at least one `0x42` before `0x69`. A literal reading of the reference loop's `i > 2` check would also accept a `0x69` at index 3 with no `0x42`, because every index that loop visits is already greater than 2.
 - Emulation prevention is removed from the protobuf slice only, after the `0x42` / `0x69` scan.
 - The `0x42` scan stops after 4096 bytes, and a protobuf slice over 64 KiB is skipped. Those are safety bounds, not part of the spec.
-- At most 50,000 frames and 10,000 boxes per container. The CLI refuses a file over 1 GiB. A declared box or NAL length past the end of the buffer is an error or a truncated clip; it is not allocated.
+- At most 50,000 frames and 10,000 boxes per container. An `stts` table is read up to 8,192 entries; a longer table marks the clip truncated. The CLI refuses a file over 1 GiB. A declared box or NAL length past the end of the buffer is an error or a truncated clip; it is not allocated.
 - When several SEI NALs precede one frame, the last one that decodes is kept. A malformed SEI does not discard an earlier good one.
