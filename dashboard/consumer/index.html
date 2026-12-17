@@ -251,11 +251,10 @@ function ringSvg(soc){
    +'<text x="88" y="118" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--mute)">% battery</text></svg>';
 }
 function popHTML(s){
-  var L=s.live||{},G=(s.gate_samples&&s.gate_samples.counts)||{},rej=fin(G.rejected)?G.rejected:null,tlc=s.statechart&&s.statechart.tlc,wake=s.morning_brief&&fin(s.morning_brief.wake_cost_usd)?s.morning_brief.wake_cost_usd:0;
+  var L=s.live||{},G=(s.gate_samples&&s.gate_samples.counts)||{},rej=fin(G.rejected)?G.rejected:null,tlc=s.statechart&&s.statechart.tlc;
   var br=G.by_reason||{},top=Object.keys(br).filter(function(k){return br[k]>0;}).sort(function(a,b){return br[b]-br[a];}).slice(0,3);
   var inv=L.invariants||[],held=inv.filter(function(x){return x.status==='hold';}).length;
   var h='<div class="pop" id="pop" role="dialog" aria-label="Why you can trust these numbers"><button class="x" data-act="pop" aria-label="Close">\u00d7</button><h3>Verified by the Contactor Model</h3><p>Every number here passes a safety checklist before you see it.</p>';
-  h+='<div class="row"><b>$'+n(wake,2)+'</b><span>wake cost \u2014 this page never wakes your car</span></div>';
   h+='<div class="row"><b>'+(rej==null?'\u2014':rej.toLocaleString('en-CA'))+'</b><span>noisy readings automatically filtered out</span></div>';
   if(top.length)h+='<ul>'+top.map(function(k){return '<li>'+br[k].toLocaleString('en-CA')+' \u00d7 '+esc(why(k))+'</li>';}).join('')+'</ul>';
   h+='<div class="row"><b>'+(inv.length?held+'/'+inv.length:'\u2014')+'</b><span>live safety checks passing right now</span></div>';
@@ -264,7 +263,6 @@ function popHTML(s){
 }
 function heroHTML(s){
   var L=s.live||{},G=(s.gate_samples&&s.gate_samples.counts)||{accepted:0,rejected:0},ver=verified(L);
-  var wake=s.morning_brief&&fin(s.morning_brief.wake_cost_usd)?s.morning_brief.wake_cost_usd:0;
   var cls=ver==='verified'?'':ver==='violated'?' bad':' warn';
   var vt=ver==='verified'?'Verified by Contactor Model':ver==='violated'?'Model check failed':ver==='partial'?'Partly verified by Contactor Model':'Not verified yet';
   var ck='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor" opacity=".18"/><path d="M4.5 8.3l2.3 2.3 4.6-4.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -278,8 +276,7 @@ function heroHTML(s){
   +'<div class="status"><span class="chip plain">'+esc(phaseName(L.phase))+'</span>'+climate
   +'<span class="vwrap"><button class="chip vpill'+cls+'" data-act="pop" aria-haspopup="dialog" aria-expanded="'+S.pop+'" id="verPill">'+ck+esc(vt)+'</button>'+(S.pop?popHTML(s):'')+'</span>'
   +'<span class="muted">heard '+esc(ago(L.staleness_sec))+'</span></div></div>'
-  +'<div class="badges"><div class="bdg"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><div><b>$'+n(wake,2)+'</b><span>wake cost \u00b7 read without waking</span></div></div>'
-  +'<button class="bdg tr" data-act="trust" aria-expanded="'+S.trust+'" aria-controls="trust"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div><div><span class="kick">Data Trust</span>'+trustTxt+'</div></button></div>';
+  +'<div class="badges"><button class="bdg tr" data-act="trust" aria-expanded="'+S.trust+'" aria-controls="trust"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div><div><span class="kick">Data Trust</span>'+trustTxt+'</div></button></div>';
 }
 function trustHTML(s){
   var G=(s.gate_samples&&s.gate_samples.counts)||{accepted:0,rejected:0,by_reason:{}},br=G.by_reason||{};

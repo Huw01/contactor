@@ -76,6 +76,18 @@ if errs:
     for e in errs[:20]: print("  " + e)
     sys.exit(1)
 
+if os.path.basename(src) == "replay-fixture.json" or src.endswith("/replay-fixture.json"):
+    mut = json.loads(json.dumps(doc))
+    mut["tz"] = "UTC+05:30"
+    mut["lfp_health"]["baseline"] = None
+    mut["morning_brief"].pop("wake_cost_usd", None)
+    mut_errs = []
+    validate(mut, schema, "$", mut_errs)
+    if mut_errs:
+        print("API schema check FAILED: tz string, null baseline, or omitted wake_cost_usd")
+        for e in mut_errs[:20]: print("  " + e)
+        sys.exit(1)
+
 samples = {
     "car": {
         "api_version": "1.0.0", "contract": "contactor-dashboard-api/1", "mode": "replay", "synthetic": True,
