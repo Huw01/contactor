@@ -27,6 +27,23 @@ jobs:
           tar -xzf /tmp/wasm-bindgen.tgz -C /tmp
           sudo install -m 755 /tmp/wasm-bindgen-0.2.100-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/wasm-bindgen
           test "$(wasm-bindgen --version | awk '{print $2}')" = 0.2.100
+      - name: Install elan (Lean 4.36 from formal/physics/lean-toolchain)
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh
+          sh /tmp/elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Cache Mathlib .lake
+        uses: actions/cache@v4
+        with:
+          path: formal/physics/.lake
+          key: lake-${{ hashFiles('formal/physics/lake-manifest.json', 'formal/physics/lean-toolchain') }}
+      - name: lake exe cache get
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd formal/physics
+          lake exe cache get
       - name: gates
         run: scripts/gates.sh --public-only
       - name: release build, release tests, synthetic self-test

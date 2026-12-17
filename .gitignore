@@ -28,6 +28,7 @@ __pycache__/
 *.pyc
 .DS_Store
 tools/
+.lake/
 out/
 .tla-out/
 *_TTrace_*
