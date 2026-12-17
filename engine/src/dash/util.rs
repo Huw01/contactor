@@ -6,7 +6,7 @@ use time::format_description::well_known::Rfc3339;
 use time::format_description::parse as fd;
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset, Weekday};
 
-pub const MI: f64 = 1.609344;
+pub use crate::engine::MI;
 pub const LIVE_FLOOR_V: f64 = 200.0;
 pub const HV_FLOOR_V: f64 = 330.0;
 
@@ -146,6 +146,17 @@ pub fn py_str(v: &Value) -> String {
 
 pub fn num(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64)
+}
+
+pub fn json_truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x.is_finite() && x != 0.0),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -519,6 +530,7 @@ pub fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn on_txt_treats_stateoff_and_unknown_as_off() {
@@ -626,6 +638,25 @@ mod tests {
         assert!(CivilZone::parse("Europe/Berlin").is_err());
         assert!(CivilZone::parse("Europe/Berlin,+01:00,moon").is_err());
         assert_eq!(percent_decode("a%2Fb%20c%zz"), "a/b c%zz");
+    }
+
+    #[test]
+    fn json_truthy_counts_only_a_finite_nonzero_number() {
+        assert!(!json_truthy(None));
+        assert!(!json_truthy(Some(&Value::Null)));
+        assert!(!json_truthy(Some(&json!(false))));
+        assert!(json_truthy(Some(&json!(true))));
+        assert!(!json_truthy(Some(&json!(0))));
+        assert!(!json_truthy(Some(&json!(0.0))));
+        assert!(json_truthy(Some(&json!(1))));
+        assert!(json_truthy(Some(&json!(-2.5))));
+        assert!(!json_truthy(Some(&json!(""))));
+        assert!(json_truthy(Some(&json!("on"))));
+        assert!(!json_truthy(Some(&json!([]))));
+        assert!(json_truthy(Some(&json!([0]))));
+        assert!(!json_truthy(Some(&json!({}))));
+        assert!(json_truthy(Some(&json!({"a": 1}))));
+        assert_eq!(MI, 1.609344);
     }
 
     #[test]

@@ -205,6 +205,29 @@ def ingest_guards_are_pinned():
     check("RANGE-01: wh_per_km goes through ingest::per_km", "ingest::per_km" in physics)
 
 
+def dash_miles_and_truthy_are_single():
+    root = os.path.join(REPO, "engine", "src")
+    mi = []
+    sei = []
+    for dirpath, _, files in os.walk(root):
+        for name in files:
+            if not name.endswith(".rs"):
+                continue
+            path = os.path.join(dirpath, name)
+            text = open(path, encoding="utf-8").read()
+            rel = os.path.relpath(path, REPO)
+            if re.search(r"pub const MI\b", text):
+                mi.append(rel)
+            if "SeiFix" in text or "sei_fix" in text or "raws_from_sei" in text:
+                sei.append(rel)
+    util = open(os.path.join(root, "dash", "util.rs"), encoding="utf-8").read()
+    live = open(os.path.join(root, "dash", "live.rs"), encoding="utf-8").read()
+    check("one statute mile constant, defined in engine.rs", mi == ["engine/src/engine.rs"], repr(mi))
+    check("no speculative dashcam SEI fix reader", not sei, repr(sei))
+    check("JSON truthy is util::json_truthy and live does not keep a second copy",
+          "pub fn json_truthy(" in util and "x.is_finite() && x != 0.0" in util and "fn truthy(" not in live and "json_truthy(" in live)
+
+
 def privacy_is_the_only_path():
     srcs = {f: open(f, encoding="utf-8").read() for f in glob.glob(os.path.join(REPO, "engine", "src", "**", "*.rs"), recursive=True)}
     toggles = [os.path.relpath(f, REPO) for f, s in srcs.items() if "privacy_on" in s or re.search(r"--(no-privacy|raw|unredacted)", s)]
@@ -300,5 +323,6 @@ python_runtime_is_gone()
 energy_counter_is_canonical_and_tagged()
 src_has_zero_comments()
 ingest_guards_are_pinned()
+dash_miles_and_truthy_are_single()
 privacy_is_the_only_path()
 sys.exit(1 if failures else 0)

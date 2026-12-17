@@ -82,19 +82,6 @@ struct Signal {
     points: Vec<(f64, f64)>,
 }
 
-pub struct SeiFix {
-    pub ts: i64,
-    pub v_ms: Option<f64>,
-    pub steer_deg: Option<f64>,
-    pub brake: Option<bool>,
-    pub blink_l: Option<bool>,
-    pub blink_r: Option<bool>,
-    pub east_m: Option<f64>,
-    pub north_m: Option<f64>,
-    pub lat: Option<f64>,
-    pub lon: Option<f64>,
-}
-
 pub struct FleetSeries {
     pub speed_mph: Vec<(i64, f64)>,
     pub volts: Vec<(i64, f64)>,
@@ -111,7 +98,6 @@ pub struct FleetSeries {
     pub energy_source: String,
     pub avg_temp_c: Option<f64>,
     pub home: Option<(f64, f64)>,
-    pub sei: Vec<SeiFix>,
     pub soc: Vec<(i64, f64)>,
     pub pedal: Vec<(i64, f64)>,
     pub pack_min_c: Vec<(i64, f64)>,
@@ -642,14 +628,9 @@ fn outside_home(r: &Raw, home: Option<(f64, f64)>) -> bool {
 }
 
 fn fleet_raws(s: &FleetSeries, t0: i64, t1: i64) -> (Vec<Raw>, bool, bool) {
-    let sei_dt = median_i64(s.sei.iter().map(|x| x.ts));
-    let fleet_dt = median_i64(s.speed_mph.iter().map(|x| x.0));
-    let sei_n = s.sei.iter().filter(|x| x.v_ms.is_some() && (x.lat.is_some() || x.east_m.is_some())).count();
-    let use_sei = sei_n >= 8 && sei_dt.is_some_and(|d| fleet_dt.is_none_or(|f| d < f * 0.8));
-    let blink_measured = !s.blink_l.is_empty() || !s.blink_r.is_empty() || s.sei.iter().any(|x| x.blink_l.is_some() || x.blink_r.is_some());
+    let blink_measured = !s.blink_l.is_empty() || !s.blink_r.is_empty();
     let grade_measured = !s.grade_pct.is_empty();
-    let raws = if use_sei { raws_from_sei(s, t0, t1) } else { raws_from_fleet(s, t0, t1) };
-    (raws, blink_measured, grade_measured)
+    (raws_from_fleet(s, t0, t1), blink_measured, grade_measured)
 }
 
 fn raws_from_fleet(s: &FleetSeries, t0: i64, t1: i64) -> Vec<Raw> {
@@ -668,11 +649,10 @@ fn raws_from_fleet(s: &FleetSeries, t0: i64, t1: i64) -> Vec<Raw> {
         }
         let p_w = pack_w(s, ts);
         let (lat, lon) = loc_at(&s.loc, ts).map(|(a, b)| (Some(a), Some(b))).unwrap_or((None, None));
-        let sei = nearest_sei(&s.sei, ts);
-        let blink_l = hold_b(&s.blink_l, ts, 5).unwrap_or(false) || sei.and_then(|f| f.blink_l).unwrap_or(false);
-        let blink_r = hold_b(&s.blink_r, ts, 5).unwrap_or(false) || sei.and_then(|f| f.blink_r).unwrap_or(false);
-        let steer = hold_f(&s.steer_deg, ts, 5).or_else(|| sei.and_then(|f| f.steer_deg));
-        let brake = hold_b(&s.brake, ts, 5).unwrap_or(false) || sei.and_then(|f| f.brake).unwrap_or(false);
+        let blink_l = hold_b(&s.blink_l, ts, 5).unwrap_or(false);
+        let blink_r = hold_b(&s.blink_r, ts, 5).unwrap_or(false);
+        let steer = hold_f(&s.steer_deg, ts, 5);
+        let brake = hold_b(&s.brake, ts, 5).unwrap_or(false);
         out.push(Raw {
             t_s: (ts - t0) as f64,
             v_ms,
@@ -694,56 +674,11 @@ fn raws_from_fleet(s: &FleetSeries, t0: i64, t1: i64) -> Vec<Raw> {
     out
 }
 
-fn raws_from_sei(s: &FleetSeries, t0: i64, t1: i64) -> Vec<Raw> {
-    let mut out = Vec::new();
-    for f in &s.sei {
-        if f.ts < t0 || f.ts > t1 {
-            continue;
-        }
-        let Some(v_ms) = f.v_ms.filter(|v| v.is_finite() && *v >= 0.0) else { continue };
-        out.push(Raw {
-            t_s: (f.ts - t0) as f64,
-            v_ms,
-            p_w: pack_w(s, f.ts),
-            lat: f.lat,
-            lon: f.lon,
-            east: f.east_m,
-            north: f.north_m,
-            elev: None,
-            grade: hold_f(&s.grade_pct, f.ts, 30),
-            brake: f.brake.or_else(|| hold_b(&s.brake, f.ts, 5)).unwrap_or(false),
-            steer: f.steer_deg.or_else(|| hold_f(&s.steer_deg, f.ts, 5)),
-            blink_l: f.blink_l.unwrap_or(false),
-            blink_r: f.blink_r.unwrap_or(false),
-            hvac_on: hold_b(&s.hvac_on, f.ts, 180).unwrap_or(false),
-            heat: hold_b(&s.heat, f.ts, 180).unwrap_or(false),
-        });
-    }
-    out
-}
-
 fn pack_w(s: &FleetSeries, ts: i64) -> f64 {
     match (hold_f(&s.volts, ts, 30), hold_f(&s.amps, ts, 30)) {
         (Some(v), Some(a)) => crate::energy::pack_power_w(v, a),
         _ => 0.0,
     }
-}
-
-fn nearest_sei(sei: &[SeiFix], ts: i64) -> Option<&SeiFix> {
-    if sei.is_empty() {
-        return None;
-    }
-    let i = sei.partition_point(|s| s.ts <= ts);
-    let mut best: Option<&SeiFix> = None;
-    for cand in [i.checked_sub(1), Some(i)].into_iter().flatten() {
-        if let Some(s) = sei.get(cand) {
-            let age = (s.ts - ts).abs();
-            if age <= 1 && best.is_none_or(|b| age < (b.ts - ts).abs()) {
-                best = Some(s);
-            }
-        }
-    }
-    best
 }
 
 fn hold_f(xs: &[(i64, f64)], t: i64, max_age: i64) -> Option<f64> {
@@ -1077,17 +1012,6 @@ fn median_raw(raws: &[Raw]) -> Option<f64> {
     median(&mut xs)
 }
 
-fn median_i64(it: impl Iterator<Item = i64>) -> Option<f64> {
-    let mut xs: Vec<i64> = it.collect();
-    xs.sort_unstable();
-    xs.dedup();
-    if xs.len() < 2 {
-        return None;
-    }
-    let mut d: Vec<f64> = xs.windows(2).map(|w| (w[1] - w[0]) as f64).filter(|d| *d > 0.0).collect();
-    median(&mut d)
-}
-
 fn median(xs: &mut [f64]) -> Option<f64> {
     if xs.is_empty() {
         return None;
@@ -1348,7 +1272,6 @@ mod tests {
             energy_source: "energy_remaining".into(),
             avg_temp_c: Some(4.0),
             home: None,
-            sei: Vec::new(),
             soc: Vec::new(),
             pedal: Vec::new(),
             pack_min_c: Vec::new(),
@@ -1552,32 +1475,4 @@ mod tests {
         assert!(gap > 8.0 && gap < 12.0, "{gap}");
     }
 
-    #[test]
-    fn sei_frames_drive_full_rate_motion_without_emitting_degrees() {
-        let t0 = 1_700_000_000;
-        let mut series = northbound(t0, 2, 10, 20.0, 12.345);
-        series.sei = (0..90)
-            .map(|i| SeiFix {
-                ts: t0 + i,
-                v_ms: Some(25.0),
-                steer_deg: Some(4.0),
-                brake: Some(false),
-                blink_l: Some(i > 30 && i < 40),
-                blink_r: Some(false),
-                east_m: None,
-                north_m: None,
-                lat: Some(12.345 + i as f64 * 25.0 / 111_320.0),
-                lon: Some(7.654),
-            })
-            .collect();
-        let draft = from_fleet("trip-sei", t0, t0 + 89, false, series);
-        let doc = response(std::slice::from_ref(&draft), Some("trip-sei"), "live").unwrap();
-        let text = doc.to_string();
-        assert!(doc["drive"]["recorded_step_s"].as_f64().unwrap() < 1.5);
-        assert_eq!(doc["drive"]["blinkers"].as_str(), Some("telemetry"));
-        assert!(doc["samples"].as_array().unwrap().len() > 20);
-        assert!(!text.contains("12.345"));
-        assert!(!text.contains("\"lat\""));
-        assert!(!leaks(&doc));
-    }
 }
