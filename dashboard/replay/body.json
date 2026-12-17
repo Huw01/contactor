@@ -4,7 +4,7 @@
   "notes": [
     "standard is the 2027 Model Y Standard (Berlin). Length excludes the plate bracket. Dimensions are the Tesla owner's manuals (EU/US), Model Y Standard table.",
     "premium keeps the previous profile figures, including the full-width front light bar.",
-    "Mirror width, pack height and rotor sizes are shared. They are not in the Standard table. Arrow mass, Cd and CdA stay in the physics kernel."
+    "Mirror width, pack height and rotor sizes are shared. They are not in the Standard table. Mass, Cd and CdA stay in the physics kernel."
   ],
   "shared": {
     "width_mirrors_out_mm": 2129,
