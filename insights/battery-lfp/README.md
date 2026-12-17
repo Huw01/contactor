@@ -1,27 +1,26 @@
 # Battery, LFP pack health and charging forensics (insights team 1/4)
 
-Everything here is grounded on the real schema: SQLite `samples` from `engine/src/store.rs`, and Neo4j nodes written by `engine.rs` (`close_charge`, `close_park`, `snapshot`, `put_node`) plus `ingest_snapshot.py`.
+Everything here is grounded on SQLite `samples` from `engine/src/store.rs`. Charge and park summaries the dashboard shows are rebuilt from those rows by `contactor serve`.
 Labels: **measured** (read in code or run here), **inferred** (follows from measured), **guess** (threshold or prior to tune).
-No car, Mac mini, or secret was touched. No real data exists yet: the SQL was run on a temp DB with a seeded scenario, the Cypher was only schema-linted.
+No car or secret was touched. No real data exists yet: the SQL was run on a temp DB with a seeded scenario.
 
 ## Names that differ from the brief (measured)
 - There is no `CellVoltageMax/Min`. The streamed signals are `BrickVoltageMax` / `BrickVoltageMin` (snapshot props `brick_v_max`, `brick_v_min`, `brick_v_spread_v`).
-- There is no `TopBalance` field. A top-balance event is **inferred** as closed-bus `Soc >= 99.5` (SQL) or a closed ChargeSession with `end_soc >= 99.5` (Cypher).
+- There is no `TopBalance` field. A top-balance event is **inferred** as closed-bus `Soc >= 99.5`, or a charge session the dashboard rebuilds with `end_soc >= 99.5`.
 - `NominalFullPackEnergyKwh` is the signal, `nominal_full_pack_kwh` the snapshot prop. `RatedRange` is in miles (snapshot `rated_range_km` is converted).
 
 ## Run it
-- SQLite (on a COPY of the Mac mini DB, read-only): `sqlite3 -readonly raw_telemetry.db`, then `.parameter set :vin "'<VIN>'"`, `.parameter set :t_from 0`, `.parameter set :t_to 9999999999`, then `.read` one statement (each starts with `-- @query Sx`).
-- Neo4j: `cypher-shell -f queries.cypher`, or paste one statement at a time.
-- Verify: `python3 verify/verify_sql.py` (SQLite syntax + gate behaviour) and `python3 verify/lint_cypher.py` (schema lint).
+- SQLite (on a COPY of your telemetry DB, read-only): `sqlite3 -readonly raw_telemetry.db`, then `.parameter set :vin "'<VIN>'"`, `.parameter set :t_from 0`, `.parameter set :t_to 9999999999`, then `.read` one statement (each starts with `-- @query Sx`).
+- Verify: `python3 verify/verify_sql.py` (SQLite syntax + gate behaviour).
 
 ## TLC validity predicates (do not weaken)
 | id | predicate | where enforced |
 |---|---|---|
-| G-BUS | closed bus: latest `PackVoltage` within 300 s is >= 200 V (SQL), or `contactors_open = false AND pack_voltage_v >= 200` (Cypher). NULL/unknown counts as rejected. Tighten to >= 330 V + `BMSState` Support/Active once streamed | S1, S1b, S2, S3, S4*, S5*, S6, S7, C1, C2 |
+| G-BUS | closed bus: latest `PackVoltage` within 300 s is >= 200 V. NULL/unknown counts as rejected. Tighten to >= 330 V + `BMSState` Support/Active once streamed | S1, S1b, S2, S3, S4*, S5*, S6, S7 |
 | G-SOAK | Gear = `ShiftStateP` and no other gear in window, no `...Charging`/`...Starting` state, no `BatteryHeaterOn` / `PreconditioningEnabled` = 1, no `DefrostMode` != Off, in the window or latched at its start | S4a, S4b, S4c |
 | G-CURVE | drop samples with latched `BatteryHeaterOn = 1` or `DetailedChargeState` ending `Starting`. Session-level in the graph: `preconditioned = false` | S5a, S5b, S6, S7 (as the clear point), C4, C5 (no avg_kw/peak_kw returned for heated sessions) |
 
-## Catalog (7 insights, 11 SQLite + 7 Cypher statements = 18)
+## Catalog (SQLite)
 | # | Insight | Statements | Hidden insight it reveals | Min data | Status | Predicate |
 |---|---|---|---|---|---|---|
 | 1 | LFP 100% top-balance drift | S1, S1b, C1, C1b | Does `NominalFullPackEnergyKwh` / projected full range sag with days since the last 100% charge, and how often do 100% charges really happen | 2 nominal readings + 1 charge to 100% (a real trend needs ~3 weeks) | **Ready Today** (closed-bus snapshots needed: Rust snapshots only) | G-BUS on the reading and on the 100% sample |
@@ -46,4 +45,3 @@ No car, Mac mini, or secret was touched. No real data exists yet: the SQL was ru
 
 ## Verification (measured)
 - `verify/verify_sql.py`: schema read from `engine/src/store.rs` (`SCHEMA_SQL`), all 11 statements prepared and run on the empty schema, then run against a seeded scenario: 8 single-window VINs (clean, heater, charging, trip, open contactor, energy rose, latched preconditioning, defrost) each land only in the intended S4c bucket, S4a returns 1 row (10.0 Wh/h) for the clean one and 0 for the rest, S1 drops an open-bus reading, S3 recovers an 80 mOhm step, S5 removes heater/Starting samples, S6/S7 compute. Output in `verify/RESULT.txt`.
-- `verify/lint_cypher.py`: 7 statements, every label, relationship and property is in an allow-list grounded in `engine/src` / `ingest_snapshot.py`, brackets balanced, gate predicates present. Mutation-tested (a fake property and relationship are caught). **Not executed on Neo4j**, so Cypher runtime behaviour (for example the `CALL { WITH v, s ... }` subquery in C1, Neo4j 5 syntax) is unverified.

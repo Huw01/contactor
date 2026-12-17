@@ -1,20 +1,17 @@
 # Driving behaviour, FSD, routes, commute and regen (insights team 3/4)
 
-Grounded on the real schema only: SQLite `samples` from `engine/src/store.rs`, and Neo4j nodes/relationships written by `engine/src/engine.rs` (`close_trip`, `close_park`, `snapshot`, `put_episode`, `place`) plus `ingest_snapshot.py`.
+Grounded on SQLite `samples` from `engine/src/store.rs`. `contactor serve` rebuilds trips from Gear and the other signals in that table.
 Labels: **measured** = read from code or run here, **inferred** = follows from measured, **guess** = threshold/prior to tune.
-Nothing touched the Mac mini, live Neo4j, the car or any secret. No real drive data exists yet: SQL ran on a temp DB with seeded synthetic trips; Cypher was only schema-linted (no Neo4j on the box).
+No real drive data exists yet: SQL ran on a temp DB with seeded synthetic trips.
 
 | file | what |
 |---|---|
 | queries.sql | 13 SQLite SELECTs + 18 TEMP setup statements (views `v_trip_windows`, `v_step`, `v_fsd_seg`), by the prior worker |
 | verify_sqlite.py | builds the temp DB from `store.rs` SCHEMA_SQL, seeds trips, runs read-only, checks behaviour |
-| queries.cypher | 11 Neo4j statements, trip level |
-| verify/lint_cypher.py | static schema lint, per label / relationship / endpoint (`--mutate` injects a fake prop, label and rel and must FAIL) |
 
 ## Counts (measured)
 - SQLite: **13 SELECT queries** (C0a, C0b, I1c, I3a, I3b, I3c, I4a, I5a, I5b, I6a, I6b, I7a, I7b) + 18 setup statements.
-- Cypher: **11 statements** (D1a, D1b, D2a, D2b, D3a, D3b, D4a, D5a, D5b, D6a, D7a).
-- Ready Today: 11 SQL + 9 Cypher. `[Needs Field Addition]`: SQL I3c, I5b; Cypher D3b, D7a.
+- Ready Today: 11 SQL. `[Needs Field Addition]`: SQL I3c, I5b.
 
 ## TLC validity gates
 **Step level (SQL `v_step`)**, mirroring `MovementKinematics.tla` (`KinOnlyOnTrip`, `NoMotionOnOpenBus`, `KinNeverReverse`, `KinOnlyMoving`):
@@ -27,7 +24,7 @@ freshness     = PackVoltage / PackCurrent / VehicleSpeed looked up only inside [
 ```
 `v_fsd_seg` adds: >= 80 % of each mile-counter segment passed `v_step`, and counter resets (`dsd < 0` or `dsd > dms * 1.05`) are dropped.
 
-**Trip level (Cypher)**: `t.synthetic IS NULL AND t.status = 'closed' AND t.ended_at IS NOT NULL AND coalesce(t.micro,false) = false AND coalesce(t.partial_start,false) = false AND coalesce(t.partial_end,false) = false`, plus `fsd_counter_reset_suspected = false` wherever `fsd_share` is used. The lint requires this gate on every Trip statement. Honest limit (measured): a Trip node carries no PackVoltage, so the closed-bus gate cannot be checked on the graph; D6a uses the `trip_end` BatterySnapshot as a proxy.
+**Trip windows** come from Gear in `samples`, the same way `contactor serve` rebuilds them. A closed trip is the span from the first non-P gear after P until the next P.
 
 - **F1 (measured, domain.rs:281-297):** `Gear::parse` has no `Neutral` arm, so `"N"` returns `None` and `engine.rs:218` drops it as an episode event. A Neutral coast-down after D/R therefore stays inside the open trip, but SQL `v_step` excludes steps held in N, and a trip that *starts* in N is not opened until D/R. TLC `KinGate` allows `gear in {"D","N"}` (N = coast-down), so the SQL gate is stricter than TLC here, never looser.
 - **F2 (measured, domain.rs `MIN_PACK_VOLTAGE_V = 200.0`):** live closed bus = PackVoltage >= **200 V**. The HV layer showed 200-330 V is the Ramping band and wants >= **330 V** + `BMSState` Support/Active (`HvPolicy::LegacyVoltageOnly { closed_min_v: 330.0 }` until field 160 streams). So 200 V can admit a ramping bus. `[Needs Field Addition: BMSState]`. D6a reports both bands.
@@ -58,4 +55,4 @@ Not in the 47 configured fields (`config/vehicle-fields.example.json`): `BrakePe
 `PackCurrent` sign convention is measured: negative = discharge, positive = regen (first logged drive); the canonical trip energy counter is the BMS `EnergyRemaining` delta (see docs/ADR-0001-canonical-energy-counter.md).
 
 ## Verification (measured)
-See `verify_sqlite.log` and `verify/lint_cypher.log`. Cypher is not executed anywhere.
+See `verify_sqlite.log`.

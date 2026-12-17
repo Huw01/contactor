@@ -36,7 +36,7 @@ Needed: Rust 1.85+ (the runtime; CI pins 1.100.1), Python 3.9+ (lints, schema ch
 ## Changing a model or the schema
 
 - **TLA+ specs** (`formal/`, `physics/`): every new invariant needs a mutant that violates it and a witness that proves the state is reachable. `make verify-tla` must report all mutants caught.
-- **SQLite schema** (`engine/src/store.rs`): update the query packs in `insights/`. Cypher in `engine/src/engine.rs` still targets the graph sink in `engine/src/sink.rs`. `make test-insights` runs the SQL packs and the Cypher linters.
+- **SQLite schema** (`engine/src/store.rs`): update the query packs in `insights/`. `make test-insights` runs them against that schema.
 - **API shape** (`dashboard/api/`): update `schema.json` and `replay-fixture.json` together; `make test-schema` keeps them in sync.
 
 ## Reporting bugs

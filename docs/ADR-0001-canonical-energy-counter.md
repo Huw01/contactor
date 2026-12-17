@@ -31,5 +31,5 @@ Pairwise spread on Drive 1: about 21 % (BMS vs lifetime), 36 % (BMS vs integral)
 ## Enforced by
 
 - `engine/src/energy.rs` unit tests: Drive 1 numbers (2.12 / 2.67 / 1.35 flags, keeps `EnergyRemaining`), concordant 5.0 / 5.2 does not flag, exactly 25 % does not flag, noise floor, fallback tagging, sign convention, integral gaps and regen.
-- `engine/tests/energy.rs`: the same cases through `Engine` on a synthetic trip, checking the `Trip` properties.
+- `engine/tests/energy.rs`: the same cases through `Engine` into SQLite, then the dashboard physics trip that `contactor serve` rebuilds.
 - `scripts/lints/invariants.py` (`make lint`): pins the 0.25 threshold, the 0.25 kWh floor, the sign constant, the canonical counter and the fallback order, forbids silent `.or(...)` counter fallbacks and any `positive_discharge_assumed` in the engine, and requires every API object carrying `energy_used_kwh` to also carry its source tag and divergence flag in `dashboard/api/schema.json`.

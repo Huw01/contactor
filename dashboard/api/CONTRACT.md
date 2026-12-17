@@ -1,6 +1,6 @@
 # Contactor Live Dashboard API - contract `contactor-dashboard-api/1`
 
-TL-18, swarm slice 3/3 (api-brief). Engine: `contactor 0.2.0`. Everything here is **read-only**: it never calls Tesla, never wakes the car ($0.00), never touches Neo4j, never writes SQLite.
+TL-18, swarm slice 3/3 (api-brief). Engine: `contactor 0.2.0`. Everything here is **read-only**: it never calls Tesla, never wakes the car ($0.00), and never writes SQLite.
 
 ## Run
 
@@ -47,7 +47,7 @@ Replay streams a looping 24 h day (150 s of car time per tick); live streams the
 ## Snapshot sections
 
 * `source` mode (live|replay), engine, privacy, synthetic, vehicle {vin, home...}, per-section `provenance` (what is measured vs derived vs replayed).
-* `live` the statechart cursor: `phase` (Asleep|Waking|Parked|Driving|Charging) x `link` -> one of the **9 states** s0..s8 of `TeslaMetagraph.tla`; `episode` (None|Park|ParkCharge|Trip), `invariants[7]` (TypeOK, ValidOpenEpisodes, EpisodeMatchesPhase, NoStaleContactorVoltage, EpisodeContextValid, ContactorMatchesPhase, NoDeadlock; status hold|violated|unknown, with who evaluated it), `voltage_band` {band, latest_v, live_floor_v **200**, hv_floor_v **330**, bms_state, hv_layer_ok}, `staleness_sec`, `outbox_depth`, `outbox_dead_letters`, `synced_fields_count`, `configured_fields_count`, `hvac_power` as the enum Off|On|Precondition|OverheatProtect, soc, range, temps, `last_transition`.
+* `live` the statechart cursor: `phase` (Asleep|Waking|Parked|Driving|Charging) x `link` -> one of the **9 states** s0..s8 of `TeslaMetagraph.tla`; `episode` (None|Park|ParkCharge|Trip), `invariants[7]` (TypeOK, ValidOpenEpisodes, EpisodeMatchesPhase, NoStaleContactorVoltage, EpisodeContextValid, ContactorMatchesPhase, NoDeadlock; status hold|violated|unknown, with who evaluated it), `voltage_band` {band, latest_v, live_floor_v **200**, hv_floor_v **330**, bms_state, hv_layer_ok}, `staleness_sec`, `synced_fields_count`, `configured_fields_count`, `hvac_power` as the enum Off|On|Precondition|OverheatProtect, soc, range, temps, `last_transition`.
 * `statechart` 9 states + 15 arrows (actions CarWakes, LinkComes, LinkDrops, ContactorsClose, CarFallsAsleep, ChargingStarts, ChargingEnds, DriverStartsDriving, DriverParks) and the TLC badge (157 states, 0 violations, 3/3 mutants caught).
 * `morning_brief` the zero-wake card: `state_now`; `soak_funnel` with **exactly 8 buckets** (clean, open_bus, trip, charging, heater, latched_preconditioning, defrost, energy_rose), drain Wh/h vs 30-night baseline and a kWh attribution; `yesterday_trips[]` vs route/temperature baseline (verdict incl. thin_baseline / no_baseline - never a fake comparison); `anomalies_24h.chips[]`; `share_card` (1080x1350, alt text, privacy block, headline tiles).
 * `timeline_24h` ribbon: state intervals (+ coverage %) and transitions.
@@ -55,11 +55,11 @@ Replay streams a looping 24 h day (150 s of car time per tick); live streams the
 * `physics_trips` per trip: Wh/km waterfall (rolling, aero split still-air / density / headwind, hvac+pack heat, grade+kinetic, drivetrain+regen loss, residual), P/v vs v^2 points and the CdA/Crr fit (also the heater-included fit and its Crr bias %), track, series; plus `repeat_cells` (1 km cells, rush vs off-peak) and `winter_stack`. `PackCurrent` sign is flagged `negative_discharge_verified` (negative = discharge). Every live trip carries `energy_source`, `energy_canonical`, `energy_counters_kwh` and `energy_counter_divergence` (non-null when counters differ by more than 25 %); `energy_used_kwh` is always the BMS EnergyRemaining delta when present; HVAC watts are estimates.
 * `charge_sessions` sessions with per-sample `preheat`/`gate_accepted`. `avg_kw_raw` is the time-weighted average and includes battery-heater samples. `avg_kw_clean` is the time-weighted average with those heater samples left out, and it is labeled as such. `energy_added_kwh` is the session counter from its plug-in reset (baseline 0) through the last reading, plus power integrated after that reading; `energy_source` is `reported` or `calculated`. `fast_charger_type` comes from `FastChargerType`. Session bounds follow `DetailedChargeState` (Starting/Charging or charging power above 0 opens; Stopped/Complete/Disconnected/NoPower, or leaving Park, closes). `lfp_calibration` is days since 100 %.
 * `lfp_health` brick spread (Dec 12 baseline 2 mV, gated), cold-pack regen bands, pack resistance bands, nominal full-pack kWh.
-* `metagraph` nodes/edges for the episode graph (Vehicle, Firmware, Location, WeatherObs, BatterySnapshot, ParkSession, Trip, ChargeSession). `label_map_note` documents brief-name -> Neo4j label (FirmwareVersion, Place, WeatherObservation).
+* `metagraph` nodes/edges for the episode graph (Vehicle, Firmware, Location, WeatherObs, BatterySnapshot, ParkSession, Trip, ChargeSession), rebuilt from SQLite.
 
 ## Name mapping (brief vs real code)
 
-SQLite `samples(name, num, txt, resend, recv_ts)` is exposed as `signal, value_num, value_text, resend`. Live mode **derives** the metagraph from SQLite; it never queries Neo4j, so `BatterySnapshot` nodes are absent in live mode (replay has 7).
+SQLite `samples(name, num, txt, resend, recv_ts)` is exposed as `signal, value_num, value_text, resend`. Live mode **derives** the metagraph from SQLite, so `BatterySnapshot` nodes are absent in live mode (replay has 7).
 
 ## Privacy (`--privacy`)
 

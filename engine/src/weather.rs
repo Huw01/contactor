@@ -18,18 +18,6 @@ pub const WX_VARS: [&str; 12] = [
     "weather_code",
 ];
 
-pub const UPSERT_WEATHER: &str = "
-MERGE (w:WeatherObservation {obs_id: $w.obs_id})
-SET w.ts = datetime($w.ts), w.location = point({latitude: $w.lat, longitude: $w.lon}),
-    w.temp_c = $w.temp_c, w.apparent_temp_c = $w.apparent_temp_c, w.relative_humidity_pct = $w.relative_humidity_pct,
-    w.dew_point_c = $w.dew_point_c, w.wind_speed_kmh = $w.wind_speed_kmh, w.wind_direction_deg = $w.wind_direction_deg,
-    w.wind_gusts_kmh = $w.wind_gusts_kmh, w.precipitation_mm = $w.precipitation_mm, w.rain_mm = $w.rain_mm,
-    w.snowfall_cm = $w.snowfall_cm, w.surface_pressure_hpa = $w.surface_pressure_hpa, w.weather_code = $w.weather_code,
-    w.air_density_kg_m3 = $w.air_density_kg_m3, w.freezing_risk = $w.freezing_risk,
-    w.frost_defrost_risk = $w.frost_defrost_risk, w.elevation_m = $w.elevation_m, w.source = $w.source
-RETURN w.obs_id AS obs_id
-";
-
 pub fn sat_vapor_pressure_hpa(temp_c: f64) -> f64 {
     6.1078 * 10f64.powf(7.5 * temp_c / (temp_c + 237.3))
 }

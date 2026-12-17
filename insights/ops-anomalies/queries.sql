@@ -73,7 +73,7 @@ FROM ses GROUP BY 1, 2 ORDER BY 1 DESC, 2;
 -- ==== S1d | Car-side wake audit: open-bus first frame after a silent gap, what the wake was for, and the $0.02 it would cost if it were ours | Ready Today
 -- Gate (TLC): a wake = first live frame after >= 30 min silence whose first PackVoltage within 120 s is < 200 V (Collapsed bus, e.g. e.g. 60.46 V -> 359.59 V).
 -- purpose: drive (Gear D/R in window) | charge (Charging state) | precondition (PreconditioningEnabled=1) | idle_short_wake (none of those).
--- Contactor makes NO Fleet REST calls (grep of engine/src: only Open-Meteo + local Neo4j), so wakes_ours = 0 measured; these are car-initiated wakes.
+-- Contactor makes no Fleet REST calls (the engine calls Open-Meteo only), so wakes_ours = 0 measured; these are car-initiated wakes.
 -- [Needs Schema/Field Addition: events kind='api_call' ledger] to split future command/wake REST calls from car-side wakes.
 WITH p AS (SELECT 1800 AS gap_s, 120 AS first_v_s, 1200 AS purpose_s, 0.02 AS usd_per_wake),
 f AS (SELECT DISTINCT vin, ts FROM samples WHERE resend = 0),
@@ -218,7 +218,7 @@ FROM ses GROUP BY 1 ORDER BY 1 DESC LIMIT 30;
 
 -- ==== S3b | Disconnect hotspots: where the link drops (Place grid) and on which interface | Ready Today
 -- Gate: each DISCONNECTED is placed at the last Location sample within 15 min before it (never an old latched fix). place_id uses the exact engine format
--- 'loc-%.3f_%.3f' (domain.rs place_id) so it joins Neo4j (:Place {place_id}) in C3a. Interface = the interface of the CONNECTED that opened the session (blank on DISCONNECTED rows).
+-- place_id is 'loc-%.3f_%.3f' (domain.rs place_id), the same id contactor serve puts on Location nodes. Interface = the interface of the CONNECTED that opened the session (blank on DISCONNECTED rows).
 -- Need >= 3 drops per cell before reading anything into it (guess).
 WITH ev AS (
   SELECT id, vin, ts, json_extract(body,'$.Status') AS st, COALESCE(json_extract(body,'$.NetworkInterface'),'') AS ni

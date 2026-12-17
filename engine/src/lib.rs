@@ -8,7 +8,6 @@ pub mod engine;
 pub mod paths;
 pub mod pyjson;
 pub mod selftest;
-pub mod sink;
 pub mod store;
 pub mod tiles;
 pub mod vehicle_key;

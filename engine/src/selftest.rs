@@ -1,6 +1,5 @@
 use crate::domain::iso;
-use crate::engine::{Engine, SNAPSHOT_EVERY_S};
-use crate::sink::FakeSink;
+use crate::engine::Engine;
 use crate::store;
 use crate::weather::{normalize_weather, wx_key};
 use serde_json::{Map, Value, json};
@@ -57,11 +56,6 @@ pub fn synth_lines(vin: &str, now: i64) -> Vec<String> {
     l
 }
 
-fn props_of<'a>(e: &'a Engine<FakeSink>, label: &'a str) -> Vec<&'a Map<String, Value>> {
-    let needle = format!("MERGE (e:{label} ");
-    e.g.calls.iter().filter(|(c, _)| c.contains(&needle)).filter_map(|(_, p)| p.get("props").and_then(Value::as_object)).collect()
-}
-
 pub fn run() -> Vec<Check> {
     let mut out = Vec::new();
     let mut check = |name: &'static str, ok: bool, detail: String| out.push(Check { name, ok, detail });
@@ -74,7 +68,7 @@ pub fn run() -> Vec<Check> {
             return out;
         }
     };
-    let mut e = Engine::new(db, FakeSink::default(), true, false);
+    let mut e = Engine::new(db, true, false);
     e.fetch = Box::new(|lat, lon, ts| {
         let (la, lo, hour) = wx_key(lat, lon, ts);
         let row = json!({"time": &iso(hour)[..16], "temperature_2m": 1.0, "apparent_temperature": -1.0, "relative_humidity_2m": 80.0,
@@ -91,50 +85,16 @@ pub fn run() -> Vec<Check> {
     let samples2: i64 = e.db.query_row("SELECT count(*) FROM samples", [], |r| r.get(0)).unwrap_or(0);
     check("duplicate replay is a no-op (idempotent)", again == 0 && samples2 == samples, format!("again={again}"));
 
-    let trips: Vec<&Map<String, Value>> = props_of(&e, "Trip").into_iter().filter(|p| p["status"] == "closed").collect();
-    let num = |p: &Map<String, Value>, k: &str| p.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
-    let t_ok = trips.len() == 1 && {
-        let t = trips[0];
-        (35.0..=37.0).contains(&num(t, "distance_km")) && (140.0..165.0).contains(&num(t, "wh_per_km")) && (0.7..0.8).contains(&num(t, "fsd_share")) && t["micro"] == false && t["energy_source"] == "energy_remaining" && t["energy_canonical"] == true
-    };
-    check("1 closed Trip with sane aggregates", t_ok, trips.first().map(|t| Value::Object((*t).clone()).to_string()).unwrap_or_default().chars().take(300).collect());
-    check("signed headwind computed from GpsHeading", trips.first().is_some_and(|t| t.get("avg_headwind_kmh").is_some()), String::new());
-    let parks_closed = props_of(&e, "ParkSession").iter().filter(|p| p["status"] == "closed").count();
-    check("2 closed ParkSessions (before + after trip)", parks_closed == 2, format!("closed={parks_closed}"));
-    let ch: Vec<&Map<String, Value>> = props_of(&e, "ChargeSession").into_iter().filter(|p| p["status"] == "closed").collect();
-    check(
-        "1 closed DC ChargeSession",
-        ch.len() == 1 && ch[0]["charger_kind"] == "DC" && ch[0]["peak_kw"] == json!(144.0) && ch[0]["end_state"] == "Complete",
-        ch.first().map(|c| format!("{} {} {}", c["charger_kind"], c["peak_kw"], c["end_state"])).unwrap_or_default(),
-    );
-    let during = e.g.matching("MERGE (c)-[:DURING]->(p)").count();
-    check("ChargeSession linked DURING its ParkSession", during == 1, format!("links={during}"));
-    let chain = e.g.matching("PRECEDED_BY").count();
-    check("PRECEDED_BY timeline Park<-Trip<-Park<-Trip(open)", chain == 3, format!("links={chain}"));
-    let snaps = props_of(&e, "BatterySnapshot");
-    check(
-        ">=3 BatterySnapshots (periodic + trip_end + charge_end), all 75.1 kWh",
-        snaps.len() >= 3 && snaps.iter().all(|s| s["nominal_full_pack_kwh"] == json!(75.1)),
-        format!("n={}", snaps.len()),
-    );
-    check("no graph errors", e.graph_errors == 0, format!("errors={}", e.graph_errors));
-    check("Neutral coast-down kept the trip open (1 trip, not 2)", trips.len() == 1 && e.g.matching("MERGE (e:Trip ").count() == 3, String::new());
+    let state: i64 = e.db.query_row("SELECT count(*) FROM state WHERE vin=?", [vin], |r| r.get(0)).unwrap_or(0);
+    let wx: i64 = e.db.query_row("SELECT count(*) FROM weather_cache", [], |r| r.get(0)).unwrap_or(0);
+    let charging: i64 = e.db.query_row("SELECT count(*) FROM samples WHERE vin=? AND name='DetailedChargeState' AND txt LIKE '%Charging%'", [vin], |r| r.get(0)).unwrap_or(0);
+    let gears: i64 = e.db.query_row("SELECT count(DISTINCT txt) FROM samples WHERE vin=? AND name='Gear'", [vin], |r| r.get(0)).unwrap_or(0);
+    check("episode state and weather cache are in SQLite", state == 1 && wx > 0, format!("state={state} weather={wx}"));
+    check("charge and gear samples kept for the dashboard to rebuild", charging > 0 && gears >= 3, format!("charging={charging} gears={gears}"));
     let unstamped: i64 = e.db.query_row("SELECT count(*) FROM samples WHERE recv_ts IS NULL", [], |r| r.get(0)).unwrap_or(-1);
     check("samples.recv_ts stamped on every new row", unstamped == 0, format!("null={unstamped}"));
-    let pending = store::outbox_pending(&e.db).unwrap_or(-1);
-    check("outbox empty: no graph write lost or queued", pending == 0 && e.outbox_queued == 0, format!("pending={pending}"));
-    let parks: Vec<&Map<String, Value>> = props_of(&e, "ParkSession").into_iter().filter(|p| p["status"] == "closed").collect();
-    check(
-        "ParkSession gate flags (contactor_closed_start/end, heater/hvac/sentry_seen)",
-        parks.len() == 2
-            && parks.iter().all(|p| ["contactor_closed_start", "contactor_closed_end", "heater_seen", "hvac_seen", "sentry_seen"].iter().all(|k| p.contains_key(*k)))
-            && parks[0]["contactor_closed_start"] == true
-            && parks[1]["heater_seen"] == true
-            && parks[1]["sentry_seen"].is_null(),
-        parks.iter().map(|p| format!("{}/{}/{}", p["contactor_closed_start"], p["heater_seen"], p["sentry_seen"])).collect::<Vec<_>>().join(" "),
-    );
-    let wx_links = e.g.matching("MATCH (e:Trip {trip_id: $id}), (w:WeatherObservation").count();
-    check("mid-trip weather refreshed (start + every 10 km) and linked to the Trip", wx_links >= 4, format!("links={wx_links}"));
+    let outbox: i64 = e.db.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='outbox'", [], |r| r.get(0)).unwrap_or(-1);
+    check("legacy outbox table is not created", outbox == 0, format!("outbox={outbox}"));
 
     for (cat, status) in [(1765599045i64, "CONNECTED"), (1765599178, "DISCONNECTED")] {
         let line = json!({"activity": true, "context": "fleet-telemetry", "data": {"ConnectionID": "synthetic-conn", "CreatedAt": cat,
@@ -153,18 +113,12 @@ pub fn run() -> Vec<Check> {
         format!("{:?}", evs.iter().map(|e| (e.0, e.1.clone())).collect::<Vec<_>>()),
     );
 
-    let t_low = now + SNAPSHOT_EVERY_S;
+    let t_low = now + 6 * 3600;
     let low = json!({"data": {"Vin": vin, "CreatedAt": iso(t_low), "IsResend": false, "PackVoltage": 60.46, "NominalFullPackEnergyKwh": 62.78},
         "metadata": {"txtype": "V", "vin": vin}, "msg": "record_payload", "vin": vin});
     let _ = e.feed(&low.to_string());
     let raw: Option<f64> = e.db.query_row("SELECT num FROM samples WHERE vin=? AND name='PackVoltage' AND ts=?", rusqlite::params![vin, t_low], |r| r.get(0)).ok();
-    let sid = format!("snap-{}-{}", e.vehicle_key(vin).unwrap_or_default(), iso(t_low));
-    let snap = e.g.calls.iter().rev().find(|(c, p)| c.contains("MERGE (e:BatterySnapshot ") && p["id"] == json!(sid)).map(|(_, p)| p["props"].clone());
-    check(
-        "PackVoltage < 200 V kept raw in SQLite, null + contactors_open=true in BatterySnapshot",
-        raw == Some(60.46) && snap.as_ref().is_some_and(|s| s["pack_voltage_v"].is_null() && s.get("pack_voltage_v").is_some() && s["contactors_open"] == true),
-        format!("raw={raw:?} snap_pv={:?}", snap.as_ref().map(|s| s["pack_voltage_v"].clone())),
-    );
+    check("PackVoltage under 200 V kept raw in SQLite", raw == Some(60.46), format!("raw={raw:?}"));
     drop(e);
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", dbp.display()));

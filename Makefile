@@ -52,11 +52,8 @@ test-schema: ## replay fixture matches dashboard/api/schema.json
 
 test-insights: ## every insights query pack runs against a temp DB built from engine/src/store.rs
 	python3 insights/aero-winter/verify/gen_and_run.py
-	python3 insights/aero-winter/verify/check_cypher.py
 	python3 insights/battery-lfp/verify/verify_sql.py
-	python3 insights/battery-lfp/verify/lint_cypher.py
 	python3 insights/driving-fsd/verify_sqlite.py
-	python3 insights/driving-fsd/verify/lint_cypher.py
 	python3 insights/ops-anomalies/verify.py
 
 privacy-check: ## scan the whole tracked tree for VINs, GPS, secrets, personal strings

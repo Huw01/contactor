@@ -34,7 +34,7 @@ Run `scripts/gates.sh` (or `make gates`). It runs all of these, and all of them 
 
 ### 3. State machines and protocols ship with a TLC proof
 
-Any new or changed state machine or concurrency protocol (episode lifecycle, contactor and precharge phases, stream and outbox handshakes, anything with states and transitions) gets a TLA+ spec under `formal/` before merge:
+Any new or changed state machine or concurrency protocol (episode lifecycle, contactor and precharge phases, stream handshakes, anything with states and transitions) gets a TLA+ spec under `formal/` before merge:
 
 - TLC reports zero counterexamples (deadlock checking stays on).
 - Every new invariant has a mutant under `mutant/` that TLC catches, and a witness that proves the guarded state is reachable.

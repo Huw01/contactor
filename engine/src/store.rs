@@ -13,9 +13,6 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, vin TEXT, ts INTEGER, 
 CREATE TABLE IF NOT EXISTS state(vin TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS weather_cache(obs_id TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS outbox(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, created_ts INTEGER NOT NULL, cypher TEXT NOT NULL,
-  params_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT);
 ";
 
 pub fn init_schema(db: &Connection) -> rusqlite::Result<()> {
@@ -30,48 +27,8 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
     if !has {
         db.execute_batch("ALTER TABLE samples ADD COLUMN recv_ts INTEGER")?;
     }
+    db.execute_batch("DROP TABLE IF EXISTS outbox")?;
     Ok(())
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct OutboxRow {
-    pub id: i64,
-    pub cypher: String,
-    pub params_json: String,
-    pub attempts: i64,
-}
-
-pub const OUTBOX_MAX_ATTEMPTS: i64 = 20;
-
-pub fn outbox_push(db: &Connection, created_ts: i64, cypher: &str, params_json: &str, err: &str) -> rusqlite::Result<i64> {
-    db.execute(
-        "INSERT INTO outbox(created_ts, cypher, params_json, attempts, last_error) VALUES (?,?,?,0,?)",
-        params![created_ts, cypher, params_json, err],
-    )?;
-    Ok(db.last_insert_rowid())
-}
-
-pub fn outbox_head(db: &Connection) -> rusqlite::Result<Option<OutboxRow>> {
-    db.query_row(
-        "SELECT id, cypher, params_json, attempts FROM outbox WHERE attempts < ? ORDER BY id LIMIT 1",
-        [OUTBOX_MAX_ATTEMPTS],
-        |r| Ok(OutboxRow { id: r.get(0)?, cypher: r.get(1)?, params_json: r.get(2)?, attempts: r.get(3)? }),
-    )
-    .optional()
-}
-
-pub fn outbox_pending(db: &Connection) -> rusqlite::Result<i64> {
-    db.query_row("SELECT count(*) FROM outbox WHERE attempts < ?", [OUTBOX_MAX_ATTEMPTS], |r| r.get(0))
-}
-
-pub fn outbox_done(db: &Connection, id: i64) -> rusqlite::Result<()> {
-    db.execute("DELETE FROM outbox WHERE id=?", [id]).map(|_| ())
-}
-
-pub fn outbox_failed(db: &Connection, id: i64, err: &str, permanent: bool) -> rusqlite::Result<()> {
-    let err: String = err.chars().take(500).collect();
-    let floor = if permanent { OUTBOX_MAX_ATTEMPTS } else { 0 };
-    db.execute("UPDATE outbox SET attempts = max(attempts + 1, ?3), last_error = ?2 WHERE id = ?1", params![id, err, floor]).map(|_| ())
 }
 
 pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
@@ -231,6 +188,8 @@ CREATE TABLE events(id INTEGER PRIMARY KEY, vin TEXT, ts INTEGER, kind TEXT, bod
 CREATE TABLE state(vin TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE weather_cache(obs_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE outbox(id INTEGER PRIMARY KEY, cypher TEXT NOT NULL);
+INSERT INTO outbox VALUES (1, 'MERGE (n:Trip)');
 INSERT INTO samples VALUES ('V', 100, 'Soc', 55.5, NULL, NULL, NULL, 0), ('V', 100, 'Gear', NULL, 'ShiftStateP', NULL, NULL, 1);
 INSERT INTO meta VALUES ('follow:/x', '1234');
 ";
@@ -256,7 +215,8 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
             .collect();
         assert_eq!(rows, vec![("Gear".into(), None, Some("ShiftStateP".into()), 1, None), ("Soc".into(), Some(55.5), None, 0, None)], "old rows intact, recv_ts NULL");
         assert_eq!(meta_get(&db, "follow:/x").unwrap().as_deref(), Some("1234"), "follow offset preserved");
-        assert_eq!(outbox_pending(&db).unwrap(), 0);
+        let outbox: i64 = db.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='outbox'", [], |r| r.get(0)).unwrap();
+        assert_eq!(outbox, 0);
         drop(db);
         let db = open_db(&p).unwrap();
         assert_eq!(cols(&db).len(), 9);
@@ -271,23 +231,6 @@ INSERT INTO meta VALUES ('follow:/x', '1234');
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
         }
-    }
-
-    #[test]
-    fn outbox_is_fifo_with_dead_letters() {
-        let db = Connection::open_in_memory().unwrap();
-        init_schema(&db).unwrap();
-        let a = outbox_push(&db, 1, "A", "{}", "down").unwrap();
-        let b = outbox_push(&db, 2, "B", "{}", "down").unwrap();
-        assert_eq!(outbox_head(&db).unwrap().unwrap().id, a);
-        outbox_failed(&db, a, "still down", false).unwrap();
-        assert_eq!(outbox_head(&db).unwrap().unwrap(), OutboxRow { id: a, cypher: "A".into(), params_json: "{}".into(), attempts: 1 });
-        outbox_failed(&db, a, "syntax", true).unwrap();
-        assert_eq!(outbox_head(&db).unwrap().unwrap().id, b, "dead letter skipped");
-        outbox_done(&db, b).unwrap();
-        assert_eq!((outbox_pending(&db).unwrap(), outbox_head(&db).unwrap()), (0, None));
-        let total: i64 = db.query_row("SELECT count(*) FROM outbox", [], |r| r.get(0)).unwrap();
-        assert_eq!(total, 1, "dead letter kept");
     }
 
     #[test]

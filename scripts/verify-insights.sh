@@ -19,8 +19,5 @@ run   "ops-anomalies/verify.py"              python3 insights/ops-anomalies/veri
 run   "driving-fsd/verify_sqlite.py"         python3 insights/driving-fsd/verify_sqlite.py
 run   "battery-lfp/verify/verify_sql.py"     python3 insights/battery-lfp/verify/verify_sql.py
 run   "aero-winter/verify/gen_and_run.py"    python3 insights/aero-winter/verify/gen_and_run.py
-run   "aero-winter/verify/check_cypher.py"   python3 insights/aero-winter/verify/check_cypher.py
-needs "battery-lfp/verify/lint_cypher.py"    ingest_snapshot.py python3 insights/battery-lfp/verify/lint_cypher.py
-needs "driving-fsd/verify/lint_cypher.py"    ingest_snapshot.py python3 insights/driving-fsd/verify/lint_cypher.py
 echo; echo "verify-insights: $ok passed, $skip skipped, fail=$fail"
 exit $fail

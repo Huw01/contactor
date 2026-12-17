@@ -33,11 +33,11 @@ Needs Rust 1.85+ (offline build, no extra crates). Everything runs from one bina
 
 **Lab**: the home screen. Live car state, chapters, charge detail and a self-hosted map. (`/`)
 
-**Cockpit**: the engineer's view. Live statechart, invariants, voltage band, outbox depth, battery and physics panels, and the episode graph rebuilt from SQLite. (`/cockpit`)
+**Cockpit**: the engineer's view. Live statechart, invariants, voltage band, battery and physics panels, and the episode graph rebuilt from SQLite. (`/cockpit`)
 
 ![Cockpit overview](docs/assets/cockpit-overview.png)
 
-**Mechanical Engineer's Wiki**: 8 articles (HV contactor precharge, LFP top-balance, cold regen thermal, quantization noise folding, pitot aero and heater bias, TLA+ verification, episode metagraphs, zero-wake economics) with diagrams driven by the same numbers as your car. (`/wiki`)
+**Mechanical Engineer's Wiki**: 7 articles (HV contactor precharge, LFP top-balance, cold regen thermal, quantization noise folding, pitot aero and heater bias, TLA+ verification, zero-wake economics) with diagrams driven by the same numbers as your car. (`/wiki`)
 
 <p>
   <img src="docs/assets/wiki-pitot.png" width="49%" alt="Wiki: pitot-tube physics">
@@ -60,9 +60,7 @@ flowchart LR
 
 The database is one SQLite file, `raw_telemetry.db`, defined by `SCHEMA_SQL` in `engine/src/store.rs`. Each signal is its own row. `samples` holds one row per vehicle, timestamp, and signal name (`num`, `txt`, or `lat`/`lon`, plus `resend` and `recv_ts`), including the ~60 V open-contactor wake readings. `events` holds records whose kind is not `V`, `state` holds the open episode machine as JSON, `meta` holds the log offset and the vehicle-key salt, and `weather_cache` holds Open-Meteo observations. `contactor serve` opens that file read-only. Parked, charging, and driving episodes in the API are rebuilt from `Gear`, `DetailedChargeState`, charging power, `weather_cache`, and `Version`.
 
-`PackVoltage` under 200 V is an open-contactor reading (`PackVoltageReading` in `engine/src/domain.rs`) and is left out of battery snapshots.
-
-The same ingest process still posts Cypher to a localhost Neo4j Query API (`Neo4jSink` in `engine/src/sink.rs`). Failed statements wait in the SQLite `outbox` table and drain in order. `--dry-run` prints them through `JsonlSink`. The cockpit episode graph is the `metagraph` object `live.rs` builds from this SQLite file. The `engine/` crate is the native binary. `physics/kernel` and `dashcam` are the crates that also build `wasm32-unknown-unknown`.
+`PackVoltage` under 200 V is an open-contactor reading (`PackVoltageReading` in `engine/src/domain.rs`) and is left out of any pack-voltage reading the dashboard treats as a closed bus. The cockpit episode graph is the `metagraph` object `live.rs` builds from this SQLite file. The `engine/` crate is the native binary. `physics/kernel` and `dashcam` are the crates that also build `wasm32-unknown-unknown`. An existing database that still has an `outbox` table drops it the next time it is opened.
 
 ### Framework vs. private runtime data
 
@@ -85,7 +83,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 
 | Path | What |
 |---|---|
-| `engine/` | The one native `contactor` binary: ingest (`server.log` into SQLite), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`, `contactor dashcam`. Ingest can also post Cypher through `Neo4jSink`. Tests and a Python parity harness. |
+| `engine/` | The one native `contactor` binary: ingest (`server.log` into SQLite), `contactor serve` (dashboard + read-only API), `contactor decode-vin`, `contactor critical-segments`, `contactor dashcam`. |
 | `dashboard/` | Cockpit, consumer, wiki, `/replay` (wasm-driven Juniper view), and `/dashcam` (local MP4 SEI preview). `api/` holds the contract, JSON schema, and replay fixture. Embedded in the binary at build time. |
 | `dashcam/` | Dashcam MP4 SEI parser. Native library for the CLI and `wasm32-unknown-unknown` for `/dashcam`. |
 | `formal/statechart/` | `TeslaMetagraph.tla` + `.cfg` + mutants: 157 states, 0 violations. |
@@ -94,7 +92,7 @@ The code finds your data through one variable and ships only *templates* (`confi
 | `formal/physics/` | Lean 4 development of the champion longitudinal model. |
 | `physics/kernel/` | Champion ODE, RTS grade, thermal, brake economics, and privacy kernel. Native and `wasm32-unknown-unknown`. |
 | `physics/pitot/` | Pitot aerodynamics physics layer (TLA+ and scripts). |
-| `insights/` | 4 query packs (aero-winter, battery-lfp, driving-fsd, ops-anomalies). SQL runs against `SCHEMA_SQL`. Cypher files in those packs target the ingest graph sink. |
+| `insights/` | 4 query packs (aero-winter, battery-lfp, driving-fsd, ops-anomalies). SQL runs against `SCHEMA_SQL`. |
 | `vehicles/` | `registry.json`, per-model JSON, `vin-decoder.json`, `wheel-modifiers.json` (decoded by `contactor decode-vin`). |
 | `config/` | Templates only: `vehicle-fields.example.json` (58 Fleet Telemetry fields), `contactor.env.example`. |
 | `deploy/` | Docker Compose and macOS launchd files. |
@@ -116,7 +114,7 @@ Dashcam clip import (local file only): `contactor dashcam <file.mp4> [more.mp4 .
 | `make privacy-check` | `scripts/privacy-guard.sh --all` over the tracked tree |
 | `make install-hooks` | Run the privacy guard before every commit |
 | `make verify-tla` | TLC: precharge layer and pitot layer, every mutant and witness |
-| `make up` | `docker compose up -d` (dashboard on `127.0.0.1`). `COMPOSE_PROFILES=live` also starts the engine and a Neo4j 5 container, because `--follow` still opens `Neo4jSink`. |
+| `make up` | `docker compose up -d` (dashboard on `127.0.0.1`). `COMPOSE_PROFILES=live` also starts the engine following `server.log`. |
 
 ## Run it on your own car
 
