@@ -8,7 +8,7 @@
 --
 -- Parameters (all read-only queries). In sqlite3:  .parameter set :vin "'<VIN>'"  .parameter set :t_from 0  .parameter set :t_to 9999999999
 --
--- TLC validity gates enforced (layers/ARCHITECTURE.md, physics/pitot/README.md):
+-- TLC validity gates enforced (physics/pitot/README.md):
 --   G-BUS   closed bus: latest PackVoltage within 300 s of the sample is >= 200 V (an open contactor reads ~60 V).
 --           Stricter rule once streamed: >= 330 V AND BMSState in (Support, Active)
 --           [Needs Schema/Field Addition: BMSState]  (Fleet Telemetry field 160, not in the 47 configured fields).
@@ -294,7 +294,7 @@ ORDER BY kind, outside_temp_band, soc_bin_floor;
 -- @query S5b
 -- 5b. Per-session LFP taper-knee tracker. Session = run of gated power samples with no > 1 h gap (inferred; ChargeSession nodes are not in SQLite).
 -- knee_soc = lowest SoC above the peak where kW has fallen to <= 80% of the session peak (0.8 is a guess). NULL on a flat AC session.
--- avg_kw / peak_kw here are the CORRECTED values (preheat and Starting samples excluded). Compare to ChargeSession.avg_kw in C4.
+-- avg_kw / peak_kw here are the corrected values (preheat and Starting samples excluded).
 WITH pw AS (
   SELECT p.ts, p.name AS series, p.num AS kw,
          (SELECT x.num FROM samples x WHERE x.vin=:vin AND x.name='Soc' AND x.ts<=p.ts ORDER BY x.ts DESC LIMIT 1) AS soc, (SELECT x.num FROM samples x WHERE x.vin=:vin AND x.name='PackVoltage' AND x.ts<=p.ts AND x.ts>=p.ts-300 ORDER BY x.ts DESC LIMIT 1) AS v_pack,

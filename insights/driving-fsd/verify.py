@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 import re, sqlite3, sys, tempfile, os, math, random
 
-SRC = "./engine/src/store.rs"
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+SRC = os.path.join(REPO, "engine", "src", "store.rs")
 VIN = "SYNTHETICVIN000001"
 MI = 1.609344
 random.seed(7)
