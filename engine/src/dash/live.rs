@@ -5,6 +5,7 @@ use crate::energy;
 use super::statechart::{self, Observed};
 use super::util::*;
 use crate::canonical_json::float_repr;
+use crate::domain::{PackVoltageReading, iso, round_ties_even};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row};
 use serde_json::{Map, Value, json};
@@ -41,7 +42,7 @@ pub struct Ep {
 
 impl Ep {
     fn new(kind: &'static str, prefix: &str, vehicle_key: &str, ts: i64) -> Self {
-        Ep { kind, start: ts, end: None, id: format!("{prefix}-{vehicle_key}-{}", iso_utc(ts)) }
+        Ep { kind, start: ts, end: None, id: format!("{prefix}-{vehicle_key}-{}", iso(ts)) }
     }
 
     fn contains(&self, t: i64) -> bool {
@@ -581,10 +582,10 @@ impl LiveSource {
                 avg_temp_c: rnd_opt(mean(outs.between(t0, t1)), 1),
                 destination_name: dn,
                 weather_obs_count: wx.len(),
-                planned_arrival_energy_pct: ne.first().map(|r| rnd(r.1, 2)),
-                last_arrival_energy_pct: ne.last().map(|r| rnd(r.1, 2)),
-                planned_distance_km: nmiles.first().map(|r| rnd(r.1 * MI, 2)),
-                planned_duration_min: nmin.first().map(|r| rnd(r.1, 1)),
+                planned_arrival_energy_pct: ne.first().map(|r| round_ties_even(r.1, 2)),
+                last_arrival_energy_pct: ne.last().map(|r| round_ties_even(r.1, 2)),
+                planned_distance_km: nmiles.first().map(|r| round_ties_even(r.1 * MI, 2)),
+                planned_duration_min: nmin.first().map(|r| round_ties_even(r.1, 1)),
                 energy,
                 wake_frames_quarantined: quarantined,
             };
@@ -732,7 +733,7 @@ impl LiveSource {
             .iter()
             .map(|x| json!({"start_ts": x.start, "end_ts": x.end, "state_id": x.sid, "phase": x.phase, "link": x.link, "episode": x.episode, "episode_id": x.eid, "label": statechart::state_label(x.sid)}))
             .collect();
-        let tl = json!({"from_ts": t0, "to_ts": now, "coverage_pct": rnd(cov.clamp(0.0, 100.0), 1), "intervals": intervals, "transitions": trans.clone()});
+        let tl = json!({"from_ts": t0, "to_ts": now, "coverage_pct": round_ties_even(cov.clamp(0.0, 100.0), 1), "intervals": intervals, "transitions": trans.clone()});
         Ok((tl, trans, d))
     }
 
@@ -794,7 +795,7 @@ impl LiveSource {
         Ok(json!({
             "ts": now, "phase": s.phase, "link": s.link, "state_id": sid, "state_label": statechart::state_label(sid), "episode": s.episode, "episode_id": s.eid,
             "episode_started_ts": started, "context": ctx, "invariants": invariants,
-            "voltage_band": {"band": s.band, "latest_v": rnd_opt(v, 2), "age_sec": vts.map(|t| ingest::age_s(now, t)), "live_floor_v": LIVE_FLOOR_V, "hv_floor_v": HV_FLOOR_V,
+            "voltage_band": {"band": s.band, "latest_v": rnd_opt(v, 2), "age_sec": vts.map(|t| ingest::age_s(now, t)), "live_floor_v": crate::domain::MIN_PACK_VOLTAGE_V, "hv_floor_v": HV_FLOOR_V,
                              "bms_state": bms, "hv_layer_ok": hv_ok},
             "staleness_sec": last.map(|l| ingest::age_s(now, l)), "synced_fields_count": synced, "configured_fields_count": cfg,
             "gear": if gear.is_empty() { None } else { Some(gear) },
@@ -834,8 +835,8 @@ impl LiveSource {
                 (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame: SQLite only, graph untouched".into())
             } else if rec - ts > 300 {
                 (Some("stale_frame"), Some("G-FRESH"), "recv_ts - CreatedAt > 300 s".into())
-            } else if num < LIVE_FLOOR_V {
-                (Some("open_contactor_bus"), Some("G-BUS"), format!("{num:.2} V < {} V: contactors open, raw reading kept in SQLite only", LIVE_FLOOR_V as i64))
+            } else if PackVoltageReading::classify(num).contactors_open() {
+                (Some("open_contactor_bus"), Some("G-BUS"), format!("{num:.2} V < {} V: contactors open, raw reading kept in SQLite only", crate::domain::MIN_PACK_VOLTAGE_V as i64))
             } else if num < HV_FLOOR_V {
                 (Some("ramping_bus"), Some("G-BUS-HV"), format!("{num:.2} V in the 200-330 V ramp: closed for the live floor, not for the HV layer"))
             } else {
@@ -862,8 +863,8 @@ impl LiveSource {
             let (reason, gate, det): (Option<&'static str>, Option<&'static str>, String) = if resend {
                 (Some("resend_duplicate"), Some("G-RESEND"), "IsResend frame".into())
             } else if v.is_none_or(|x| x < HV_FLOOR_V) {
-                let r = if v.is_none_or(|x| x < LIVE_FLOOR_V) { "open_contactor_bus" } else { "ramping_bus" };
-                (Some(r), Some("G-BUS"), format!("bus {} V not nominal", v.map_or("None".to_string(), |x| float_repr(rnd(x, 1)))))
+                let r = if v.is_none_or(|x| PackVoltageReading::classify(x).contactors_open()) { "open_contactor_bus" } else { "ramping_bus" };
+                (Some(r), Some("G-BUS"), format!("bus {} V not nominal", v.map_or("None".to_string(), |x| float_repr(round_ties_even(x, 1)))))
             } else if on_num(heat.f(ts, None)) {
                 (Some("heater_on"), Some("G-AERO"), "BatteryHeaterOn latched: excluded from CdA/Crr fits".into())
             } else if on_txt(dfr.s(ts, None)) {
@@ -957,7 +958,7 @@ impl LiveSource {
             let nonp = gear.between(a, b).iter().any(|g| g != "ShiftStateP");
             let any_num = |s: &Ser<f64>| on_num(s.f(a, None)) || s.between(a, b).iter().any(|x| on_num(Some(*x)));
             let any_txt = |s: &Ser<String>| on_txt(s.s(a, None)) || s.between(a, b).iter().any(|x| on_txt(Some(x)));
-            let bucket = if v0.is_none_or(|v| v < LIVE_FLOOR_V) || v1.is_none_or(|v| v < LIVE_FLOOR_V) {
+            let bucket = if v0.is_none_or(|v| PackVoltageReading::classify(v).contactors_open()) || v1.is_none_or(|v| PackVoltageReading::classify(v).contactors_open()) {
                 "open_bus"
             } else if gear.s(a, None) != Some("ShiftStateP") || nonp {
                 "trip"
@@ -1006,23 +1007,23 @@ impl LiveSource {
         };
         let dirty = |f: &dyn Fn(&SoakWin) -> bool| fsum(wins.iter().filter(|w| f(w)).map(|w| (w.e0 - w.e1).max(0.0)));
         let attr = json!([
-            {"id": "baseline", "label": "Passive baseline (clean windows)", "kwh": rnd(kwh, 3)},
-            {"id": "sentry", "label": "Sentry on", "kwh": rnd(dirty(&|w| w.sentry), 3)},
-            {"id": "hvac", "label": "Heater / preconditioning / defrost", "kwh": rnd(dirty(&|w| matches!(w.bucket, "heater" | "latched_preconditioning" | "defrost") && !w.sentry), 3)},
-            {"id": "wakes", "label": "Wake windows (open-bus endpoint)", "kwh": rnd(dirty(&|w| w.bucket == "open_bus"), 3)},
-            {"id": "unexplained", "label": "Other / unexplained", "kwh": rnd(dirty(&|w| matches!(w.bucket, "trip" | "charging" | "energy_rose") && !w.sentry), 3)},
+            {"id": "baseline", "label": "Passive baseline (clean windows)", "kwh": round_ties_even(kwh, 3)},
+            {"id": "sentry", "label": "Sentry on", "kwh": round_ties_even(dirty(&|w| w.sentry), 3)},
+            {"id": "hvac", "label": "Heater / preconditioning / defrost", "kwh": round_ties_even(dirty(&|w| matches!(w.bucket, "heater" | "latched_preconditioning" | "defrost") && !w.sentry), 3)},
+            {"id": "wakes", "label": "Wake windows (open-bus endpoint)", "kwh": round_ties_even(dirty(&|w| w.bucket == "open_bus"), 3)},
+            {"id": "unexplained", "label": "Other / unexplained", "kwh": round_ties_even(dirty(&|w| matches!(w.bucket, "trip" | "charging" | "energy_rose") && !w.sentry), 3)},
         ]);
         let buckets: Vec<Value> = BUCKETS
             .iter()
             .map(|(id, label, note)| {
                 let ws: Vec<&SoakWin> = wins.iter().filter(|w| w.bucket == *id).collect();
-                json!({"id": id, "label": label, "windows": ws.len(), "minutes": rnd(fsum(ws.iter().map(|w| w.hours * 60.0)), 1), "note": note})
+                json!({"id": id, "label": label, "windows": ws.len(), "minutes": round_ties_even(fsum(ws.iter().map(|w| w.hours * 60.0)), 1), "note": note})
             })
             .collect();
         let (first, lastw) = (cl.first(), cl.last());
         let funnel = json!({
             "from_ts": t_from, "to_ts": now, "start_soc_pct": rnd_opt(first.and_then(|w| w.s0), 1), "end_soc_pct": rnd_opt(lastw.and_then(|w| w.s1), 1),
-            "start_energy_kwh": first.map(|w| rnd(w.e0, 3)), "end_energy_kwh": lastw.map(|w| rnd(w.e1, 3)), "drain_kwh": (!cl.is_empty()).then(|| rnd(kwh, 3)),
+            "start_energy_kwh": first.map(|w| round_ties_even(w.e0, 3)), "end_energy_kwh": lastw.map(|w| round_ties_even(w.e1, 3)), "drain_kwh": (!cl.is_empty()).then(|| round_ties_even(kwh, 3)),
             "drain_wh_per_h": rnd_opt(wph, 1), "baseline_30d_wh_per_h": rnd_opt(base, 1), "baseline_n_nights": nights, "verdict": verdict, "windows_total": wins.len(),
             "buckets": buckets, "attribution": attr,
         });
@@ -1168,12 +1169,12 @@ impl LiveSource {
                 .map(|&(t, kw)| {
                     let pre = on_num(heat.f(t, None));
                     let v = volt.f(t, Some(900));
-                    let reason = if pre { Some("heater_on") } else if v.is_some_and(|v| v < LIVE_FLOOR_V) { Some("open_contactor_bus") } else { None };
+                    let reason = if pre { Some("heater_on") } else if v.is_some_and(|v| PackVoltageReading::classify(v).contactors_open()) { Some("open_contactor_bus") } else { None };
                     let pack = match (mx.f(t, Some(3600)), mn.f(t, Some(3600))) {
-                        (Some(a), Some(b)) => Some(rnd((a + b) / 2.0, 1)),
+                        (Some(a), Some(b)) => Some(round_ties_even((a + b) / 2.0, 1)),
                         _ => None,
                     };
-                    S { ts: t, soc: rnd_opt(soc.f(t, Some(3600)), 1), kw: rnd(kw, 2), pack, pre, reason }
+                    S { ts: t, soc: rnd_opt(soc.f(t, Some(3600)), 1), kw: round_ties_even(kw, 2), pack, pre, reason }
                 })
                 .collect();
             let kws: Vec<f64> = smp.iter().map(|s| s.kw).collect();
@@ -1194,7 +1195,7 @@ impl LiveSource {
             let r0 = rated.f(t0, Some(3600));
             let r1 = rated.rows(t0, t1).last().map(|(_, v)| **v).or(rated.f(t1, Some(3600)));
             let rated_added = match (r0, r1) {
-                (Some(a), Some(b)) => Some(rnd((b - a) * MI, 1)),
+                (Some(a), Some(b)) => Some(round_ties_even((b - a) * MI, 1)),
                 _ => None,
             };
             let soc_rows = soc.rows(t0, t1);
@@ -1203,28 +1204,28 @@ impl LiveSource {
             let raw_avg = crate::charge::time_weighted_kw(&rs);
             let clean_avg = crate::charge::time_weighted_kw_masked(&rs, &keep);
             let preconditioned = !pre_s.is_empty();
-            let preheat_minutes = if preconditioned { rnd(pre_s.len() as f64 * dt / 60.0, 1) } else { 0.0 };
-            let preheat_kwh = if preconditioned { rnd(fsum(pre_s.iter().map(|s| s.kw)) * dt / 3600.0, 3) } else { 0.0 };
+            let preheat_minutes = if preconditioned { round_ties_even(pre_s.len() as f64 * dt / 60.0, 1) } else { 0.0 };
+            let preheat_kwh = if preconditioned { round_ties_even(fsum(pre_s.iter().map(|s| s.kw)) * dt / 3600.0, 3) } else { 0.0 };
             let smp: Vec<&S> = if smp.len() > 300 { smp.iter().step_by((smp.len() / 300).max(1)).collect() } else { smp.iter().collect() };
             let reached = soc_rows.iter().any(|(_, s)| **s >= 99.5) || end_soc.is_some_and(|s| s >= 99.5);
             sessions.push(json!({
-                "session_id": ch.id, "started_ts": t0, "ended_ts": t1, "duration_min": rnd((t1 - t0) as f64 / 60.0, 1),
+                "session_id": ch.id, "started_ts": t0, "ended_ts": t1, "duration_min": round_ties_even((t1 - t0) as f64 / 60.0, 1),
                 "charger_kind": kind, "fast_charger_type": fast,
                 "start_soc": rnd_opt(start_soc, 1), "end_soc": rnd_opt(end_soc, 1),
-                "energy_added_kwh": added.kwh.map(|v| rnd(v, 3)), "energy_source": added.source,
-                "rated_range_added_km": rated_added, "peak_kw": peak.map(|p| rnd(p.1, 2)),
+                "energy_added_kwh": added.kwh.map(|v| round_ties_even(v, 3)), "energy_source": added.source,
+                "rated_range_added_km": rated_added, "peak_kw": peak.map(|p| round_ties_even(p.1, 2)),
                 "avg_kw_raw": rnd_opt(raw_avg, 2), "avg_kw_clean": rnd_opt(clean_avg, 2), "preconditioned": preconditioned,
                 "preheat_minutes": preheat_minutes, "preheat_kwh": preheat_kwh, "pack_temp_start_c": smp.iter().find_map(|s| s.pack),
                 "outside_temp_c": rnd_opt(outs.f(t0, Some(3600)), 1), "charge_limit_soc": lim, "taper_knee_soc": knee,
                 "reached_100": reached, "synthetic": false,
-                "samples": smp.iter().map(|s| json!({"ts": s.ts, "t_min": rnd((s.ts - t0) as f64 / 60.0, 2), "soc_pct": s.soc, "power_kw": s.kw, "pack_temp_c": s.pack,
+                "samples": smp.iter().map(|s| json!({"ts": s.ts, "t_min": round_ties_even((s.ts - t0) as f64 / 60.0, 2), "soc_pct": s.soc, "power_kw": s.kw, "pack_temp_c": s.pack,
                                                      "preheat": s.pre, "gate_accepted": s.reason.is_none(), "reason": s.reason})).collect::<Vec<_>>(),
             }));
         }
         let full = self.num(c, vin, "Soc", now - 120 * DAY, now, 0)?;
         let t100: Vec<i64> = full.t.iter().zip(&full.v).filter(|(_, v)| **v >= 99.5).map(|(t, _)| *t).collect();
         let last100 = t100.last().copied().filter(|t| *t != 0);
-        let days = last100.map(|l| rnd((now - l) as f64 / 86400.0, 2));
+        let days = last100.map(|l| round_ties_even((now - l) as f64 / 86400.0, 2));
         let nom = self.num(c, vin, "NominalFullPackEnergyKwh", now - 60 * DAY, now, 0)?;
         let mut trend: Vec<(i64, f64, Option<f64>)> = Vec::new();
         let mut seen: HashSet<i64> = HashSet::new();
@@ -1235,7 +1236,7 @@ impl LiveSource {
             }
             seen.insert(day);
             let prior = t100.iter().rev().find(|x| **x <= t);
-            trend.push((t, rnd(v, 3), prior.map(|p| rnd((t - p) as f64 / 86400.0, 2))));
+            trend.push((t, round_ties_even(v, 3), prior.map(|p| round_ties_even((t - p) as f64 / 86400.0, 2))));
         }
         let skip = trend.len().saturating_sub(60);
         let status = match days {
@@ -1264,12 +1265,12 @@ impl LiveSource {
         for (&t, &hi) in mx.t.iter().zip(&mx.v) {
             let (Some(&lo), Some(s), Some(v)) = (mnd.get(&t), soc.f(t, Some(3600)), volt.f(t, Some(300))) else { continue };
             let pack = match (pa.f(t, Some(3600)), pb.f(t, Some(3600))) {
-                (Some(a), Some(b)) => Some(rnd((a + b) / 2.0, 1)),
+                (Some(a), Some(b)) => Some(round_ties_even((a + b) / 2.0, 1)),
                 _ => None,
             };
             let i = cur.f(t, Some(60));
-            bs.push(json!({"ts": t, "soc_pct": rnd(s, 1), "pack_temp_c": pack, "outside_temp_c": rnd_opt(outs.f(t, Some(3600)), 1),
-                           "spread_mv": rnd((hi - lo) * 1000.0, 2), "load": if i.is_none_or(|i| i.abs() < 2.0) { "rest" } else { "load" }, "bus_v": rnd(v, 1), "gate_ok": v >= HV_FLOOR_V}));
+            bs.push(json!({"ts": t, "soc_pct": round_ties_even(s, 1), "pack_temp_c": pack, "outside_temp_c": rnd_opt(outs.f(t, Some(3600)), 1),
+                           "spread_mv": round_ties_even((hi - lo) * 1000.0, 2), "load": if i.is_none_or(|i| i.abs() < 2.0) { "rest" } else { "load" }, "bus_v": round_ties_even(v, 1), "gate_ok": v >= HV_FLOOR_V}));
         }
         if bs.len() > 400 {
             bs = stride(&bs, bs.len() / 400);
@@ -1325,11 +1326,11 @@ impl LiveSource {
         let seen_num = |s: &Ser<f64>| s.between(t0, t1).iter().any(|x| on_num(Some(*x))) || on_num(s.f(t0, None));
         let seen_txt = |s: &Ser<String>| s.between(t0, t1).iter().any(|x| on_txt(Some(x))) || on_txt(s.s(t0, None));
         Ok(json!({
-            "park_id": p.id, "status": if p.end.is_none() { "open" } else { "closed" }, "duration_min": rnd(hrs * 60.0, 1), "start_soc": rnd_opt(s0, 1), "end_soc": rnd_opt(s1, 1),
-            "included_charging": inc, "energy_drain_kwh": rnd_opt(drain, 3), "phantom_drain_kwh_per_day": drain.filter(|_| hrs >= 1.0).map(|d| rnd(d / hrs * 24.0, 3)),
-            "soc_drop_pct": match (s0, s1) { (Some(a), Some(b)) => Some(rnd(a - b, 1)), _ => None },
+            "park_id": p.id, "status": if p.end.is_none() { "open" } else { "closed" }, "duration_min": round_ties_even(hrs * 60.0, 1), "start_soc": rnd_opt(s0, 1), "end_soc": rnd_opt(s1, 1),
+            "included_charging": inc, "energy_drain_kwh": rnd_opt(drain, 3), "phantom_drain_kwh_per_day": drain.filter(|_| hrs >= 1.0).map(|d| round_ties_even(d / hrs * 24.0, 3)),
+            "soc_drop_pct": match (s0, s1) { (Some(a), Some(b)) => Some(round_ties_even(a - b, 1)), _ => None },
             "avg_outside_temp_c": rnd_opt(mean(outs.between(t0, t1)), 1), "pack_voltage_start_v": rnd_opt(v0, 2), "pack_voltage_end_v": rnd_opt(v1, 2),
-            "contactor_closed_start": v0.map(|v| v >= LIVE_FLOOR_V), "contactor_closed_end": v1.map(|v| v >= LIVE_FLOOR_V),
+            "contactor_closed_start": v0.map(|v| !PackVoltageReading::classify(v).contactors_open()), "contactor_closed_end": v1.map(|v| !PackVoltageReading::classify(v).contactors_open()),
             "heater_seen": seen_num(&heat), "hvac_seen": seen_txt(&hv), "sentry_seen": seen_txt(&sen),
         }))
     }
@@ -1404,7 +1405,7 @@ impl LiveSource {
                     let s = charges.get(&e.id).copied().unwrap_or(&empty);
                     let g = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
                     let duration = g("duration_min");
-                    let duration_min = if duration.is_null() { json!(rnd((e.end.unwrap_or(now) - e.start) as f64 / 60.0, 1)) } else { duration };
+                    let duration_min = if duration.is_null() { json!(round_ties_even((e.end.unwrap_or(now) - e.start) as f64 / 60.0, 1)) } else { duration };
                     json!({"session_id": e.id, "status": status, "end_state": null, "charger_kind": g("charger_kind"), "fast_charger_type": g("fast_charger_type"),
                            "duration_min": duration_min, "start_soc": g("start_soc"), "end_soc": g("end_soc"),
                            "energy_added_kwh": g("energy_added_kwh"), "energy_source": g("energy_source"), "rated_range_added_km": g("rated_range_added_km"),
@@ -2004,6 +2005,7 @@ mod tests {
         assert_eq!(blank.factory, "unknown");
         assert_eq!(blank.hw, "unknown");
         assert!(spread_baseline(&[]).is_null());
+        let _pin = crate::dash::util::pin_zone(crate::dash::util::CivilZone::toronto());
         let measured = spread_baseline(&[json!({"ts": 1_765_552_020_i64, "gate_ok": true, "load": "rest", "spread_mv": 2.0})]);
         assert_eq!(measured["source"], "measured");
         assert_eq!(measured["spread_mv"], json!(2.0));

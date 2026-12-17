@@ -1,4 +1,5 @@
 use super::util::*;
+use crate::domain::round_ties_even;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -103,9 +104,9 @@ pub fn decompose(tr: &Trace, hv: &[f64]) -> (Option<Value>, f64) {
     let residual = total - (rolling + still + dens_d + wind_d + heat + grade + drive);
     let cold = if avail > 1.0 { Some(100.0 * capt / avail) } else { None };
     let d = json!({
-        "rolling": rnd(rolling, 2), "aero_still_air_ref": rnd(still, 2), "aero_air_density_delta": rnd(dens_d, 2), "aero_headwind_delta": rnd(wind_d, 2),
-        "hvac_pack_heat": rnd(heat, 2), "grade_kinetic_net": rnd(grade, 2), "drivetrain_regen_loss": rnd(drive, 2), "total_wh_km": rnd(total, 2),
-        "residual_wh_km": rnd(residual, 2), "regen_refused_wh_km": rnd(refused * k, 2), "cold_regen_capture_pct": rnd_opt(cold, 2),
+        "rolling": round_ties_even(rolling, 2), "aero_still_air_ref": round_ties_even(still, 2), "aero_air_density_delta": round_ties_even(dens_d, 2), "aero_headwind_delta": round_ties_even(wind_d, 2),
+        "hvac_pack_heat": round_ties_even(heat, 2), "grade_kinetic_net": round_ties_even(grade, 2), "drivetrain_regen_loss": round_ties_even(drive, 2), "total_wh_km": round_ties_even(total, 2),
+        "residual_wh_km": round_ties_even(residual, 2), "regen_refused_wh_km": round_ties_even(refused * k, 2), "cold_regen_capture_pct": rnd_opt(cold, 2),
     });
     (Some(d), dist)
 }
@@ -158,10 +159,10 @@ pub fn pv_and_fit(tr: &Trace) -> (Vec<Value>, Value) {
         let heater = hvac_heating(&tr.hvac[i]) || tr.heat[i];
         let va = vm + tr.vw[i];
         pts.push(PvPoint {
-            v_kmh: rnd(vm * 3.6, 1),
-            v2: rnd(vm * vm, 1),
-            va2: rnd(va * va.abs(), 1),
-            p_over_v: rnd((p[i] - BASE_AUX_W) / vm - (MASS * a + MASS * GRAV * grade) / ETA, 1),
+            v_kmh: round_ties_even(vm * 3.6, 1),
+            v2: round_ties_even(vm * vm, 1),
+            va2: round_ties_even(va * va.abs(), 1),
+            p_over_v: round_ties_even((p[i] - BASE_AUX_W) / vm - (MASS * a + MASS * GRAV * grade) / ETA, 1),
             heater,
         });
     }
@@ -212,9 +213,9 @@ pub fn model_stack_wh_km(temp_c: f64) -> Value {
     let cold = ((10.0 - temp_c) / 30.0).max(0.0) * 6.0;
     let drive = (roll + aero) * (1.0 / ETA - 1.0) + cold;
     json!({
-        "temp_c": temp_c, "rolling_wh_km": rnd(roll / ETA, 1), "aero_wh_km": rnd(aero / ETA, 1), "hvac_pack_heat_wh_km": rnd(heat, 1),
-        "drivetrain_regen_loss_wh_km": rnd(drive - (roll + aero) * (1.0 / ETA - 1.0), 1),
-        "total_wh_km": rnd((roll + aero) / ETA + heat + cold, 1),
+        "temp_c": temp_c, "rolling_wh_km": round_ties_even(roll / ETA, 1), "aero_wh_km": round_ties_even(aero / ETA, 1), "hvac_pack_heat_wh_km": round_ties_even(heat, 1),
+        "drivetrain_regen_loss_wh_km": round_ties_even(drive - (roll + aero) * (1.0 / ETA - 1.0), 1),
+        "total_wh_km": round_ties_even((roll + aero) / ETA + heat + cold, 1),
     })
 }
 
@@ -284,7 +285,7 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
     let mut last: Option<(f64, f64)> = None;
     for (&la, &lo) in tr.lat.iter().zip(&tr.lon) {
         if last.is_none_or(|l| haversine_m(l, (la, lo)) >= 150.0) {
-            track.push(json!({"lat": rnd(la, 5), "lon": rnd(lo, 5)}));
+            track.push(json!({"lat": round_ties_even(la, 5), "lon": round_ties_even(lo, 5)}));
             last = Some((la, lo));
         }
     }
@@ -298,12 +299,12 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
     let dest = meta.destination_name.as_deref();
     let ended = t0 as f64 + t.last().copied().unwrap_or(0.0);
     let mut trip = json!({
-        "trip_id": trip_id, "started_ts": t0, "ended_ts": ended as i64, "distance_km": rnd(dist, 2), "duration_min": rnd(dur, 1),
+        "trip_id": trip_id, "started_ts": t0, "ended_ts": ended as i64, "distance_km": round_ties_even(dist, 2), "duration_min": round_ties_even(dur, 1),
         "start_soc": rnd_opt(soc_first, 1), "end_soc": rnd_opt(soc_last, 1),
         "energy_used_kwh": rnd_opt(e_kwh, 3), "wh_per_km": rnd_opt(super::ingest::per_km(e_kwh, dist), 1),
-        "avg_speed_kmh": if dur > 0.0 { Some(rnd(dist / (dur / 60.0), 1)) } else { None }, "avg_temp_c": meta.avg_temp_c,
-        "avg_headwind_kmh": if n > 0 { Some(rnd(fsum(tr.vw.iter().copied()) / nf * 3.6, 2)) } else { None },
-        "avg_air_density_kg_m3": if n > 0 { Some(rnd(fsum(tr.rho.iter().copied()) / nf, 4)) } else { None },
+        "avg_speed_kmh": if dur > 0.0 { Some(round_ties_even(dist / (dur / 60.0), 1)) } else { None }, "avg_temp_c": meta.avg_temp_c,
+        "avg_headwind_kmh": if n > 0 { Some(round_ties_even(fsum(tr.vw.iter().copied()) / nf * 3.6, 2)) } else { None },
+        "avg_air_density_kg_m3": if n > 0 { Some(round_ties_even(fsum(tr.rho.iter().copied()) / nf, 4)) } else { None },
         "planned_arrival_energy_pct": meta.planned_arrival_energy_pct, "last_arrival_energy_pct": meta.last_arrival_energy_pct,
         "planned_distance_km": meta.planned_distance_km, "planned_duration_min": meta.planned_duration_min, "destination_name": dest,
         "weather_obs_count": meta.weather_obs_count, "rush_bucket": rush, "route_key": route_key(a, b, dest),
@@ -311,13 +312,13 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
         "pv_points": pts,
         "series": {
             "t_s": t.iter().map(|x| *x as i64).collect::<Vec<_>>(),
-            "speed_kmh": v.iter().map(|x| rnd(x * 3.6, 1)).collect::<Vec<_>>(),
-            "power_kw": p.iter().map(|x| rnd(x / 1000.0, 2)).collect::<Vec<_>>(),
-            "elevation_m": tr.h.iter().map(|x| rnd(*x, 1)).collect::<Vec<_>>(),
+            "speed_kmh": v.iter().map(|x| round_ties_even(x * 3.6, 1)).collect::<Vec<_>>(),
+            "power_kw": p.iter().map(|x| round_ties_even(x / 1000.0, 2)).collect::<Vec<_>>(),
+            "elevation_m": tr.h.iter().map(|x| round_ties_even(*x, 1)).collect::<Vec<_>>(),
             "soc_pct": tr.soc.iter().map(|s| rnd_opt(*s, 1)).collect::<Vec<_>>(),
             "heater_on": (0..n).map(|i| hvac_heating(&tr.hvac[i]) || tr.heat[i]).collect::<Vec<_>>(),
-            "lat": tr.lat.iter().map(|x| rnd(*x, 5)).collect::<Vec<_>>(),
-            "lon": tr.lon.iter().map(|x| rnd(*x, 5)).collect::<Vec<_>>(),
+            "lat": tr.lat.iter().map(|x| round_ties_even(*x, 5)).collect::<Vec<_>>(),
+            "lon": tr.lon.iter().map(|x| round_ties_even(*x, 5)).collect::<Vec<_>>(),
         },
     });
     if let Some(m) = trip.as_object_mut() {
@@ -329,7 +330,7 @@ pub fn build_physics_trip(trip_id: &str, t0: i64, tr: Trace, meta: &TripMeta) ->
         let prev = cum[i - 1];
         cum.push(prev + (v[i] + v[i - 1]) / 2.0 * (t[i] - t[i - 1]) / 1000.0);
     }
-    let raw = Raw { cum_km: cum, temp: meta.avg_temp_c, trip_id: trip_id.to_string(), started_ts: t0, distance_km: rnd(dist, 2), heading_dir: heading, rush_bucket: rush, trace: tr };
+    let raw = Raw { cum_km: cum, temp: meta.avg_temp_c, trip_id: trip_id.to_string(), started_ts: t0, distance_km: round_ties_even(dist, 2), heading_dir: heading, rush_bucket: rush, trace: tr };
     (trip, raw)
 }
 
@@ -385,7 +386,7 @@ pub fn repeat_cells(raws: &[Raw]) -> Vec<Value> {
                 trip_id: rw.trip_id.clone(),
                 bucket: rw.rush_bucket,
                 temp_c: rw.temp,
-                wh_per_km: rnd(c.e / c.d, 1),
+                wh_per_km: round_ties_even(c.e / c.d, 1),
                 lat: fsum(c.lat.iter().copied()) / c.lat.len() as f64,
                 lon: fsum(c.lon.iter().copied()) / c.lon.len() as f64,
             });
@@ -409,13 +410,13 @@ pub fn repeat_cells(raws: &[Raw]) -> Vec<Value> {
             let temp_delta = if temps.len() >= 2 {
                 let hi = temps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 let lo = temps.iter().copied().fold(f64::INFINITY, f64::min);
-                Some(rnd(hi - lo, 1))
+                Some(round_ties_even(hi - lo, 1))
             } else {
                 None
             };
             out.push(json!({
                 "cell_id": format!("{}-{}-{:03}", &sha1_hex(gk.as_bytes())[..6], &hd[..1], k), "heading_dir": hd, "km_index": k,
-                "center": {"lat": rnd(fsum(ps.iter().map(|p| p.lat)) / np, 5), "lon": rnd(fsum(ps.iter().map(|p| p.lon)) / np, 5)}, "n_passes": ps.len(),
+                "center": {"lat": round_ties_even(fsum(ps.iter().map(|p| p.lat)) / np, 5), "lon": round_ties_even(fsum(ps.iter().map(|p| p.lon)) / np, 5)}, "n_passes": ps.len(),
                 "passes": ps.iter().map(|p| json!({"trip_id": p.trip_id, "bucket": p.bucket, "temp_c": p.temp_c, "wh_per_km": p.wh_per_km})).collect::<Vec<_>>(),
                 "mean_rush_wh_km": rnd_opt(mr, 1), "mean_offpeak_wh_km": rnd_opt(mo, 1), "delta_pct": delta, "temp_delta_c": temp_delta,
             }));
@@ -475,10 +476,10 @@ pub fn regen_windows(raws: &[Raw]) -> Vec<RegenWindow> {
             let used = cap.min(av);
             wins.push(RegenWindow {
                 ts: (rw.started_ts as f64 + k as f64 * win_s) as i64,
-                pack_temp_c: rnd(fsum(pts.iter().copied()) / pts.len() as f64, 1),
-                available_kw: rnd(av / win_s / 1000.0, 2),
-                captured_kw: rnd(used / win_s / 1000.0, 2),
-                capture_pct: rnd(100.0 * used / av, 1),
+                pack_temp_c: round_ties_even(fsum(pts.iter().copied()) / pts.len() as f64, 1),
+                available_kw: round_ties_even(av / win_s / 1000.0, 2),
+                captured_kw: round_ties_even(used / win_s / 1000.0, 2),
+                capture_pct: round_ties_even(100.0 * used / av, 1),
             });
         }
     }
@@ -493,7 +494,7 @@ pub fn regen_bands(wins: &[RegenWindow]) -> Vec<Value> {
         .map(|&(a, b)| {
             let ws: Vec<&RegenWindow> = wins.iter().filter(|w| a as f64 <= w.pack_temp_c && w.pack_temp_c < b as f64).collect();
             let av = fsum(ws.iter().map(|w| w.available_kw));
-            let pct = if av > 0.0 { Some(rnd(100.0 * fsum(ws.iter().map(|w| w.captured_kw)) / av, 1)) } else { None };
+            let pct = if av > 0.0 { Some(round_ties_even(100.0 * fsum(ws.iter().map(|w| w.captured_kw)) / av, 1)) } else { None };
             json!({"band": format!("{a}..{b} C"), "from_c": a as f64, "to_c": b as f64, "n": ws.len(), "capture_pct": pct})
         })
         .collect()
@@ -516,7 +517,7 @@ pub fn resistance_bands(rows: &[(f64, f64, Option<f64>)]) -> Vec<Value> {
         .map(|(i, &(a, b))| {
             let mut xs = by.get(&i).cloned().unwrap_or_default();
             xs.sort_by(f64::total_cmp);
-            json!({"band": format!("{a}..{b} C"), "mohm": xs.get(xs.len() / 2).map(|m| rnd(*m, 1)), "n": xs.len()})
+            json!({"band": format!("{a}..{b} C"), "mohm": xs.get(xs.len() / 2).map(|m| round_ties_even(*m, 1)), "n": xs.len()})
         })
         .collect()
 }

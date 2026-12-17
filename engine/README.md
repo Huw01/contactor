@@ -30,6 +30,8 @@ usage: contactor (--follow [FILE] | --stdin | --replay-db | --self-test | --init
        contactor dashcam <file.mp4> [more.mp4 ...] [--format csv|json] [--out PATH]
 ```
 
+Unset `--tz` and `CONTACTOR_TZ` use the host zone: the `TZ` environment variable, otherwise the `/etc/localtime` symlink target, otherwise `UTC`. `--tz` overrides. `America/Toronto` is that city, standard offset -05:00, `north_america` daylight saving. Any other zone is `NAME,±HH:MM,north_america|europe|none`.
+
 `--follow` keeps its byte offset in the `meta` table. `--offline` skips Open-Meteo. Weather that was already cached is still read.
 
 Contactor never sends a command to the car and never prints credentials.
